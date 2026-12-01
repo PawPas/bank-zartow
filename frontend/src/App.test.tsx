@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App.tsx";
@@ -431,6 +432,99 @@ describe("App", () => {
     window.dispatchEvent(new HashChangeEvent("hashchange"));
 
     expect(window.location.hash).toBe("");
+  });
+
+  it("re-opening the same valid link keeps the ready state without auto-POST, click sends the token", async () => {
+    fetchSessionMock
+      .mockResolvedValueOnce({ authenticated: false, username: null }) // App initial
+      .mockResolvedValue({ authenticated: false, username: null }); // ConfirmScreen CSRF
+    confirmMagicLinkMock.mockResolvedValue();
+    window.history.pushState({}, "", "/login/confirm#token=tokenA");
+
+    render(<App />);
+    // ConfirmScreen shows with tokenA.
+    await screen.findByRole("button", { name: "Zaloguj się" });
+    expect(confirmMagicLinkMock).not.toHaveBeenCalled();
+
+    // User re-opens the same link in the same tab (e.g. clicks the email link again).
+    // Wrap in act so React processes the tokenEpoch update and runs the sync
+    // effect (bumping genRef) before the click reads it.
+    await act(async () => {
+      window.history.pushState({}, "", "/login/confirm#token=tokenA");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+
+    // Must still show the ready button, not an error (regression guard against
+    // dual-listener scrub race where ConfirmScreen read an already-empty hash).
+    expect(screen.getByRole("button", { name: "Zaloguj się" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(window.location.hash).toBe("");
+
+    // Click must send tokenA, not an empty/null value.
+    fireEvent.click(screen.getByRole("button", { name: "Zaloguj się" }));
+    await waitFor(() => expect(confirmMagicLinkMock).toHaveBeenCalledWith("tokenA"));
+  });
+
+  it("discards a stale confirm for token A when token B arrives during the in-flight request", async () => {
+    const pendingConfirm = deferred<void>();
+    fetchSessionMock
+      .mockResolvedValueOnce({ authenticated: false, username: null }) // App initial
+      .mockResolvedValue({ authenticated: false, username: null }); // ConfirmScreen CSRF
+    confirmMagicLinkMock.mockReturnValueOnce(pendingConfirm.promise);
+    window.history.pushState({}, "", "/login/confirm#token=tokenA");
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Zaloguj się" }));
+    await waitFor(() => expect(confirmMagicLinkMock).toHaveBeenCalledWith("tokenA"));
+
+    // Token B arrives while A's confirm is in-flight.
+    window.history.pushState({}, "", "/login/confirm#token=tokenB");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+
+    // ConfirmScreen must reset to the ready state for B immediately.
+    expect(await screen.findByRole("button", { name: "Zaloguj się" })).toBeEnabled();
+
+    // A's confirm resolves — must NOT navigate to authenticated state.
+    await act(async () => {
+      pendingConfirm.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByRole("button", { name: "Wyloguj się" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Zaloguj się" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("treats a malformed percent-encoded fragment as an invalid link (App parser)", async () => {
+    fetchSessionMock.mockResolvedValue({ authenticated: false, username: null });
+    window.history.pushState({}, "", "/login/confirm#token=%");
+
+    render(<App />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Link jest nieprawidłowy lub wygasł. Poproś o nowy.",
+    );
+    expect(window.location.hash).toBe("");
+    expect(screen.queryByRole("button", { name: "Zaloguj się" })).not.toBeInTheDocument();
+  });
+
+  it("retains the token and suppresses auto-POST in StrictMode", async () => {
+    fetchSessionMock.mockResolvedValue({ authenticated: false, username: null });
+    confirmMagicLinkMock.mockResolvedValue();
+    window.history.pushState({}, "", "/login/confirm#token=strict-tok");
+
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+
+    const button = await screen.findByRole("button", { name: "Zaloguj się" });
+    expect(window.location.hash).toBe("");
+    expect(confirmMagicLinkMock).not.toHaveBeenCalled();
+
+    fireEvent.click(button);
+    await waitFor(() => expect(confirmMagicLinkMock).toHaveBeenCalledWith("strict-tok"));
   });
 
   it("ignores a late old-POST 401 after logout and re-login (does not re-show login)", async () => {

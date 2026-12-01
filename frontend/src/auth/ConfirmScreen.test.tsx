@@ -34,14 +34,13 @@ function deferred<T>() {
 
 describe("ConfirmScreen", () => {
   beforeEach(() => {
-    // Set a default URL with a valid token for most tests.
+    // Set a default URL with a valid token for hash-scrub tests.
     window.history.pushState({}, "", "/login/confirm#token=abc123");
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
   });
 
   afterEach(() => {
-    // Restore URL so other test suites start from "/".
     window.history.pushState({}, "", "/");
     vi.restoreAllMocks();
     vi.clearAllMocks();
@@ -50,25 +49,30 @@ describe("ConfirmScreen", () => {
   // ── no auto-consume ──────────────────────────────────────────────────────────
 
   it("does not call confirmMagicLink before the button is clicked", () => {
-    render(<ConfirmScreen initialToken="abc123" onLoggedIn={vi.fn()} onBack={vi.fn()} />);
+    render(
+      <ConfirmScreen initialToken="abc123" tokenEpoch={0} onLoggedIn={vi.fn()} onBack={vi.fn()} />,
+    );
 
     expect(confirmMagicLinkMock).not.toHaveBeenCalled();
   });
 
   it("shows the confirm button, not an error, when a token is present", () => {
-    render(<ConfirmScreen initialToken="abc123" onLoggedIn={vi.fn()} onBack={vi.fn()} />);
+    render(
+      <ConfirmScreen initialToken="abc123" tokenEpoch={0} onLoggedIn={vi.fn()} onBack={vi.fn()} />,
+    );
 
     expect(screen.getByRole("button", { name: "Zaloguj się" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  // ── hash scrub ───────────────────────────────────────────────────────────────
+  // ── hash scrub on initial mount ───────────────────────────────────────────────
 
   it("removes the token from the address bar on mount (real replaceState)", async () => {
     // URL has the hash set by beforeEach; ConfirmScreen receives the pre-parsed token.
-    render(<ConfirmScreen initialToken="abc123" onLoggedIn={vi.fn()} onBack={vi.fn()} />);
+    render(
+      <ConfirmScreen initialToken="abc123" tokenEpoch={0} onLoggedIn={vi.fn()} onBack={vi.fn()} />,
+    );
 
-    // Wait for the mount effect to run.
     await screen.findByRole("button", { name: "Zaloguj się" });
     expect(window.location.hash).toBe("");
   });
@@ -82,16 +86,14 @@ describe("ConfirmScreen", () => {
 
     render(
       <StrictMode>
-        <ConfirmScreen initialToken="abc123" onLoggedIn={onLoggedIn} onBack={vi.fn()} />
+        <ConfirmScreen initialToken="abc123" tokenEpoch={0} onLoggedIn={onLoggedIn} onBack={vi.fn()} />
       </StrictMode>,
     );
 
-    // After double mount: hash must be cleared and confirm must NOT have fired.
     const button = await screen.findByRole("button", { name: "Zaloguj się" });
     expect(window.location.hash).toBe("");
     expect(confirmMagicLinkMock).not.toHaveBeenCalled();
 
-    // The token is still in component state — explicit click confirms with it.
     fireEvent.click(button);
     await waitFor(() => expect(onLoggedIn).toHaveBeenCalledOnce());
     expect(confirmMagicLinkMock).toHaveBeenCalledWith("abc123");
@@ -104,7 +106,9 @@ describe("ConfirmScreen", () => {
     confirmMagicLinkMock.mockResolvedValue();
     const onLoggedIn = vi.fn();
 
-    render(<ConfirmScreen initialToken="abc123" onLoggedIn={onLoggedIn} onBack={vi.fn()} />);
+    render(
+      <ConfirmScreen initialToken="abc123" tokenEpoch={0} onLoggedIn={onLoggedIn} onBack={vi.fn()} />,
+    );
     fireEvent.click(await screen.findByRole("button", { name: "Zaloguj się" }));
 
     await waitFor(() => expect(onLoggedIn).toHaveBeenCalledOnce());
@@ -118,7 +122,9 @@ describe("ConfirmScreen", () => {
     fetchSessionMock.mockResolvedValue({ authenticated: false, username: null });
     confirmMagicLinkMock.mockRejectedValue(new MagicLinkConfirmError());
 
-    render(<ConfirmScreen initialToken="abc123" onLoggedIn={vi.fn()} onBack={vi.fn()} />);
+    render(
+      <ConfirmScreen initialToken="abc123" tokenEpoch={0} onLoggedIn={vi.fn()} onBack={vi.fn()} />,
+    );
     fireEvent.click(await screen.findByRole("button", { name: "Zaloguj się" }));
 
     const alert = await screen.findByRole("alert");
@@ -129,7 +135,9 @@ describe("ConfirmScreen", () => {
   it("shows a generic error when any other error occurs (e.g. network failure)", async () => {
     fetchSessionMock.mockRejectedValue(new Error("Network error"));
 
-    render(<ConfirmScreen initialToken="abc123" onLoggedIn={vi.fn()} onBack={vi.fn()} />);
+    render(
+      <ConfirmScreen initialToken="abc123" tokenEpoch={0} onLoggedIn={vi.fn()} onBack={vi.fn()} />,
+    );
     fireEvent.click(await screen.findByRole("button", { name: "Zaloguj się" }));
 
     const alert = await screen.findByRole("alert");
@@ -141,7 +149,9 @@ describe("ConfirmScreen", () => {
     confirmMagicLinkMock.mockRejectedValue(new MagicLinkConfirmError());
     const onBack = vi.fn();
 
-    render(<ConfirmScreen initialToken="abc123" onLoggedIn={vi.fn()} onBack={onBack} />);
+    render(
+      <ConfirmScreen initialToken="abc123" tokenEpoch={0} onLoggedIn={vi.fn()} onBack={onBack} />,
+    );
     fireEvent.click(await screen.findByRole("button", { name: "Zaloguj się" }));
     await screen.findByRole("button", { name: "Wróć do logowania" });
     fireEvent.click(screen.getByRole("button", { name: "Wróć do logowania" }));
@@ -150,7 +160,9 @@ describe("ConfirmScreen", () => {
   });
 
   it("shows the error state immediately when there is no token", () => {
-    render(<ConfirmScreen initialToken={null} onLoggedIn={vi.fn()} onBack={vi.fn()} />);
+    render(
+      <ConfirmScreen initialToken={null} tokenEpoch={0} onLoggedIn={vi.fn()} onBack={vi.fn()} />,
+    );
 
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Link jest nieprawidłowy lub wygasł. Poproś o nowy.",
@@ -158,12 +170,12 @@ describe("ConfirmScreen", () => {
     expect(screen.queryByRole("button", { name: "Zaloguj się" })).not.toBeInTheDocument();
   });
 
-  // ── malformed encoding (issue #4) ────────────────────────────────────────────
+  // ── malformed encoding: App returns null, ConfirmScreen shows error ───────────
 
-  it("shows the error state when initialToken is null (e.g. from malformed hash in App)", () => {
-    // App's extractConfirmToken catches URIError and returns null; ConfirmScreen
-    // receives null and shows the error state without crashing.
-    render(<ConfirmScreen initialToken={null} onLoggedIn={vi.fn()} onBack={vi.fn()} />);
+  it("shows the error state when initialToken is null (e.g. malformed hash decoded by App)", () => {
+    render(
+      <ConfirmScreen initialToken={null} tokenEpoch={0} onLoggedIn={vi.fn()} onBack={vi.fn()} />,
+    );
 
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Link jest nieprawidłowy lub wygasł. Poproś o nowy.",
@@ -172,75 +184,109 @@ describe("ConfirmScreen", () => {
   });
 
   it("scrubs any fragment from the address bar on mount even when the token is invalid", async () => {
-    // Simulate App having set initialToken=null (malformed) but not yet scrubbing
-    // the hash — ConfirmScreen's own scrubHash effect handles it.
     window.history.pushState({}, "", "/login/confirm#token=%");
 
-    render(<ConfirmScreen initialToken={null} onLoggedIn={vi.fn()} onBack={vi.fn()} />);
+    render(
+      <ConfirmScreen initialToken={null} tokenEpoch={0} onLoggedIn={vi.fn()} onBack={vi.fn()} />,
+    );
 
     await screen.findByRole("alert");
     expect(window.location.hash).toBe("");
   });
 
-  // ── same-tab second link via hashchange (issue #3) ───────────────────────────
+  // ── same-token epoch change (issue: re-opening same valid link) ───────────────
 
-  it("resets to the ready state when a new valid token arrives via hashchange", async () => {
-    // Start with no token so the error state is shown initially.
-    window.history.pushState({}, "", "/login/confirm");
+  it("keeps the ready state when the same token is re-delivered with a new epoch", async () => {
+    // This covers the regression where a second identical #token=A would cause a
+    // false error because App's listener (reading hash) ran before ConfirmScreen's
+    // (reading already-empty hash). With a single listener in App and tokenEpoch as
+    // the sole sync dep, the same token always restores a valid state.
+    const { rerender } = render(
+      <ConfirmScreen initialToken="abc123" tokenEpoch={0} onLoggedIn={vi.fn()} onBack={vi.fn()} />,
+    );
+    expect(screen.getByRole("button", { name: "Zaloguj się" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-    render(<ConfirmScreen initialToken={null} onLoggedIn={vi.fn()} onBack={vi.fn()} />);
+    rerender(
+      <ConfirmScreen initialToken="abc123" tokenEpoch={1} onLoggedIn={vi.fn()} onBack={vi.fn()} />,
+    );
+
+    expect(screen.getByRole("button", { name: "Zaloguj się" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  // ── new token via prop update (parent received hashchange) ────────────────────
+
+  it("resets to the ready state when parent passes a new token and epoch", async () => {
+    const { rerender } = render(
+      <ConfirmScreen initialToken={null} tokenEpoch={0} onLoggedIn={vi.fn()} onBack={vi.fn()} />,
+    );
     expect(screen.getByRole("alert")).toBeInTheDocument();
 
-    // Simulate the user opening a new magic link in the same tab.
-    window.history.pushState({}, "", "/login/confirm#token=new-token");
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    rerender(
+      <ConfirmScreen
+        initialToken="new-token"
+        tokenEpoch={1}
+        onLoggedIn={vi.fn()}
+        onBack={vi.fn()}
+      />,
+    );
 
     expect(await screen.findByRole("button", { name: "Zaloguj się" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(window.location.hash).toBe(""); // new hash scrubbed too
   });
 
-  it("resets from an error back to the ready state on a second valid link", async () => {
+  it("resets from an error back to the ready state when parent delivers a second token", async () => {
     fetchSessionMock.mockResolvedValue({ authenticated: false, username: null });
     confirmMagicLinkMock.mockRejectedValueOnce(new MagicLinkConfirmError());
     confirmMagicLinkMock.mockResolvedValue();
     const onLoggedIn = vi.fn();
 
-    render(<ConfirmScreen initialToken="abc123" onLoggedIn={onLoggedIn} onBack={vi.fn()} />);
+    const { rerender } = render(
+      <ConfirmScreen initialToken="abc123" tokenEpoch={0} onLoggedIn={onLoggedIn} onBack={vi.fn()} />,
+    );
     fireEvent.click(await screen.findByRole("button", { name: "Zaloguj się" }));
-    await screen.findByRole("alert"); // first attempt failed
+    await screen.findByRole("alert");
 
-    // New magic link opens in the same tab.
-    window.history.pushState({}, "", "/login/confirm#token=second-token");
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    // Parent delivers second token (simulates App receiving a new hashchange).
+    rerender(
+      <ConfirmScreen
+        initialToken="second-token"
+        tokenEpoch={1}
+        onLoggedIn={onLoggedIn}
+        onBack={vi.fn()}
+      />,
+    );
 
     const button = await screen.findByRole("button", { name: "Zaloguj się" });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-    // Confirming with the new token succeeds.
     fireEvent.click(button);
     await waitFor(() => expect(onLoggedIn).toHaveBeenCalledOnce());
     expect(confirmMagicLinkMock).toHaveBeenLastCalledWith("second-token");
   });
 
-  it("discards a stale confirm success when a new token arrives during the in-flight request", async () => {
+  it("discards a stale confirm success when parent delivers a new token during the in-flight request", async () => {
     const pending = deferred<void>();
     fetchSessionMock.mockResolvedValue({ authenticated: false, username: null });
-    // First confirm call is controlled; second will never be called in this test.
     confirmMagicLinkMock.mockReturnValueOnce(pending.promise);
     const onLoggedIn = vi.fn();
 
-    render(<ConfirmScreen initialToken="abc123" onLoggedIn={onLoggedIn} onBack={vi.fn()} />);
+    const { rerender } = render(
+      <ConfirmScreen initialToken="abc123" tokenEpoch={0} onLoggedIn={onLoggedIn} onBack={vi.fn()} />,
+    );
     fireEvent.click(await screen.findByRole("button", { name: "Zaloguj się" }));
-
-    // Wait until confirmMagicLink has been called (fetchSession has resolved).
     await waitFor(() => expect(confirmMagicLinkMock).toHaveBeenCalledOnce());
 
-    // New link arrives while the first confirm is still pending.
-    window.history.pushState({}, "", "/login/confirm#token=new-token");
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
-
-    // Button re-enabled for the new token.
+    // Parent delivers new token while old confirm is still pending.
+    rerender(
+      <ConfirmScreen
+        initialToken="new-token"
+        tokenEpoch={1}
+        onLoggedIn={onLoggedIn}
+        onBack={vi.fn()}
+      />,
+    );
     expect(await screen.findByRole("button", { name: "Zaloguj się" })).toBeEnabled();
 
     // Stale confirm resolves — must be ignored.
@@ -254,18 +300,25 @@ describe("ConfirmScreen", () => {
     expect(screen.getByRole("button", { name: "Zaloguj się" })).toBeInTheDocument();
   });
 
-  it("discards a stale confirm failure when a new token arrives during the in-flight request", async () => {
+  it("discards a stale confirm failure when parent delivers a new token during the in-flight request", async () => {
     const pending = deferred<void>();
     fetchSessionMock.mockResolvedValue({ authenticated: false, username: null });
     confirmMagicLinkMock.mockReturnValueOnce(pending.promise);
 
-    render(<ConfirmScreen initialToken="abc123" onLoggedIn={vi.fn()} onBack={vi.fn()} />);
+    const { rerender } = render(
+      <ConfirmScreen initialToken="abc123" tokenEpoch={0} onLoggedIn={vi.fn()} onBack={vi.fn()} />,
+    );
     fireEvent.click(await screen.findByRole("button", { name: "Zaloguj się" }));
     await waitFor(() => expect(confirmMagicLinkMock).toHaveBeenCalledOnce());
 
-    // New link arrives.
-    window.history.pushState({}, "", "/login/confirm#token=new-token");
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    rerender(
+      <ConfirmScreen
+        initialToken="new-token"
+        tokenEpoch={1}
+        onLoggedIn={vi.fn()}
+        onBack={vi.fn()}
+      />,
+    );
     await screen.findByRole("button", { name: "Zaloguj się" });
 
     // Stale confirm fails — must NOT show an error for the new token.

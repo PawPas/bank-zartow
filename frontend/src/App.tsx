@@ -46,6 +46,11 @@ export default function App() {
   // listener to update confirmToken when a new link arrives before or after
   // ConfirmScreen mounts (bootstrap phase, authenticated user, same-tab nav).
   const [confirmToken, setConfirmToken] = useState<string | null>(() => extractConfirmToken());
+  // Monotonically-increasing counter that bumps on every hash-capture event —
+  // even when the same token is re-sent.  ConfirmScreen uses this as the dep
+  // for its sync effect so it fires even for identical token values, invalidating
+  // any in-flight confirm from the previous event.
+  const [tokenEpoch, setTokenEpoch] = useState(0);
   // The quick-add draft lives here so it survives the login screen shown on an
   // expired session. The joke list is NOT kept this way: JokeList unmounts, so a
   // fresh authenticated fetch replaces it and no prior-session data is shown.
@@ -95,6 +100,7 @@ export default function App() {
     function handleHashChange() {
       if (window.location.pathname !== "/login/confirm") return;
       setConfirmToken(extractConfirmToken());
+      setTokenEpoch((e) => e + 1); // bump even for identical token values
       scrubHash();
     }
     window.addEventListener("hashchange", handleHashChange);
@@ -149,6 +155,7 @@ export default function App() {
       return (
         <ConfirmScreen
           initialToken={confirmToken}
+          tokenEpoch={tokenEpoch}
           onLoggedIn={() => {
             // Synchronously reset the route before refreshSession() runs so
             // that if the session fetch returns anonymous (e.g. network error)

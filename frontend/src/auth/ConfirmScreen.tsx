@@ -1,18 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { confirmMagicLink, fetchSession } from "../api/client.ts";
 
-/** Safe token extraction — returns null for missing, malformed, or empty fragments. */
-function extractToken(hash: string): string | null {
-  if (!hash.startsWith("#token=")) return null;
-  try {
-    const decoded = decodeURIComponent(hash.slice(7));
-    return decoded.length > 0 ? decoded : null;
-  } catch {
-    // Malformed percent-encoding — treat as an invalid link.
-    return null;
-  }
-}
-
 /** Remove the fragment from the current history entry without triggering navigation. */
 function scrubHash(): void {
   if (window.location.hash) {
@@ -25,59 +13,52 @@ const INVALID_MSG = "Link jest nieprawidłowy lub wygasł. Poproś o nowy.";
 interface ConfirmScreenProps {
   /** Token pre-captured by App before any effect could scrub the hash. */
   initialToken: string | null;
+  /**
+   * Monotonically-increasing counter bumped by App on every hash-capture event,
+   * including when the same token is re-sent.  Used as the dependency for the
+   * state-sync effect so it fires even for identical token values, ensuring any
+   * in-flight confirm from the previous event is properly invalidated.
+   */
+  tokenEpoch: number;
   onLoggedIn: () => void;
   onBack: () => void;
 }
 
-export default function ConfirmScreen({ initialToken, onLoggedIn, onBack }: ConfirmScreenProps) {
-  // initialToken is captured by App's useState before any effect runs, so it
-  // survives the loading phase and the StrictMode double-mount.
+export default function ConfirmScreen({
+  initialToken,
+  tokenEpoch,
+  onLoggedIn,
+  onBack,
+}: ConfirmScreenProps) {
   const [token, setToken] = useState<string | null>(initialToken);
   const [error, setError] = useState<string | null>(
     initialToken === null ? INVALID_MSG : null,
   );
   const [confirming, setConfirming] = useState(false);
 
-  // Generation counter. Increments whenever a new token arrives via hashchange,
-  // so in-flight async handlers can detect they are stale and bail out without
-  // touching state (prevents late success/error from a previous link clobbering
-  // the UI for the current one).
+  // Generation counter. Incremented by the sync effect below on every new capture
+  // event (via tokenEpoch) so in-flight async handlers detect they are stale and
+  // bail out without updating state.
   const genRef = useRef(0);
 
-  // Sync internal state whenever App passes a new token (e.g. second magic link
-  // arriving during the session bootstrap before this component mounted).
-  // Incrementing genRef here also invalidates any in-flight confirm request that
-  // was started with the previous token, so a stale success/error cannot land.
+  // Sync internal state whenever App delivers a new token (or the same token with
+  // a new epoch — e.g. the user re-opens the same valid link).  Using tokenEpoch
+  // as the sole dependency ensures this fires even when initialToken is unchanged.
+  // initialToken is read from the render-time closure, which always matches the
+  // epoch because both are set together by App's hashchange handler.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     genRef.current += 1;
     setToken(initialToken);
     setError(initialToken === null ? INVALID_MSG : null);
     setConfirming(false);
-  }, [initialToken]);
+  }, [tokenEpoch]); // intentionally omits initialToken — see comment above
 
-  // Scrub the initial fragment on mount. replaceState is idempotent, so the
-  // second StrictMode invocation of this effect is a safe no-op.
+  // Scrub the initial fragment on mount so the token is never visible after
+  // ConfirmScreen renders. replaceState is idempotent; the second StrictMode
+  // invocation of this effect is a safe no-op.
   useEffect(() => {
     scrubHash();
-  }, []);
-
-  // Handle same-tab navigation to a new magic link when ConfirmScreen is already
-  // mounted. When only the hash changes the component does not remount, so we
-  // listen for hashchange to pick up the new token, reset all UI state, and
-  // discard any in-flight confirm response. App also listens for hashchange (for
-  // the bootstrap and authenticated cases) and will update the initialToken prop,
-  // which the effect above handles — both paths are safe and idempotent.
-  useEffect(() => {
-    function handleHashChange() {
-      const newToken = extractToken(window.location.hash);
-      genRef.current += 1;
-      setToken(newToken);
-      setError(newToken === null ? INVALID_MSG : null);
-      setConfirming(false);
-      scrubHash();
-    }
-    window.addEventListener("hashchange", handleHashChange);
-    return () => window.removeEventListener("hashchange", handleHashChange);
   }, []);
 
   async function handleConfirm() {
