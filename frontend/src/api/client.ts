@@ -66,6 +66,25 @@ export class VersionConflictError extends Error {
   }
 }
 
+/** Thrown when the backend rate-limits a request (429). */
+export class TooManyRequestsError extends Error {
+  constructor() {
+    super("Too many requests");
+    this.name = "TooManyRequestsError";
+  }
+}
+
+/**
+ * Thrown when a magic-link confirm is rejected (401). The message is generic
+ * on purpose: expired, used, and non-existent tokens all look the same.
+ */
+export class MagicLinkConfirmError extends Error {
+  constructor() {
+    super("Link jest nieprawidłowy lub wygasł.");
+    this.name = "MagicLinkConfirmError";
+  }
+}
+
 export async function fetchHealth(): Promise<HealthStatus> {
   const response = await fetch(`${baseUrl}/actuator/health`);
   if (!response.ok) {
@@ -219,6 +238,54 @@ export async function deleteJoke(id: number, version: number): Promise<void> {
   });
   if (!response.ok) {
     throwForJokeStatus(response.status);
+  }
+}
+
+/**
+ * Requests a magic-link e-mail. Always resolves (never reveals whether the
+ * address is allowed); throws only on a hard HTTP error or rate-limit (429).
+ */
+export async function requestMagicLink(email: string): Promise<void> {
+  const response = await fetch(`${baseUrl}/api/auth/magic-link`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...csrfHeaders(),
+    },
+    body: JSON.stringify({ email }),
+  });
+  if (response.status === 429) {
+    throw new TooManyRequestsError();
+  }
+  if (!response.ok) {
+    throw new Error(`Magic link request failed with status ${response.status}`);
+  }
+}
+
+/**
+ * Confirms a magic-link token. Resolves on 204; throws {@link MagicLinkConfirmError}
+ * on 401 (expired/used/invalid — all treated identically) and
+ * {@link TooManyRequestsError} on 429.
+ */
+export async function confirmMagicLink(token: string): Promise<void> {
+  const response = await fetch(`${baseUrl}/api/auth/magic-link/confirm`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...csrfHeaders(),
+    },
+    body: JSON.stringify({ token }),
+  });
+  if (response.status === 401) {
+    throw new MagicLinkConfirmError();
+  }
+  if (response.status === 429) {
+    throw new TooManyRequestsError();
+  }
+  if (!response.ok) {
+    throw new Error(`Magic link confirm failed with status ${response.status}`);
   }
 }
 

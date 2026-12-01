@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import "./App.css";
 import { fetchSession, logout } from "./api/client.ts";
+import ConfirmScreen from "./auth/ConfirmScreen.tsx";
 import LoginScreen from "./auth/LoginScreen.tsx";
 import JokeDetails from "./joke/JokeDetails.tsx";
 import JokeList from "./joke/JokeList.tsx";
@@ -10,9 +11,46 @@ type AuthState =
   | { status: "anonymous" }
   | { status: "authenticated"; username: string | null };
 
+/** Extract the magic-link token from the hash when on the confirm route. */
+function extractConfirmToken(): string | null {
+  if (window.location.pathname !== "/login/confirm") return null;
+  const hash = window.location.hash;
+  if (!hash.startsWith("#token=")) return null;
+  try {
+    const decoded = decodeURIComponent(hash.slice(7));
+    return decoded.length > 0 ? decoded : null;
+  } catch {
+    return null;
+  }
+}
+
+function scrubHash(): void {
+  if (window.location.hash) {
+    history.replaceState(null, "", window.location.pathname + window.location.search);
+  }
+}
+
 export default function App() {
   const [auth, setAuth] = useState<AuthState>({ status: "loading" });
   const [logoutError, setLogoutError] = useState<string | null>(null);
+  // Track whether we are on the confirm route. Initialized from the URL once;
+  // reset to "login" after a successful confirm, explicit back, logout, or
+  // session expiry so that returning to the anonymous state always shows the
+  // login form rather than a stale confirm screen.
+  const [page, setPage] = useState<"login" | "confirm">(() =>
+    window.location.pathname === "/login/confirm" ? "confirm" : "login",
+  );
+  // Capture the token synchronously on first render, before any effect can
+  // scrub the hash. This ensures the token survives the loading phase where
+  // ConfirmScreen has not yet mounted. The setter is used by the hashchange
+  // listener to update confirmToken when a new link arrives before or after
+  // ConfirmScreen mounts (bootstrap phase, authenticated user, same-tab nav).
+  const [confirmToken, setConfirmToken] = useState<string | null>(() => extractConfirmToken());
+  // Monotonically-increasing counter that bumps on every hash-capture event —
+  // even when the same token is re-sent.  ConfirmScreen uses this as the dep
+  // for its sync effect so it fires even for identical token values, invalidating
+  // any in-flight confirm from the previous event.
+  const [tokenEpoch, setTokenEpoch] = useState(0);
   // The quick-add draft lives here so it survives the login screen shown on an
   // expired session. The joke list is NOT kept this way: JokeList unmounts, so a
   // fresh authenticated fetch replaces it and no prior-session data is shown.
@@ -40,13 +78,45 @@ export default function App() {
     void refreshSession();
   }, [refreshSession]);
 
+  // Scrub the initial token fragment on first mount, independent of session
+  // state. ConfirmScreen also scrubs when it mounts, but when the user is
+  // already authenticated ConfirmScreen never mounts — this ensures immediate
+  // removal in that case too.
+  useEffect(() => {
+    if (window.location.pathname === "/login/confirm") {
+      scrubHash();
+    }
+  }, []);
+
+  // Listen for same-tab hashchange events at App level, independent of whether
+  // ConfirmScreen is mounted. This covers two cases the ConfirmScreen listener
+  // cannot handle:
+  //   • A new link arrives during the session bootstrap (loading phase) before
+  //     ConfirmScreen has mounted — the listener below updates confirmToken so
+  //     ConfirmScreen receives token B instead of the stale token A.
+  //   • A new link arrives when the user is already authenticated — ConfirmScreen
+  //     never mounts, so this is the only place that scrubs the fragment.
+  useEffect(() => {
+    function handleHashChange() {
+      if (window.location.pathname !== "/login/confirm") return;
+      setConfirmToken(extractConfirmToken());
+      setTokenEpoch((e) => e + 1); // bump even for identical token values
+      scrubHash();
+    }
+    window.addEventListener("hashchange", handleHashChange);
+    return () => window.removeEventListener("hashchange", handleHashChange);
+  }, []);
+
   const handleSessionExpired = useCallback(() => {
     // A 401 from a data call means the session expired (T-006): show the login
     // screen. The draft is preserved above; the joke list is dropped so nothing
     // from the previous session is shown before a fresh, authenticated fetch.
     // The open detail view is dropped too — after re-login the user starts from
     // the freshly fetched list.
+    // Reset page so that returning to the anonymous state shows the login form,
+    // not a stale confirm screen.
     setOpenJokeId(null);
+    setPage("login");
     setAuth({ status: "anonymous" });
   }, []);
 
@@ -68,6 +138,7 @@ export default function App() {
     // screen and makes the backend set a fresh XSRF-TOKEN cookie (logout clears
     // it), so logging in again works without reloading the page.
     setOpenJokeId(null);
+    setPage("login");
     await refreshSession();
   }
 
@@ -80,6 +151,28 @@ export default function App() {
   }
 
   if (auth.status === "anonymous") {
+    if (page === "confirm") {
+      return (
+        <ConfirmScreen
+          initialToken={confirmToken}
+          tokenEpoch={tokenEpoch}
+          onLoggedIn={() => {
+            // Synchronously reset the route before refreshSession() runs so
+            // that if the session fetch returns anonymous (e.g. network error)
+            // the app shows the login form, not a tokenless confirm screen.
+            history.replaceState(null, "", "/");
+            setPage("login");
+            setConfirmToken(null);
+            void refreshSession();
+          }}
+          onBack={() => {
+            history.replaceState(null, "", "/");
+            setPage("login");
+            setConfirmToken(null);
+          }}
+        />
+      );
+    }
     return <LoginScreen onLoggedIn={() => void refreshSession()} />;
   }
 

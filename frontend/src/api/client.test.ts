@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  confirmMagicLink,
   createJoke,
   deleteJoke,
   fetchHealth,
@@ -9,7 +10,10 @@ import {
   InvalidCredentialsError,
   login,
   logout,
+  MagicLinkConfirmError,
   NotFoundError,
+  requestMagicLink,
+  TooManyRequestsError,
   UnauthorizedError,
   updateJoke,
   VersionConflictError,
@@ -248,5 +252,55 @@ describe("deleteJoke", () => {
     mockFetchResponse({ ok: false, status: 401 });
 
     await expect(deleteJoke(7, 0)).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+});
+
+describe("requestMagicLink", () => {
+  it("POSTs the email as JSON with the CSRF header", async () => {
+    document.cookie = "XSRF-TOKEN=tok-ml";
+    mockFetchResponse({ ok: true, status: 202 });
+
+    await requestMagicLink("user@example.com");
+
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toBe("/api/auth/magic-link");
+    expect(init?.method).toBe("POST");
+    expect((init?.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+    expect((init?.headers as Record<string, string>)["X-XSRF-TOKEN"]).toBe("tok-ml");
+    expect(init?.body).toBe(JSON.stringify({ email: "user@example.com" }));
+  });
+
+  it("throws TooManyRequestsError on a 429", async () => {
+    mockFetchResponse({ ok: false, status: 429 });
+
+    await expect(requestMagicLink("x@x.com")).rejects.toBeInstanceOf(TooManyRequestsError);
+  });
+});
+
+describe("confirmMagicLink", () => {
+  it("POSTs the token as JSON with the CSRF header", async () => {
+    document.cookie = "XSRF-TOKEN=tok-confirm";
+    mockFetchResponse({ ok: true, status: 204 });
+
+    await confirmMagicLink("my-token-value");
+
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toBe("/api/auth/magic-link/confirm");
+    expect(init?.method).toBe("POST");
+    expect((init?.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+    expect((init?.headers as Record<string, string>)["X-XSRF-TOKEN"]).toBe("tok-confirm");
+    expect(init?.body).toBe(JSON.stringify({ token: "my-token-value" }));
+  });
+
+  it("throws MagicLinkConfirmError on a 401", async () => {
+    mockFetchResponse({ ok: false, status: 401 });
+
+    await expect(confirmMagicLink("tok")).rejects.toBeInstanceOf(MagicLinkConfirmError);
+  });
+
+  it("throws TooManyRequestsError on a 429", async () => {
+    mockFetchResponse({ ok: false, status: 429 });
+
+    await expect(confirmMagicLink("tok")).rejects.toBeInstanceOf(TooManyRequestsError);
   });
 });
