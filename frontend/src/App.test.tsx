@@ -69,6 +69,8 @@ describe("App", () => {
   });
 
   afterEach(() => {
+    // Restore the URL to "/" so confirm-route tests do not bleed into others.
+    window.history.pushState({}, "", "/");
     vi.restoreAllMocks();
     vi.clearAllMocks();
   });
@@ -312,12 +314,7 @@ describe("App", () => {
 
   it("shows the confirm screen when the path is /login/confirm", async () => {
     fetchSessionMock.mockResolvedValue({ authenticated: false, username: null });
-    vi.stubGlobal("location", {
-      pathname: "/login/confirm",
-      hash: "#token=tok-xyz",
-      search: "",
-    });
-    vi.spyOn(history, "replaceState").mockImplementation(() => {});
+    window.history.pushState({}, "", "/login/confirm#token=tok-xyz");
 
     render(<App />);
 
@@ -326,22 +323,26 @@ describe("App", () => {
       await screen.findByRole("button", { name: "Zaloguj się" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("form", { name: "Logowanie" })).not.toBeInTheDocument();
+  });
 
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
+  it("scrubs the token from the address bar even when the user is already authenticated", async () => {
+    fetchSessionMock.mockResolvedValue({ authenticated: true, username: "ja" });
+    window.history.pushState({}, "", "/login/confirm#token=tok-authenticated");
+
+    render(<App />);
+
+    // Main app appears (session already active) and hash is gone.
+    await screen.findByRole("button", { name: "Wyloguj się" });
+    expect(window.location.hash).toBe("");
   });
 
   it("shows the main app after a successful magic-link confirm", async () => {
     fetchSessionMock
-      .mockResolvedValueOnce({ authenticated: false, username: null })
-      .mockResolvedValue({ authenticated: true, username: "ja" });
+      .mockResolvedValueOnce({ authenticated: false, username: null }) // App initial
+      .mockResolvedValueOnce({ authenticated: false, username: null }) // ConfirmScreen CSRF fetch
+      .mockResolvedValue({ authenticated: true, username: "ja" }); // onLoggedIn → refreshSession
     confirmMagicLinkMock.mockResolvedValue();
-    vi.stubGlobal("location", {
-      pathname: "/login/confirm",
-      hash: "#token=tok-xyz",
-      search: "",
-    });
-    vi.spyOn(history, "replaceState").mockImplementation(() => {});
+    window.history.pushState({}, "", "/login/confirm#token=tok-xyz");
 
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Zaloguj się" }));
@@ -350,9 +351,43 @@ describe("App", () => {
       await screen.findByRole("button", { name: "Wyloguj się" }),
     ).toBeInTheDocument();
     expect(confirmMagicLinkMock).toHaveBeenCalledWith("tok-xyz");
+  });
 
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
+  it("shows the login form (not a tokenless confirm screen) after confirm then logout", async () => {
+    fetchSessionMock
+      .mockResolvedValueOnce({ authenticated: false, username: null }) // App initial
+      .mockResolvedValueOnce({ authenticated: false, username: null }) // ConfirmScreen CSRF fetch
+      .mockResolvedValueOnce({ authenticated: true, username: "ja" }) // after confirm
+      .mockResolvedValue({ authenticated: false, username: null }); // after logout
+    confirmMagicLinkMock.mockResolvedValue();
+    logoutMock.mockResolvedValue();
+    window.history.pushState({}, "", "/login/confirm#token=tok-xyz");
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Zaloguj się" }));
+    await screen.findByRole("button", { name: "Wyloguj się" });
+    fireEvent.click(screen.getByRole("button", { name: "Wyloguj się" }));
+
+    // Must show the password login form, not a stale ConfirmScreen with an error.
+    expect(await screen.findByRole("form", { name: "Logowanie" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows the login form (not a tokenless confirm screen) after confirm then session expiry", async () => {
+    fetchSessionMock
+      .mockResolvedValueOnce({ authenticated: false, username: null }) // App initial
+      .mockResolvedValueOnce({ authenticated: false, username: null }) // ConfirmScreen CSRF fetch
+      .mockResolvedValue({ authenticated: true, username: "ja" }); // after confirm
+    confirmMagicLinkMock.mockResolvedValue();
+    // Session expires immediately after the authenticated JokeList mounts.
+    fetchJokesMock.mockRejectedValue(new UnauthorizedError());
+    window.history.pushState({}, "", "/login/confirm#token=tok-xyz");
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Zaloguj się" }));
+    // JokeList mounts, fetchJokes throws UnauthorizedError → handleSessionExpired.
+    expect(await screen.findByRole("form", { name: "Logowanie" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("ignores a late old-POST 401 after logout and re-login (does not re-show login)", async () => {

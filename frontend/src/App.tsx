@@ -11,14 +11,33 @@ type AuthState =
   | { status: "anonymous" }
   | { status: "authenticated"; username: string | null };
 
+/** Extract the magic-link token from the hash when on the confirm route. */
+function extractConfirmToken(): string | null {
+  if (window.location.pathname !== "/login/confirm") return null;
+  const hash = window.location.hash;
+  if (!hash.startsWith("#token=")) return null;
+  try {
+    const decoded = decodeURIComponent(hash.slice(7));
+    return decoded.length > 0 ? decoded : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   const [auth, setAuth] = useState<AuthState>({ status: "loading" });
   const [logoutError, setLogoutError] = useState<string | null>(null);
   // Track whether we are on the confirm route. Initialized from the URL once;
-  // updated programmatically when the user navigates back from ConfirmScreen.
+  // reset to "login" after a successful confirm, explicit back, logout, or
+  // session expiry so that returning to the anonymous state always shows the
+  // login form rather than a stale confirm screen.
   const [page, setPage] = useState<"login" | "confirm">(() =>
     window.location.pathname === "/login/confirm" ? "confirm" : "login",
   );
+  // Capture the token synchronously on first render, before any effect can
+  // scrub the hash. This ensures the token survives the loading phase where
+  // ConfirmScreen has not yet mounted.
+  const [confirmToken] = useState<string | null>(() => extractConfirmToken());
   // The quick-add draft lives here so it survives the login screen shown on an
   // expired session. The joke list is NOT kept this way: JokeList unmounts, so a
   // fresh authenticated fetch replaces it and no prior-session data is shown.
@@ -46,13 +65,26 @@ export default function App() {
     void refreshSession();
   }, [refreshSession]);
 
+  // Scrub the token fragment from the address bar on first mount, regardless of
+  // the session state. ConfirmScreen does its own scrub when it mounts, but
+  // when the user is already authenticated App never mounts ConfirmScreen —
+  // this effect ensures the token is removed in that case too.
+  useEffect(() => {
+    if (window.location.hash && window.location.pathname === "/login/confirm") {
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+  }, []);
+
   const handleSessionExpired = useCallback(() => {
     // A 401 from a data call means the session expired (T-006): show the login
     // screen. The draft is preserved above; the joke list is dropped so nothing
     // from the previous session is shown before a fresh, authenticated fetch.
     // The open detail view is dropped too — after re-login the user starts from
     // the freshly fetched list.
+    // Reset page so that returning to the anonymous state shows the login form,
+    // not a stale confirm screen.
     setOpenJokeId(null);
+    setPage("login");
     setAuth({ status: "anonymous" });
   }, []);
 
@@ -74,6 +106,7 @@ export default function App() {
     // screen and makes the backend set a fresh XSRF-TOKEN cookie (logout clears
     // it), so logging in again works without reloading the page.
     setOpenJokeId(null);
+    setPage("login");
     await refreshSession();
   }
 
@@ -89,7 +122,15 @@ export default function App() {
     if (page === "confirm") {
       return (
         <ConfirmScreen
-          onLoggedIn={() => void refreshSession()}
+          initialToken={confirmToken}
+          onLoggedIn={() => {
+            // Synchronously reset the route before refreshSession() runs so
+            // that if the session fetch returns anonymous (e.g. network error)
+            // the app shows the login form, not a tokenless confirm screen.
+            history.replaceState(null, "", "/");
+            setPage("login");
+            void refreshSession();
+          }}
           onBack={() => {
             history.replaceState(null, "", "/");
             setPage("login");
