@@ -1,6 +1,7 @@
 package pl.bankzartow.auth;
 
 import java.time.Clock;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
@@ -19,6 +20,11 @@ import org.springframework.core.env.Environment;
  * the conventional name. Having two beans of the same type is harmless: Spring
  * collects them into a {@code List<MagicLinkCapability>} and
  * {@code EnumSet.copyOf} deduplicates.
+ *
+ * <p>The capability bean is conditional on
+ * {@code app.magic-link.rate.limiter-capability.enabled} (default: {@code true}).
+ * Set to {@code false} in tests that need DELIVERY but not LIMITER to verify the
+ * gate stays closed without the limiter capability.
  */
 @Configuration
 public class MagicLinkRateLimiterConfig {
@@ -29,7 +35,8 @@ public class MagicLinkRateLimiterConfig {
                 env.getProperty("app.magic-link.rate.issue-ip-max", Integer.class),
                 env.getProperty("app.magic-link.rate.issue-address-max", Integer.class),
                 env.getProperty("app.magic-link.rate.confirm-ip-max", Integer.class),
-                env.getProperty("app.magic-link.rate.window-minutes", Long.class));
+                env.getProperty("app.magic-link.rate.window-minutes", Long.class),
+                env.getProperty("app.magic-link.rate.client-ip-source"));
     }
 
     @Bean
@@ -38,6 +45,10 @@ public class MagicLinkRateLimiterConfig {
     }
 
     @Bean
+    @ConditionalOnProperty(
+            name = "app.magic-link.rate.limiter-capability.enabled",
+            havingValue = "true",
+            matchIfMissing = true)
     MagicLinkCapability magicLinkLimiterCapability() {
         return MagicLinkCapability.LIMITER;
     }

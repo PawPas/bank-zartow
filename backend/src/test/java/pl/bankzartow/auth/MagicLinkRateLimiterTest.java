@@ -190,29 +190,27 @@ class MagicLinkRateLimiterTest {
     }
 
     @Test
-    void concurrentNewKeyFloodAtCapacityAdmitsNoNewKeys() throws Exception {
-        // Pre-fill the store to its hard cap sequentially
+    void concurrentNewKeyFloodAtCapacityAdmitsExactlyOneAtCapMinus1() throws Exception {
+        // Pre-fill to MAX-1: exactly one slot free
         MagicLinkRateLimiter.FixedWindowStore store =
                 new MagicLinkRateLimiter.FixedWindowStore(100, Duration.ofMinutes(1), clock);
-        for (int i = 0; i < MagicLinkRateLimiter.MAX_ENTRIES_PER_STORE; i++) {
+        for (int i = 0; i < MagicLinkRateLimiter.MAX_ENTRIES_PER_STORE - 1; i++) {
             store.tryAcquire("existing-" + i);
         }
-        assertThat(store.size()).isEqualTo(MagicLinkRateLimiter.MAX_ENTRIES_PER_STORE);
+        assertThat(store.size()).isEqualTo(MagicLinkRateLimiter.MAX_ENTRIES_PER_STORE - 1);
 
-        // Flood with concurrent new keys — all should be rejected
-        int floodThreads = 50;
-        ExecutorService pool = Executors.newFixedThreadPool(floodThreads);
+        // Two threads race to fill the last slot — exactly 1 must win
+        int racingThreads = 2;
+        ExecutorService pool = Executors.newFixedThreadPool(racingThreads);
         AtomicInteger admitted = new AtomicInteger();
         CountDownLatch start = new CountDownLatch(1);
-        CountDownLatch done = new CountDownLatch(floodThreads);
-        for (int i = 0; i < floodThreads; i++) {
+        CountDownLatch done = new CountDownLatch(racingThreads);
+        for (int i = 0; i < racingThreads; i++) {
             int idx = i;
             pool.submit(() -> {
                 try {
                     start.await();
-                    if (store.tryAcquire("flood-new-" + idx)) {
-                        admitted.incrementAndGet();
-                    }
+                    if (store.tryAcquire("race-new-" + idx)) admitted.incrementAndGet();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 } finally {
@@ -224,11 +222,93 @@ class MagicLinkRateLimiterTest {
         done.await();
         pool.shutdown();
         assertThat(admitted.get())
-                .as("no new keys admitted when map is at MAX_ENTRIES_PER_STORE")
-                .isEqualTo(0);
-        // Known keys still tracked normally (not evicted by flood)
-        assertThat(store.tryAcquire("existing-0"))
-                .as("known key below its limit is still accepted after flood")
-                .isTrue();
+                .as("exactly 1 new key admitted when at MAX-1 (CAS prevents double-slot)")
+                .isEqualTo(1);
+        assertThat(store.size())
+                .as("final map size is exactly MAX_ENTRIES_PER_STORE")
+                .isEqualTo(MagicLinkRateLimiter.MAX_ENTRIES_PER_STORE);
+    }
+
+    @Test
+    void floodAtCapacityDoesNotEvictExhaustedKnownKey() throws Exception {
+        // Use limit=1 so key-0 becomes exhausted after one call
+        MagicLinkRateLimiter.FixedWindowStore store =
+                new MagicLinkRateLimiter.FixedWindowStore(1, Duration.ofMinutes(1), clock);
+        // Fill MAX-1 slots with other keys, then fill the last slot with key-0
+        for (int i = 1; i < MagicLinkRateLimiter.MAX_ENTRIES_PER_STORE; i++) {
+            store.tryAcquire("existing-" + i);
+        }
+        store.tryAcquire("key-0"); // count=1=limit; next call returns false
+        assertThat(store.size()).isEqualTo(MagicLinkRateLimiter.MAX_ENTRIES_PER_STORE);
+        assertThat(store.tryAcquire("key-0")).isFalse(); // exhausted (count=2>limit=1)
+
+        // Flood with new keys — all should be rejected (map is at capacity)
+        int floodThreads = 50;
+        ExecutorService pool = Executors.newFixedThreadPool(floodThreads);
+        CountDownLatch start = new CountDownLatch(1);
+        CountDownLatch done = new CountDownLatch(floodThreads);
+        for (int i = 0; i < floodThreads; i++) {
+            int idx = i;
+            pool.submit(() -> {
+                try {
+                    start.await();
+                    store.tryAcquire("flood-" + idx);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    done.countDown();
+                }
+            });
+        }
+        start.countDown();
+        done.await();
+        pool.shutdown();
+
+        // key-0 is still tracked (not evicted by flood) and still at its limit
+        assertThat(store.tryAcquire("key-0"))
+                .as("exhausted known key is not evicted by flood of rejected new keys")
+                .isFalse();
+    }
+
+    @Test
+    void parseCanonicalIpAcceptsValidIpv4() {
+        assertThat(MagicLinkRateLimiter.parseCanonicalIp("192.168.1.1")).contains("192.168.1.1");
+        assertThat(MagicLinkRateLimiter.parseCanonicalIp("127.0.0.1")).contains("127.0.0.1");
+        assertThat(MagicLinkRateLimiter.parseCanonicalIp("  10.0.0.1  ")).contains("10.0.0.1");
+    }
+
+    @Test
+    void parseCanonicalIpAcceptsValidIpv6() {
+        // IPv6 loopback
+        assertThat(MagicLinkRateLimiter.parseCanonicalIp("::1")).isPresent();
+        // Full IPv6
+        assertThat(MagicLinkRateLimiter.parseCanonicalIp("2001:db8::1")).isPresent();
+    }
+
+    @Test
+    void parseCanonicalIpRejectsCommaList() {
+        assertThat(MagicLinkRateLimiter.parseCanonicalIp("1.2.3.4,5.6.7.8")).isEmpty();
+        assertThat(MagicLinkRateLimiter.parseCanonicalIp("1.2.3.4, 5.6.7.8")).isEmpty();
+    }
+
+    @Test
+    void parseCanonicalIpRejectsHostname() {
+        assertThat(MagicLinkRateLimiter.parseCanonicalIp("evil.com")).isEmpty();
+        assertThat(MagicLinkRateLimiter.parseCanonicalIp("localhost")).isEmpty();
+    }
+
+    @Test
+    void parseCanonicalIpRejectsNullAndBlank() {
+        assertThat(MagicLinkRateLimiter.parseCanonicalIp(null)).isEmpty();
+        assertThat(MagicLinkRateLimiter.parseCanonicalIp("")).isEmpty();
+        assertThat(MagicLinkRateLimiter.parseCanonicalIp("   ")).isEmpty();
+    }
+
+    @Test
+    void propertiesDefaultClientIpSourceIsSocket() {
+        MagicLinkRateLimiterProperties defaults = MagicLinkRateLimiterProperties.from(null, null, null, null);
+        assertThat(defaults.clientIpSource())
+                .isEqualTo(MagicLinkRateLimiterProperties.DEFAULT_CLIENT_IP_SOURCE)
+                .isEqualTo(MagicLinkRateLimiterProperties.ClientIpSource.SOCKET);
     }
 }

@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Validator;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import java.util.Optional;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -74,9 +75,10 @@ class MagicLinkRequestController {
         if (!validator.validate(body).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid request content.");
         }
-        // Per-IP rate limit (T-024). Syntactically invalid requests are rejected
-        // above, so only a valid POST consumes the per-IP slot.
-        if (!rateLimiter.tryAcquireIssueByIp(servletRequest.getRemoteAddr())) {
+        // Per-IP rate limit (T-024). Fail-closed: if IP cannot be resolved (e.g.
+        // absent X-Real-IP in Railway mode) the request is rejected with 429.
+        Optional<String> clientIp = rateLimiter.resolveClientIp(servletRequest);
+        if (clientIp.isEmpty() || !rateLimiter.tryAcquireIssueByIp(clientIp.get())) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
         }
         service.requestMagicLink(body.email());

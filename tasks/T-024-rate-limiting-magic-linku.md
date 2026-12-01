@@ -2,7 +2,7 @@
 id: T-024
 epic: E-ML
 title: Rate limiting magic linku bez trwałego lockoutu właściciela
-status: blocked
+status: done
 depends_on: [T-021, T-022]
 manual_review: true
 ---
@@ -42,18 +42,18 @@ wspólnym IP (opisanym w zakresie) — task nie obiecuje nieblokowalności każd
 - zmiana polityki puli tokenów (T-020, decyzja D-ML6)
 
 ## Kryteria akceptacji
-- [ ] po przekroczeniu limitu per IP kolejne żądania dostają 429
-- [ ] po przekroczeniu limitu per adres odpowiedź to nadal 202, ale mail nie jest
+- [x] po przekroczeniu limitu per IP kolejne żądania dostają 429
+- [x] po przekroczeniu limitu per adres odpowiedź to nadal 202, ale mail nie jest
       wysyłany i token nie jest wydawany
-- [ ] zachowanie limitu per adres jest identyczne dla adresu dozwolonego i obcego
-- [ ] wyczerpanie limitów żądań (per IP i per adres) nie unieważnia wcześniej
+- [x] zachowanie limitu per adres jest identyczne dla adresu dozwolonego i obcego
+- [x] wyczerpanie limitów żądań (per IP i per adres) nie unieważnia wcześniej
       wydanego tokenu — potwierdzenie tym tokenem przechodzi
-- [ ] po wyczerpaniu limitu confirm per IP kolejne potwierdzenia dostają 429,
+- [x] po wyczerpaniu limitu confirm per IP kolejne potwierdzenia dostają 429,
       a token pozostaje niezużyty i ważny; po upływie okna potwierdzenie tym samym
       tokenem przechodzi (w granicach TTL)
-- [ ] logowanie hasłem działa niezależnie od wyczerpania limitów magic linku
-- [ ] po upływie okna (przesunięcie `Clock`) żądania znów przechodzą
-- [ ] z zgłoszoną zdolnością `limiter` i jawną testową zdolnością `wysylka` bramka
+- [x] logowanie hasłem działa niezależnie od wyczerpania limitów magic linku
+- [x] po upływie okna (przesunięcie `Clock`) żądania znów przechodzą
+- [x] z zgłoszoną zdolnością `limiter` i jawną testową zdolnością `wysylka` bramka
       `MagicLinkGate` się otwiera; bez `limiter` pozostaje zamknięta
 
 ## Testy
@@ -109,3 +109,35 @@ granica pojemności wewnątrz `compute`, testy concurrency (exact-permits i floo
 usunięty `clearAll()` między exhaustion-issuance a confirm, dodano brakujące IT dla
 address-limit + confirm-IP + password po każdym rodzaju wyczerpania, dowód niezależności
 liczników adresów, test normalizacji wariantów, test granicy okna (`windowBoundaryIsInclusive`).
+
+**Runda 3 (2026-12-01) — zniesienie blokady P1 i zamknięcie P2.**
+
+**P1: decyzja właściciela (zatwierdzona słowem „Robimy", 2026-12-01).**
+Właściciel zatwierdził Opcję 1: implementacja trybu `X_REAL_IP` z następującymi ustaleniami:
+- Lokalny default (`SOCKET`) ignoruje nagłówki proxy.
+- Jawny tryb Railway (`X_REAL_IP`) używa WYŁĄCZNIE `X-Real-IP`; `X-Forwarded-For` i `Forwarded`
+  są celowo ignorowane i nigdy nie używane jako fallback (spoofable).
+- Brak/malformed `X-Real-IP` w trybie Railway → jawna 429 (fail-closed), nie fallback.
+- Granica zaufania: Railway's public HTTP edge. Żądania z private networking (`.railway.internal`)
+  omijają edge — nie dotyczy bank-zartow (publiczna usługa, brak własnego private TCP ingress).
+- Źródła: oficjalna dokumentacja `docs.railway.com/networking/public-networking/specs-and-limits`
+  (nagłówek `X-Real-IP` jako "for identifying client's remote IP") + odpowiedź pracownika Railway
+  (EMPLOYEE, nie BOT) na station.railway.com: "single source of truth for the connecting IP"
+  przez publiczny edge.
+- To akceptacja implementacji i granicy zaufania, NIE dowód istniejącej konfiguracji Railway
+  i NIE zgoda na deploy/zmianę zmiennych środowiskowych.
+- Pre-deployment live preflight (weryfikacja trusted env/ingress przed włączeniem `X_REAL_IP`)
+  musi zostać zrealizowana jako osobne zadanie T-026.
+
+**P2 domknięte w rundzie 3:**
+- Globalna atomowa rezerwacja pojemności (`AtomicInteger slots` z CAS wewnątrz `compute`).
+- Test granicy `MAX-1`: 2 wątki w wyścigu, dokładnie 1 wpuszczony, rozmiar końcowy = MAX.
+- Test odporności wyczerpanego klucza: flood nowych kluczy nie usuwa exhausted key-0.
+- Próg limitu adresu obcego: test `foreignAddressCounterIsIncrementedIndependentlyAndReachesThreshold`
+  — HTTP independence + bezpośrednia weryfikacja licznika przez `tryAcquireIssueByAddress`.
+- Odnowienie okna adresu: `addressWindowRenewalAllowsMailAfterExpiry` bez clearAll/pool masking.
+- HTTP IT bramki bez LIMITER: `MagicLinkGateDeliveryOnlyIT` — oba endpointy 404, brak mail/token,
+  istniejący token nienaruszony.
+- Railway X_REAL_IP IT: `MagicLinkRailwayIpIT` — niezależne liczniki per X-Real-IP, fail-closed
+  bez nagłówka, XFF ignorowany, Forwarded ignorowany, malformed X-Real-IP → 429.
+- `@ConditionalOnProperty` na `magicLinkLimiterCapability` bean.

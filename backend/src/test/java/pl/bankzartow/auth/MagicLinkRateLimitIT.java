@@ -171,34 +171,70 @@ class MagicLinkRateLimitIT {
     }
 
     @Test
-    void foreignAddressCounterIsIncrementedIndependentlyOfAllowedAddress() throws Exception {
+    void foreignAddressCounterIsIncrementedIndependentlyAndReachesThreshold() throws Exception {
         requestHttp.bootstrapCsrf();
-        // Exhaust the ALLOWED address limit (ADDRESS_LIMIT = 2)
+        // Exhaust ALLOWED address limit (ADDRESS_LIMIT = 2 mails, then silent drop)
         for (int i = 0; i < ADDRESS_LIMIT; i++) {
             requestHttp.postMagicLink(ALLOWED_EMAIL);
         }
-        // Allowed address counter is in the store
-        assertThat(rateLimiter.issueByAddress.size()).isGreaterThanOrEqualTo(1);
+        assertThat(mailer.sentMails()).hasSize(ADDRESS_LIMIT);
 
-        // FOREIGN address counter is independent: still below its own limit
+        // FOREIGN address has its own independent counter — first ADDRESS_LIMIT requests proceed
+        // (foreign address never sends mail; 202 is always silent for a foreign email)
+        int mailsBefore = mailer.sentMails().size();
         for (int i = 0; i < ADDRESS_LIMIT; i++) {
             assertThat(requestHttp.postMagicLink(FOREIGN_EMAIL).statusCode())
-                    .as("foreign address counter is independent; each request is within its own limit")
+                    .as("foreign counter is independent; request %d below its own limit", i + 1)
                     .isEqualTo(202);
         }
-        // Both addresses are now tracked in the store
+        assertThat(mailer.sentMails().size())
+                .as("foreign requests never produce mails (not the owner address)")
+                .isEqualTo(mailsBefore);
+
+        // Both addresses are tracked in independent counter slots
         assertThat(rateLimiter.issueByAddress.size())
-                .as("both ALLOWED and FOREIGN addresses are tracked in independent counter slots")
+                .as("ALLOWED and FOREIGN each have an independent counter slot")
                 .isGreaterThanOrEqualTo(2);
 
-        // Over-limit for FOREIGN: behavior is byte-identical to ALLOWED (silent 202, I6)
-        HttpResponse<String> allowedOver = requestHttp.postMagicLink(ALLOWED_EMAIL); // still over limit
-        HttpResponse<String> foreignOver = requestHttp.postMagicLink(FOREIGN_EMAIL); // now over limit
+        // Over-limit response is byte-identical for ALLOWED and FOREIGN (I6)
+        HttpResponse<String> allowedOver = requestHttp.postMagicLink(ALLOWED_EMAIL);
+        HttpResponse<String> foreignOver = requestHttp.postMagicLink(FOREIGN_EMAIL);
         assertThat(allowedOver.statusCode()).isEqualTo(202);
         assertThat(foreignOver.statusCode()).isEqualTo(202);
         assertThat(allowedOver.body())
-                .as("over-address-limit response is byte-identical for allowed and foreign address (I6)")
+                .as("over-limit body is byte-identical for ALLOWED and FOREIGN (I6)")
                 .isEqualTo(foreignOver.body());
+
+        // Direct proof: after ADDRESS_LIMIT HTTP requests the foreign counter IS at its threshold.
+        // If the counter were stuck at 1 (< ADDRESS_LIMIT=2), this call would return true.
+        assertThat(rateLimiter.tryAcquireIssueByAddress(FOREIGN_EMAIL))
+                .as("foreign counter reached ADDRESS_LIMIT — tryAcquire is false (over-limit)")
+                .isFalse();
+    }
+
+    @Test
+    void addressWindowRenewalAllowsMailAfterExpiry() throws Exception {
+        requestHttp.bootstrapCsrf();
+        // Exhaust address limit for ALLOWED email (ADDRESS_LIMIT mails sent)
+        for (int i = 0; i < ADDRESS_LIMIT; i++) {
+            assertThat(requestHttp.postMagicLink(ALLOWED_EMAIL).statusCode()).isEqualTo(202);
+        }
+        assertThat(mailer.sentMails()).hasSize(ADDRESS_LIMIT);
+
+        // Over limit: request drops silently
+        assertThat(requestHttp.postMagicLink(ALLOWED_EMAIL).statusCode()).isEqualTo(202);
+        assertThat(mailer.sentMails()).hasSize(ADDRESS_LIMIT).as("no new mail after limit");
+
+        // Advance clock past the rate-limit window (token TTL = 60 min, window = 1 min)
+        clock.advance(Duration.ofMinutes(1).plusSeconds(1));
+
+        // After window renewal, a new request issues a mail
+        MagicLinkRequestTestClient freshHttp = new MagicLinkRequestTestClient(port);
+        freshHttp.bootstrapCsrf();
+        assertThat(freshHttp.postMagicLink(ALLOWED_EMAIL).statusCode()).isEqualTo(202);
+        assertThat(mailer.sentMails())
+                .as("mail sent after address window renewal (ADDRESS_LIMIT+1 total)")
+                .hasSize(ADDRESS_LIMIT + 1);
     }
 
     @Test

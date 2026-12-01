@@ -3,6 +3,7 @@ package pl.bankzartow.auth;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -99,7 +100,9 @@ class MagicLinkConfirmController {
         }
         // Per-IP rate limit (T-024): checked before session manipulation so a 429
         // neither touches the session nor consumes the token (token stays valid).
-        if (!rateLimiter.tryAcquireConfirmByIp(request.getRemoteAddr())) {
+        // Fail-closed: absent/malformed X-Real-IP in Railway mode → 429.
+        Optional<String> clientIp = rateLimiter.resolveClientIp(request);
+        if (clientIp.isEmpty() || !rateLimiter.tryAcquireConfirmByIp(clientIp.get())) {
             return tooManyRequests();
         }
         if (request.getSession(false) != null) {
