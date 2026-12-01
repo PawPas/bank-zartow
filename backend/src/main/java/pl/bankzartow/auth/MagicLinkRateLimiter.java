@@ -79,12 +79,22 @@ public final class MagicLinkRateLimiter {
         boolean tryAcquire(String key) {
             long now = clock.instant().toEpochMilli();
             evictExpired(now);
-            boolean isNewKey = !map.containsKey(key);
-            if (isNewKey && map.size() >= MAX_ENTRIES_PER_STORE) {
-                return false;
-            }
-            long[] result = map.compute(key, (k, entry) -> {
+            // The granted decision is captured inside the compute lambda so it
+            // reflects the exact counter state atomically assigned to this call,
+            // without reading the shared mutable array after compute returns.
+            // The capacity check also runs inside compute: returning null prevents
+            // inserting a new entry. map.size() is not exclusive w.r.t. concurrent
+            // inserts of *other* keys (compute only locks this key's bucket), so the
+            // cap may be exceeded by at most O(concurrent threads) during a mass
+            // new-key flood — a bounded overshoot, not unbounded growth.
+            boolean[] granted = {false};
+            map.compute(key, (k, entry) -> {
                 if (entry == null) {
+                    if (map.size() >= MAX_ENTRIES_PER_STORE) {
+                        granted[0] = false;
+                        return null; // don't insert; null means "leave absent"
+                    }
+                    granted[0] = 1 <= limit;
                     return new long[]{now, 1};
                 }
                 if (now >= entry[0] + windowMillis) {
@@ -93,9 +103,10 @@ public final class MagicLinkRateLimiter {
                 } else {
                     entry[1]++;
                 }
+                granted[0] = entry[1] <= limit;
                 return entry;
             });
-            return result[1] <= limit;
+            return granted[0];
         }
 
         void clear() {

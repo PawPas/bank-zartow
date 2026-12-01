@@ -171,31 +171,58 @@ class MagicLinkRateLimitIT {
     }
 
     @Test
-    void addressLimitBehaviorIsIdenticalForAllowedAndForeignAddress() throws Exception {
+    void foreignAddressCounterIsIncrementedIndependentlyOfAllowedAddress() throws Exception {
         requestHttp.bootstrapCsrf();
-        // Exhaust address limit for allowed address
-        for (int i = 0; i < 2; i++) {
+        // Exhaust the ALLOWED address limit (ADDRESS_LIMIT = 2)
+        for (int i = 0; i < ADDRESS_LIMIT; i++) {
             requestHttp.postMagicLink(ALLOWED_EMAIL);
         }
-        HttpResponse<String> allowedOver = requestHttp.postMagicLink(ALLOWED_EMAIL);
+        // Allowed address counter is in the store
+        assertThat(rateLimiter.issueByAddress.size()).isGreaterThanOrEqualTo(1);
 
-        // Exhaust address limit for foreign address (each address has its own counter)
-        for (int i = 0; i < 2; i++) {
-            requestHttp.postMagicLink(FOREIGN_EMAIL);
+        // FOREIGN address counter is independent: still below its own limit
+        for (int i = 0; i < ADDRESS_LIMIT; i++) {
+            assertThat(requestHttp.postMagicLink(FOREIGN_EMAIL).statusCode())
+                    .as("foreign address counter is independent; each request is within its own limit")
+                    .isEqualTo(202);
         }
-        HttpResponse<String> foreignOver = requestHttp.postMagicLink(FOREIGN_EMAIL);
+        // Both addresses are now tracked in the store
+        assertThat(rateLimiter.issueByAddress.size())
+                .as("both ALLOWED and FOREIGN addresses are tracked in independent counter slots")
+                .isGreaterThanOrEqualTo(2);
 
+        // Over-limit for FOREIGN: behavior is byte-identical to ALLOWED (silent 202, I6)
+        HttpResponse<String> allowedOver = requestHttp.postMagicLink(ALLOWED_EMAIL); // still over limit
+        HttpResponse<String> foreignOver = requestHttp.postMagicLink(FOREIGN_EMAIL); // now over limit
         assertThat(allowedOver.statusCode()).isEqualTo(202);
         assertThat(foreignOver.statusCode()).isEqualTo(202);
         assertThat(allowedOver.body())
-                .as("over-address-limit behavior is byte-identical for allowed and foreign address (I6)")
+                .as("over-address-limit response is byte-identical for allowed and foreign address (I6)")
                 .isEqualTo(foreignOver.body());
+    }
+
+    @Test
+    void normalizedVariantsOfAddressShareSameCounter() throws Exception {
+        requestHttp.bootstrapCsrf();
+        // ADDRESS_LIMIT = 2: use two requests with mixed-case variants that normalize to the same address.
+        // request 1: canonical lowercase form
+        requestHttp.postMagicLink(ALLOWED_EMAIL); // → counter[owner@example.test] = 1, mail sent
+        // request 2: uppercase (normalized via trim+lowercase to same address)
+        requestHttp.postMagicLink(ALLOWED_EMAIL.toUpperCase()); // → counter[owner@example.test] = 2, mail sent
+        assertThat(mailer.sentMails()).hasSize(2);
+
+        int mailsBefore = mailer.sentMails().size();
+        // request 3: over the shared counter's limit → silent drop
+        HttpResponse<String> over = requestHttp.postMagicLink(ALLOWED_EMAIL);
+        assertThat(over.statusCode()).isEqualTo(202);
+        assertThat(mailer.sentMails()).hasSize(mailsBefore)
+                .as("uppercase variant shared the same counter; third request is silently dropped");
     }
 
     // ── KA: limits do not invalidate existing tokens ──────────────────────────
 
     @Test
-    void requestLimitExhaustionDoesNotInvalidatePreviouslyIssuedToken() throws Exception {
+    void requestIpLimitExhaustionDoesNotInvalidatePreviouslyIssuedToken() throws Exception {
         requestHttp.bootstrapCsrf();
         // Issue one token for the allowed address
         assertThat(requestHttp.postMagicLink(ALLOWED_EMAIL).statusCode()).isEqualTo(202);
@@ -208,11 +235,35 @@ class MagicLinkRateLimitIT {
         }
         assertThat(requestHttp.postMagicLink(FOREIGN_EMAIL).statusCode()).isEqualTo(429);
 
-        // Previously issued token must still be valid
-        rateLimiter.clearAll(); // reset confirm counter so we can confirm
+        // The confirm-IP counter was NOT touched by issue requests — confirm works without clearAll.
+        // This demonstrates that the two counters are truly independent.
         confirmHttp.bootstrapSession();
         assertThat(confirmHttp.confirm(token).statusCode())
-                .as("previously issued token is still valid after request-IP limit exhaustion")
+                .as("previously issued token is valid after request-IP exhaustion; confirm counter independent")
+                .isEqualTo(204);
+    }
+
+    @Test
+    void addressLimitExhaustionDoesNotInvalidatePreviouslyIssuedToken() throws Exception {
+        requestHttp.bootstrapCsrf();
+        // Issue one token via the first allowed-address request (ADDRESS_LIMIT = 2)
+        assertThat(requestHttp.postMagicLink(ALLOWED_EMAIL).statusCode()).isEqualTo(202);
+        assertThat(mailer.sentMails()).hasSize(1);
+        String token = mailer.sentMails().get(0).link().substring(LINK_PREFIX.length());
+
+        // Consume the remaining address slot(s), then hit the limit
+        for (int i = 0; i < ADDRESS_LIMIT - 1; i++) {
+            requestHttp.postMagicLink(ALLOWED_EMAIL);
+        }
+        // Over the address limit: silent 202, no new mail, no new token
+        assertThat(requestHttp.postMagicLink(ALLOWED_EMAIL).statusCode()).isEqualTo(202);
+        assertThat(mailer.sentMails()).hasSize(ADDRESS_LIMIT)
+                .as("no mail after address limit; only ADDRESS_LIMIT mails sent in total");
+
+        // The confirm-IP counter is untouched — previously issued token is still valid
+        confirmHttp.bootstrapSession();
+        assertThat(confirmHttp.confirm(token).statusCode())
+                .as("address limit exhaustion does not invalidate previously issued tokens")
                 .isEqualTo(204);
     }
 
@@ -269,19 +320,48 @@ class MagicLinkRateLimitIT {
     // ── KA: password login unaffected ─────────────────────────────────────────
 
     @Test
-    void passwordLoginIsUnaffectedByMagicLinkRateLimits() throws Exception {
+    void passwordLoginIsUnaffectedByRequestIpLimitExhaustion() throws Exception {
         requestHttp.bootstrapCsrf();
-        // Exhaust IP request limit
         for (int i = 0; i < IP_LIMIT; i++) {
             requestHttp.postMagicLink(FOREIGN_EMAIL);
         }
         assertThat(requestHttp.postMagicLink(FOREIGN_EMAIL).statusCode()).isEqualTo(429);
 
-        // Password login must still work
         AuthHttpClient authHttp = new AuthHttpClient(port);
         authHttp.bootstrapSession();
         assertThat(authHttp.login(AuthTestFixtures.USERNAME, AuthTestFixtures.PASSWORD).statusCode())
-                .as("password login is fully independent of magic-link rate limits")
+                .as("password login is independent of request-IP limit")
+                .isEqualTo(204);
+    }
+
+    @Test
+    void passwordLoginIsUnaffectedByConfirmIpLimitExhaustion() throws Exception {
+        confirmHttp.bootstrapSession();
+        for (int i = 0; i < CONFIRM_LIMIT; i++) {
+            confirmHttp.confirm("bad-token-" + i);
+        }
+        assertThat(confirmHttp.confirm("another-bad").statusCode()).isEqualTo(429);
+
+        AuthHttpClient authHttp = new AuthHttpClient(port);
+        authHttp.bootstrapSession();
+        assertThat(authHttp.login(AuthTestFixtures.USERNAME, AuthTestFixtures.PASSWORD).statusCode())
+                .as("password login is independent of confirm-IP limit")
+                .isEqualTo(204);
+    }
+
+    @Test
+    void passwordLoginIsUnaffectedByAddressLimitExhaustion() throws Exception {
+        requestHttp.bootstrapCsrf();
+        for (int i = 0; i < ADDRESS_LIMIT; i++) {
+            requestHttp.postMagicLink(ALLOWED_EMAIL);
+        }
+        // Over limit — silent 202
+        requestHttp.postMagicLink(ALLOWED_EMAIL);
+
+        AuthHttpClient authHttp = new AuthHttpClient(port);
+        authHttp.bootstrapSession();
+        assertThat(authHttp.login(AuthTestFixtures.USERNAME, AuthTestFixtures.PASSWORD).statusCode())
+                .as("password login is independent of address limit")
                 .isEqualTo(204);
     }
 

@@ -5,6 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import pl.bankzartow.MutableClock;
@@ -133,5 +137,98 @@ class MagicLinkRateLimiterTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> MagicLinkRateLimiterProperties.from(1, 1, 1, 0L))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void windowBoundaryIsInclusiveForReset() {
+        // Fill to limit (issueIpMax = 2)
+        limiter.tryAcquireIssueByIp("1.2.3.4");
+        limiter.tryAcquireIssueByIp("1.2.3.4");
+        assertThat(limiter.tryAcquireIssueByIp("1.2.3.4")).isFalse();
+
+        // Advance to exactly the window boundary: now == windowStart + windowMillis
+        clock.advance(Duration.ofMinutes(1));
+        assertThat(limiter.tryAcquireIssueByIp("1.2.3.4"))
+                .as("at exact boundary (now == windowStart + windowMillis) a new window opens")
+                .isTrue();
+        // Second call within new window still allowed
+        assertThat(limiter.tryAcquireIssueByIp("1.2.3.4")).isTrue();
+        // Third call in new window is over limit
+        assertThat(limiter.tryAcquireIssueByIp("1.2.3.4")).isFalse();
+    }
+
+    @Test
+    void concurrentCallsToSameKeyGrantExactlyLimitPermits() throws Exception {
+        int limit = 5;
+        MagicLinkRateLimiterProperties concurrProps = MagicLinkRateLimiterProperties.from(limit, 1, 3, 1L);
+        MagicLinkRateLimiter concurrLimiter = new MagicLinkRateLimiter(concurrProps, clock);
+        int threads = limit * 4;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        AtomicInteger granted = new AtomicInteger();
+        CountDownLatch start = new CountDownLatch(1);
+        CountDownLatch done = new CountDownLatch(threads);
+        for (int i = 0; i < threads; i++) {
+            pool.submit(() -> {
+                try {
+                    start.await();
+                    if (concurrLimiter.tryAcquireIssueByIp("1.2.3.4")) {
+                        granted.incrementAndGet();
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    done.countDown();
+                }
+            });
+        }
+        start.countDown();
+        done.await();
+        pool.shutdown();
+        assertThat(granted.get())
+                .as("exactly %d permits granted concurrently — no double-grant, no under-grant", limit)
+                .isEqualTo(limit);
+    }
+
+    @Test
+    void concurrentNewKeyFloodAtCapacityAdmitsNoNewKeys() throws Exception {
+        // Pre-fill the store to its hard cap sequentially
+        MagicLinkRateLimiter.FixedWindowStore store =
+                new MagicLinkRateLimiter.FixedWindowStore(100, Duration.ofMinutes(1), clock);
+        for (int i = 0; i < MagicLinkRateLimiter.MAX_ENTRIES_PER_STORE; i++) {
+            store.tryAcquire("existing-" + i);
+        }
+        assertThat(store.size()).isEqualTo(MagicLinkRateLimiter.MAX_ENTRIES_PER_STORE);
+
+        // Flood with concurrent new keys — all should be rejected
+        int floodThreads = 50;
+        ExecutorService pool = Executors.newFixedThreadPool(floodThreads);
+        AtomicInteger admitted = new AtomicInteger();
+        CountDownLatch start = new CountDownLatch(1);
+        CountDownLatch done = new CountDownLatch(floodThreads);
+        for (int i = 0; i < floodThreads; i++) {
+            int idx = i;
+            pool.submit(() -> {
+                try {
+                    start.await();
+                    if (store.tryAcquire("flood-new-" + idx)) {
+                        admitted.incrementAndGet();
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    done.countDown();
+                }
+            });
+        }
+        start.countDown();
+        done.await();
+        pool.shutdown();
+        assertThat(admitted.get())
+                .as("no new keys admitted when map is at MAX_ENTRIES_PER_STORE")
+                .isEqualTo(0);
+        // Known keys still tracked normally (not evicted by flood)
+        assertThat(store.tryAcquire("existing-0"))
+                .as("known key below its limit is still accepted after flood")
+                .isTrue();
     }
 }

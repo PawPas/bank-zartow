@@ -2,7 +2,7 @@
 id: T-024
 epic: E-ML
 title: Rate limiting magic linku bez trwałego lockoutu właściciela
-status: done
+status: blocked
 depends_on: [T-021, T-022]
 manual_review: true
 ---
@@ -63,7 +63,49 @@ wspólnym IP (opisanym w zakresie) — task nie obiecuje nieblokowalności każd
 - test jednostkowy: logika licznika i okna
 
 ## Blokada
-Zniesiona 2026-11-28: właściciel zaakceptował `docs/MAGIC-LINK-SCOPE-PROPOSAL.md`
-(decyzja D-ML1, „Zatwierdzam" na Telegramie po merge PR #17) i zlecił mechaniczny
-zapis punktów A–C w `SCOPE.md` oraz odblokowanie T-020..T-024 (`blocked` → `todo`).
-Zapis decyzji: nagłówek `docs/MAGIC-LINK-SCOPE-PROPOSAL.md`.
+
+### Poprzednia (zniesiona 2026-11-28)
+Właściciel zaakceptował `docs/MAGIC-LINK-SCOPE-PROPOSAL.md` (decyzja D-ML1).
+
+### Aktualna (od 2026-12-01) — P1: kontrakt proxy dla rzeczywistego IP klienta
+
+**Kontekst.** Obie ścieżki per-IP (`MagicLinkRequestController`, `MagicLinkConfirmController`)
+używają `HttpServletRequest.getRemoteAddr()`. W wdrożeniu Railway za load balancerem zwraca
+to adres LB, nie klienta — limit per-IP degeneruje do globalnego. Zostało to udokumentowane
+w Javadoc `MagicLinkRateLimiter`, ale jest to ograniczenie, nie rozwiązanie KA „limit per IP".
+
+**Co zbadano (2026-12-01).**
+- Zweryfikowane: oficjalna strona `docs.railway.com/networking/public-networking/specs-and-limits`
+  wymienia nagłówek `X-Real-IP` jako „for identifying client's remote IP".
+- Oświadczenie pracownika Railway na station.railway.com: Railway nadpisuje (nie dołącza do)
+  `X-Forwarded-For` i `X-Real-IP` na każdym żądaniu; `X-Real-IP` jest „single source of truth
+  for the connecting IP" przez publiczny edge.
+- Niezweryfikowane: brak formalnego SLA ani umownej gwarancji stabilności tej semantyki;
+  dokumentacja zaznacza „networking details can change". Żądania przez private networking
+  (`.railway.internal`) omijają edge — nie dotyczy bank-zartow (publiczna usługa).
+- Sprzeczne informacje w community: jeden raport sugeruje append (nie replace) XFF — nierozstrzygnięte.
+
+**Czego brakuje / decyzja właściciela.**
+Aby zaimplementować rzeczywisty limit per-IP (a nie globalny), potrzebny jest jeden z:
+1. **Potwierdzenie od właściciela**, że oświadczenie pracownika Railway wystarczy za kontrakt
+   i że `X-Real-IP` można ufać jako źródłu IP klienta dla celów rate limitowania — wówczas
+   agent implementuje odczyt `X-Real-IP` przez Spring `ForwardedHeaderFilter` lub ręczny
+   odczyt nagłówka wyłącznie od zaufanego peer.
+2. **Formalny kontrakt od Railway** (pismo/SLA) gwarantujący, że publiczny edge zawsze
+   nadpisuje `X-Real-IP` prawdziwym IP klienta i że klienci nie mogą go sfałszować.
+3. **Akceptacja ograniczenia**: właściciel świadomie akceptuje, że limit per-IP na Railway
+   jest limitem globalnym (jeden pool dla wszystkich klientów), dokumentacja pozostaje jak
+   jest, task zmienia status na `done`. W tym scenariuszu KA „limit per IP" jest realizowane
+   w środowisku testowym (loopback 127.0.0.1) i udokumentowane jako deployment-constraint
+   na Railway — nie jest to „fałszywy limiter", lecz świadomy kompromis.
+
+**Propozycja agenta.** Opcja 3 jest spójna z istniejącym Javadoc i akceptowalnym tradeoffem
+opisanym w `docs/EPIC-MAGIC-LINK.md` §9. Opcja 1 jest możliwa do implementacji po decyzji.
+Opcja 2 jest poza zakresem agenta (kontakt z Railway).
+
+**Co poprawiono w PR pomimo blokady P1 (runda 2, P2).**
+Wszystkie uwagi P2 z rundy 1 zostały naprawione niezależnie: atomowa decyzja w `compute`,
+granica pojemności wewnątrz `compute`, testy concurrency (exact-permits i flood-at-capacity),
+usunięty `clearAll()` między exhaustion-issuance a confirm, dodano brakujące IT dla
+address-limit + confirm-IP + password po każdym rodzaju wyczerpania, dowód niezależności
+liczników adresów, test normalizacji wariantów, test granicy okna (`windowBoundaryIsInclusive`).
