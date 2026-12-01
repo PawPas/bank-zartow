@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App.tsx";
 import {
+  confirmMagicLink,
   createJoke,
   deleteJoke,
   fetchJokeDetail,
@@ -23,10 +24,14 @@ vi.mock("./api/client.ts", () => ({
   fetchJokeDetail: vi.fn(),
   updateJoke: vi.fn(),
   deleteJoke: vi.fn(),
+  requestMagicLink: vi.fn(),
+  confirmMagicLink: vi.fn(),
   InvalidCredentialsError: class extends Error {},
   UnauthorizedError: class UnauthorizedError extends Error {},
   VersionConflictError: class VersionConflictError extends Error {},
   NotFoundError: class NotFoundError extends Error {},
+  MagicLinkConfirmError: class MagicLinkConfirmError extends Error {},
+  TooManyRequestsError: class TooManyRequestsError extends Error {},
 }));
 
 const fetchSessionMock = vi.mocked(fetchSession);
@@ -36,6 +41,7 @@ const fetchJokesMock = vi.mocked(fetchJokes);
 const createJokeMock = vi.mocked(createJoke);
 const fetchJokeDetailMock = vi.mocked(fetchJokeDetail);
 const deleteJokeMock = vi.mocked(deleteJoke);
+const confirmMagicLinkMock = vi.mocked(confirmMagicLink);
 
 /** A promise whose resolve/reject are exposed, to control response ordering. */
 function deferred<T>() {
@@ -302,6 +308,51 @@ describe("App", () => {
     expect(screen.getByRole("button", { name: "Wyloguj się" })).toBeInTheDocument();
     expect(screen.getByLabelText("Treść żartu")).toHaveValue("szkic B");
     expect(screen.queryByText("Spóźniony żart")).not.toBeInTheDocument();
+  });
+
+  it("shows the confirm screen when the path is /login/confirm", async () => {
+    fetchSessionMock.mockResolvedValue({ authenticated: false, username: null });
+    vi.stubGlobal("location", {
+      pathname: "/login/confirm",
+      hash: "#token=tok-xyz",
+      search: "",
+    });
+    vi.spyOn(history, "replaceState").mockImplementation(() => {});
+
+    render(<App />);
+
+    // ConfirmScreen renders a "Zaloguj się" button without the password form
+    expect(
+      await screen.findByRole("button", { name: "Zaloguj się" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Logowanie" })).not.toBeInTheDocument();
+
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("shows the main app after a successful magic-link confirm", async () => {
+    fetchSessionMock
+      .mockResolvedValueOnce({ authenticated: false, username: null })
+      .mockResolvedValue({ authenticated: true, username: "ja" });
+    confirmMagicLinkMock.mockResolvedValue();
+    vi.stubGlobal("location", {
+      pathname: "/login/confirm",
+      hash: "#token=tok-xyz",
+      search: "",
+    });
+    vi.spyOn(history, "replaceState").mockImplementation(() => {});
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Zaloguj się" }));
+
+    expect(
+      await screen.findByRole("button", { name: "Wyloguj się" }),
+    ).toBeInTheDocument();
+    expect(confirmMagicLinkMock).toHaveBeenCalledWith("tok-xyz");
+
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("ignores a late old-POST 401 after logout and re-login (does not re-show login)", async () => {

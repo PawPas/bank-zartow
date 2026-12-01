@@ -2,7 +2,7 @@
 id: T-023
 epic: E-ML
 title: Frontend magic linku — formularz e-mail i strona potwierdzenia
-status: todo
+status: done
 depends_on: [T-021, T-022]
 manual_review: true
 ---

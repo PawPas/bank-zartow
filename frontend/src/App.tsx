@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import "./App.css";
 import { fetchSession, logout } from "./api/client.ts";
+import ConfirmScreen from "./auth/ConfirmScreen.tsx";
 import LoginScreen from "./auth/LoginScreen.tsx";
 import JokeDetails from "./joke/JokeDetails.tsx";
 import JokeList from "./joke/JokeList.tsx";
@@ -13,6 +14,11 @@ type AuthState =
 export default function App() {
   const [auth, setAuth] = useState<AuthState>({ status: "loading" });
   const [logoutError, setLogoutError] = useState<string | null>(null);
+  // Track whether we are on the confirm route. Initialized from the URL once;
+  // updated programmatically when the user navigates back from ConfirmScreen.
+  const [page, setPage] = useState<"login" | "confirm">(() =>
+    window.location.pathname === "/login/confirm" ? "confirm" : "login",
+  );
   // The quick-add draft lives here so it survives the login screen shown on an
   // expired session. The joke list is NOT kept this way: JokeList unmounts, so a
   // fresh authenticated fetch replaces it and no prior-session data is shown.
@@ -80,6 +86,17 @@ export default function App() {
   }
 
   if (auth.status === "anonymous") {
+    if (page === "confirm") {
+      return (
+        <ConfirmScreen
+          onLoggedIn={() => void refreshSession()}
+          onBack={() => {
+            history.replaceState(null, "", "/");
+            setPage("login");
+          }}
+        />
+      );
+    }
     return <LoginScreen onLoggedIn={() => void refreshSession()} />;
   }
 
