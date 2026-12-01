@@ -24,6 +24,12 @@ function extractConfirmToken(): string | null {
   }
 }
 
+function scrubHash(): void {
+  if (window.location.hash) {
+    history.replaceState(null, "", window.location.pathname + window.location.search);
+  }
+}
+
 export default function App() {
   const [auth, setAuth] = useState<AuthState>({ status: "loading" });
   const [logoutError, setLogoutError] = useState<string | null>(null);
@@ -36,8 +42,10 @@ export default function App() {
   );
   // Capture the token synchronously on first render, before any effect can
   // scrub the hash. This ensures the token survives the loading phase where
-  // ConfirmScreen has not yet mounted.
-  const [confirmToken] = useState<string | null>(() => extractConfirmToken());
+  // ConfirmScreen has not yet mounted. The setter is used by the hashchange
+  // listener to update confirmToken when a new link arrives before or after
+  // ConfirmScreen mounts (bootstrap phase, authenticated user, same-tab nav).
+  const [confirmToken, setConfirmToken] = useState<string | null>(() => extractConfirmToken());
   // The quick-add draft lives here so it survives the login screen shown on an
   // expired session. The joke list is NOT kept this way: JokeList unmounts, so a
   // fresh authenticated fetch replaces it and no prior-session data is shown.
@@ -65,14 +73,32 @@ export default function App() {
     void refreshSession();
   }, [refreshSession]);
 
-  // Scrub the token fragment from the address bar on first mount, regardless of
-  // the session state. ConfirmScreen does its own scrub when it mounts, but
-  // when the user is already authenticated App never mounts ConfirmScreen —
-  // this effect ensures the token is removed in that case too.
+  // Scrub the initial token fragment on first mount, independent of session
+  // state. ConfirmScreen also scrubs when it mounts, but when the user is
+  // already authenticated ConfirmScreen never mounts — this ensures immediate
+  // removal in that case too.
   useEffect(() => {
-    if (window.location.hash && window.location.pathname === "/login/confirm") {
-      history.replaceState(null, "", window.location.pathname + window.location.search);
+    if (window.location.pathname === "/login/confirm") {
+      scrubHash();
     }
+  }, []);
+
+  // Listen for same-tab hashchange events at App level, independent of whether
+  // ConfirmScreen is mounted. This covers two cases the ConfirmScreen listener
+  // cannot handle:
+  //   • A new link arrives during the session bootstrap (loading phase) before
+  //     ConfirmScreen has mounted — the listener below updates confirmToken so
+  //     ConfirmScreen receives token B instead of the stale token A.
+  //   • A new link arrives when the user is already authenticated — ConfirmScreen
+  //     never mounts, so this is the only place that scrubs the fragment.
+  useEffect(() => {
+    function handleHashChange() {
+      if (window.location.pathname !== "/login/confirm") return;
+      setConfirmToken(extractConfirmToken());
+      scrubHash();
+    }
+    window.addEventListener("hashchange", handleHashChange);
+    return () => window.removeEventListener("hashchange", handleHashChange);
   }, []);
 
   const handleSessionExpired = useCallback(() => {
@@ -129,11 +155,13 @@ export default function App() {
             // the app shows the login form, not a tokenless confirm screen.
             history.replaceState(null, "", "/");
             setPage("login");
+            setConfirmToken(null);
             void refreshSession();
           }}
           onBack={() => {
             history.replaceState(null, "", "/");
             setPage("login");
+            setConfirmToken(null);
           }}
         />
       );

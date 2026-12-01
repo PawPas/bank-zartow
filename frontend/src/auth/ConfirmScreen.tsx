@@ -44,15 +44,29 @@ export default function ConfirmScreen({ initialToken, onLoggedIn, onBack }: Conf
   // the UI for the current one).
   const genRef = useRef(0);
 
+  // Sync internal state whenever App passes a new token (e.g. second magic link
+  // arriving during the session bootstrap before this component mounted).
+  // Incrementing genRef here also invalidates any in-flight confirm request that
+  // was started with the previous token, so a stale success/error cannot land.
+  useEffect(() => {
+    genRef.current += 1;
+    setToken(initialToken);
+    setError(initialToken === null ? INVALID_MSG : null);
+    setConfirming(false);
+  }, [initialToken]);
+
   // Scrub the initial fragment on mount. replaceState is idempotent, so the
   // second StrictMode invocation of this effect is a safe no-op.
   useEffect(() => {
     scrubHash();
   }, []);
 
-  // Handle same-tab navigation to a new magic link. When only the hash changes
-  // the component does not remount, so we listen for hashchange to pick up the
-  // new token, reset all UI state, and discard any in-flight confirm response.
+  // Handle same-tab navigation to a new magic link when ConfirmScreen is already
+  // mounted. When only the hash changes the component does not remount, so we
+  // listen for hashchange to pick up the new token, reset all UI state, and
+  // discard any in-flight confirm response. App also listens for hashchange (for
+  // the bootstrap and authenticated cases) and will update the initialToken prop,
+  // which the effect above handles — both paths are safe and idempotent.
   useEffect(() => {
     function handleHashChange() {
       const newToken = extractToken(window.location.hash);

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App.tsx";
 import {
@@ -388,6 +388,49 @@ describe("App", () => {
     // JokeList mounts, fetchJokes throws UnauthorizedError → handleSessionExpired.
     expect(await screen.findByRole("form", { name: "Logowanie" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("sends token B (not A) when a second link arrives during the session bootstrap", async () => {
+    const bootstrap = deferred<{ authenticated: boolean; username: string | null }>();
+    fetchSessionMock
+      .mockReturnValueOnce(bootstrap.promise) // App initial — deliberately delayed
+      .mockResolvedValue({ authenticated: false, username: null }); // ConfirmScreen CSRF + onLoggedIn
+    confirmMagicLinkMock.mockResolvedValue();
+    window.history.pushState({}, "", "/login/confirm#token=tokenA");
+
+    render(<App />);
+    // App is loading; ConfirmScreen has not mounted yet. App's mount effect already
+    // scrubbed tokenA from the hash. While bootstrap is still pending a second link
+    // arrives in the same tab — only App's hashchange listener can capture it.
+    window.history.pushState({}, "", "/login/confirm#token=tokenB");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+
+    // Bootstrap completes → anonymous → ConfirmScreen mounts with tokenB.
+    await act(async () => {
+      bootstrap.resolve({ authenticated: false, username: null });
+      await Promise.resolve();
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Zaloguj się" }));
+    await waitFor(() => expect(confirmMagicLinkMock).toHaveBeenCalledWith("tokenB"));
+    expect(confirmMagicLinkMock).not.toHaveBeenCalledWith("tokenA");
+  });
+
+  it("scrubs a second magic-link fragment arriving while the user is already authenticated", async () => {
+    fetchSessionMock.mockResolvedValue({ authenticated: true, username: "ja" });
+    window.history.pushState({}, "", "/login/confirm#token=tokenA");
+
+    render(<App />);
+    // Session is active; ConfirmScreen never mounts. Wait for the authenticated UI.
+    await screen.findByRole("button", { name: "Wyloguj się" });
+    expect(window.location.hash).toBe(""); // first hash scrubbed by App's mount effect
+
+    // Second magic link opens in the same tab — ConfirmScreen is not mounted,
+    // only App's listener can scrub the fragment.
+    window.history.pushState({}, "", "/login/confirm#token=tokenB");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+
+    expect(window.location.hash).toBe("");
   });
 
   it("ignores a late old-POST 401 after logout and re-login (does not re-show login)", async () => {
