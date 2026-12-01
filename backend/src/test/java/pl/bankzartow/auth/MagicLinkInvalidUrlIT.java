@@ -2,6 +2,9 @@ package pl.bankzartow.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -61,9 +64,13 @@ class MagicLinkInvalidUrlIT {
 
         @Test
         void allPrerequisitesPresentGateOpensAndRequestReturns202() throws Exception {
-            assertThat(context.getBeanNamesForType(MagicLinkCapability.class))
+            // T-024 contributes LIMITER via MagicLinkRateLimiterConfig in every context;
+            // GateFullPrerequisitesConfiguration also declares it → 3 beans, 2 distinct values.
+            assertThat(Arrays.stream(context.getBeanNamesForType(MagicLinkCapability.class))
+                    .map(n -> context.getBean(n, MagicLinkCapability.class))
+                    .collect(Collectors.toCollection(() -> EnumSet.noneOf(MagicLinkCapability.class))))
                     .as("both capabilities present — this context is the reference setup")
-                    .hasSize(2);
+                    .containsExactlyInAnyOrder(MagicLinkCapability.DELIVERY, MagicLinkCapability.LIMITER);
             assertThat(gate.isOpen())
                     .as("valid URL completes all prerequisites — positive control")
                     .isTrue();
@@ -103,9 +110,11 @@ class MagicLinkInvalidUrlIT {
 
         @Test
         void gateClosedOnlyBecauseOfUrlRequestReturns404() throws Exception {
-            assertThat(context.getBeanNamesForType(MagicLinkCapability.class))
+            assertThat(Arrays.stream(context.getBeanNamesForType(MagicLinkCapability.class))
+                    .map(n -> context.getBean(n, MagicLinkCapability.class))
+                    .collect(Collectors.toCollection(() -> EnumSet.noneOf(MagicLinkCapability.class))))
                     .as("capabilities present — URL is the only invalid prerequisite")
-                    .hasSize(2);
+                    .containsExactlyInAnyOrder(MagicLinkCapability.DELIVERY, MagicLinkCapability.LIMITER);
             assertThat(gate.isOpen())
                     .as("opaque URI has no host: URL validation rejects it, gate stays closed")
                     .isFalse();
@@ -141,7 +150,10 @@ class MagicLinkInvalidUrlIT {
 
         @Test
         void gateClosedOnlyBecauseOfUrlRequestReturns404() throws Exception {
-            assertThat(context.getBeanNamesForType(MagicLinkCapability.class)).hasSize(2);
+            assertThat(Arrays.stream(context.getBeanNamesForType(MagicLinkCapability.class))
+                    .map(n -> context.getBean(n, MagicLinkCapability.class))
+                    .collect(Collectors.toCollection(() -> EnumSet.noneOf(MagicLinkCapability.class))))
+                    .containsExactlyInAnyOrder(MagicLinkCapability.DELIVERY, MagicLinkCapability.LIMITER);
             assertThat(gate.isOpen())
                     .as("single-slash URI has no authority: URL validation rejects it, gate stays closed")
                     .isFalse();
@@ -176,7 +188,10 @@ class MagicLinkInvalidUrlIT {
 
         @Test
         void gateClosedOnlyBecauseOfUrlRequestReturns404() throws Exception {
-            assertThat(context.getBeanNamesForType(MagicLinkCapability.class)).hasSize(2);
+            assertThat(Arrays.stream(context.getBeanNamesForType(MagicLinkCapability.class))
+                    .map(n -> context.getBean(n, MagicLinkCapability.class))
+                    .collect(Collectors.toCollection(() -> EnumSet.noneOf(MagicLinkCapability.class))))
+                    .containsExactlyInAnyOrder(MagicLinkCapability.DELIVERY, MagicLinkCapability.LIMITER);
             assertThat(gate.isOpen())
                     .as("non-root path would break the fixed /login/confirm contract — gate stays closed")
                     .isFalse();
@@ -211,7 +226,10 @@ class MagicLinkInvalidUrlIT {
 
         @Test
         void gateClosedOnlyBecauseOfUrlRequestReturns404() throws Exception {
-            assertThat(context.getBeanNamesForType(MagicLinkCapability.class)).hasSize(2);
+            assertThat(Arrays.stream(context.getBeanNamesForType(MagicLinkCapability.class))
+                    .map(n -> context.getBean(n, MagicLinkCapability.class))
+                    .collect(Collectors.toCollection(() -> EnumSet.noneOf(MagicLinkCapability.class))))
+                    .containsExactlyInAnyOrder(MagicLinkCapability.DELIVERY, MagicLinkCapability.LIMITER);
             assertThat(gate.isOpen())
                     .as("query string in public URL is not permitted — gate stays closed")
                     .isFalse();
@@ -246,7 +264,10 @@ class MagicLinkInvalidUrlIT {
 
         @Test
         void gateClosedOnlyBecauseOfUrlRequestReturns404() throws Exception {
-            assertThat(context.getBeanNamesForType(MagicLinkCapability.class)).hasSize(2);
+            assertThat(Arrays.stream(context.getBeanNamesForType(MagicLinkCapability.class))
+                    .map(n -> context.getBean(n, MagicLinkCapability.class))
+                    .collect(Collectors.toCollection(() -> EnumSet.noneOf(MagicLinkCapability.class))))
+                    .containsExactlyInAnyOrder(MagicLinkCapability.DELIVERY, MagicLinkCapability.LIMITER);
             assertThat(gate.isOpen())
                     .as("fragment in public URL is not permitted — gate stays closed")
                     .isFalse();
@@ -281,7 +302,10 @@ class MagicLinkInvalidUrlIT {
 
         @Test
         void gateClosedOnlyBecauseOfUrlRequestReturns404() throws Exception {
-            assertThat(context.getBeanNamesForType(MagicLinkCapability.class)).hasSize(2);
+            assertThat(Arrays.stream(context.getBeanNamesForType(MagicLinkCapability.class))
+                    .map(n -> context.getBean(n, MagicLinkCapability.class))
+                    .collect(Collectors.toCollection(() -> EnumSet.noneOf(MagicLinkCapability.class))))
+                    .containsExactlyInAnyOrder(MagicLinkCapability.DELIVERY, MagicLinkCapability.LIMITER);
             assertThat(gate.isOpen())
                     .as("userinfo in public URL is not permitted — gate stays closed")
                     .isFalse();

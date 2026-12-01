@@ -120,6 +120,9 @@ class MagicLinkConfirmIT {
     @Autowired
     private MutableClock clock;
 
+    @Autowired
+    private MagicLinkRateLimiter rateLimiter;
+
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         AuthTestFixtures.registerCredentials(registry);
@@ -128,12 +131,18 @@ class MagicLinkConfirmIT {
         // The reversible defaults made explicit so the assertions are self-contained.
         registry.add("app.magic-link.ttl-minutes", () -> "15");
         registry.add("app.magic-link.max-active-tokens", () -> "3");
+        // Set high rate limits so the counters do not interfere with the confirmation
+        // behaviour tests. Rate-limit logic is covered by MagicLinkRateLimitIT.
+        registry.add("app.magic-link.rate.issue-ip-max", () -> "1000");
+        registry.add("app.magic-link.rate.issue-address-max", () -> "1000");
+        registry.add("app.magic-link.rate.confirm-ip-max", () -> "1000");
     }
 
     @BeforeEach
     void resetDatabaseAndClock() {
         jdbc.update("delete from login_token");
         clock.setInstant(BASE);
+        rateLimiter.clearAll();
     }
 
     private long countUntouchedActiveRows() {

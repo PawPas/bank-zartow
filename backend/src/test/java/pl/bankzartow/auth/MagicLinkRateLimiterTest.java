@@ -1,0 +1,137 @@
+package pl.bankzartow.auth;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.Duration;
+import java.time.Instant;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import pl.bankzartow.MutableClock;
+
+class MagicLinkRateLimiterTest {
+
+    private static final Instant BASE = Instant.parse("2026-01-01T00:00:00Z");
+    private MutableClock clock;
+    private MagicLinkRateLimiterProperties props;
+    private MagicLinkRateLimiter limiter;
+
+    @BeforeEach
+    void setUp() {
+        clock = new MutableClock(BASE);
+        // 2 IP-issue, 1 address-issue, 3 IP-confirm, 1-minute window
+        props = MagicLinkRateLimiterProperties.from(2, 1, 3, 1L);
+        limiter = new MagicLinkRateLimiter(props, clock);
+    }
+
+    @Test
+    void issueByIpAllowsRequestsWithinLimit() {
+        assertThat(limiter.tryAcquireIssueByIp("1.2.3.4")).isTrue();
+        assertThat(limiter.tryAcquireIssueByIp("1.2.3.4")).isTrue();
+        assertThat(limiter.tryAcquireIssueByIp("1.2.3.4")).isFalse();
+    }
+
+    @Test
+    void issueByAddressAllowsRequestsWithinLimit() {
+        assertThat(limiter.tryAcquireIssueByAddress("user@example.com")).isTrue();
+        assertThat(limiter.tryAcquireIssueByAddress("user@example.com")).isFalse();
+    }
+
+    @Test
+    void confirmByIpAllowsRequestsWithinLimit() {
+        assertThat(limiter.tryAcquireConfirmByIp("5.6.7.8")).isTrue();
+        assertThat(limiter.tryAcquireConfirmByIp("5.6.7.8")).isTrue();
+        assertThat(limiter.tryAcquireConfirmByIp("5.6.7.8")).isTrue();
+        assertThat(limiter.tryAcquireConfirmByIp("5.6.7.8")).isFalse();
+    }
+
+    @Test
+    void windowExpiryResetsIssueByIpCounter() {
+        limiter.tryAcquireIssueByIp("1.2.3.4");
+        limiter.tryAcquireIssueByIp("1.2.3.4");
+        assertThat(limiter.tryAcquireIssueByIp("1.2.3.4")).isFalse();
+        clock.advance(Duration.ofMinutes(1).plusSeconds(1));
+        assertThat(limiter.tryAcquireIssueByIp("1.2.3.4")).isTrue();
+    }
+
+    @Test
+    void differentKeysHaveIndependentCounters() {
+        limiter.tryAcquireIssueByIp("1.2.3.4");
+        limiter.tryAcquireIssueByIp("1.2.3.4");
+        assertThat(limiter.tryAcquireIssueByIp("1.2.3.4")).isFalse();
+        assertThat(limiter.tryAcquireIssueByIp("5.6.7.8"))
+                .as("a different IP has its own independent counter")
+                .isTrue();
+    }
+
+    @Test
+    void threeStoresAreIndependentOfEachOther() {
+        // exhaust issue-by-ip
+        limiter.tryAcquireIssueByIp("x");
+        limiter.tryAcquireIssueByIp("x");
+        assertThat(limiter.tryAcquireIssueByIp("x")).isFalse();
+        // issue-by-address and confirm-by-ip are unaffected
+        assertThat(limiter.tryAcquireIssueByAddress("x")).isTrue();
+        assertThat(limiter.tryAcquireConfirmByIp("x")).isTrue();
+    }
+
+    @Test
+    void clearAllResetsAllStores() {
+        limiter.tryAcquireIssueByIp("1.2.3.4");
+        limiter.tryAcquireIssueByIp("1.2.3.4");
+        limiter.tryAcquireIssueByAddress("user@example.com");
+        assertThat(limiter.tryAcquireIssueByIp("1.2.3.4")).isFalse();
+        assertThat(limiter.tryAcquireIssueByAddress("user@example.com")).isFalse();
+        limiter.clearAll();
+        assertThat(limiter.tryAcquireIssueByIp("1.2.3.4")).isTrue();
+        assertThat(limiter.tryAcquireIssueByAddress("user@example.com")).isTrue();
+    }
+
+    @Test
+    void boundedMemoryRejectsNewKeysAtCapacity() {
+        MagicLinkRateLimiter.FixedWindowStore store =
+                new MagicLinkRateLimiter.FixedWindowStore(100, Duration.ofMinutes(1), clock);
+        for (int i = 0; i < MagicLinkRateLimiter.MAX_ENTRIES_PER_STORE; i++) {
+            store.tryAcquire("key-" + i);
+        }
+        assertThat(store.size()).isEqualTo(MagicLinkRateLimiter.MAX_ENTRIES_PER_STORE);
+        // A new unknown key beyond the cap is rejected (treated as over-limit)
+        assertThat(store.tryAcquire("brand-new"))
+                .as("new key beyond MAX_ENTRIES_PER_STORE is treated as over-limit to bound memory")
+                .isFalse();
+        // A known key (already tracked) is still counted normally (key-0 has count 1, limit is 100)
+        assertThat(store.tryAcquire("key-0")).isTrue();
+    }
+
+    @Test
+    void expiredEntriesAreEvictedOnNextAccess() {
+        for (int i = 0; i < 50; i++) {
+            limiter.tryAcquireIssueByIp("ip-" + i);
+        }
+        assertThat(limiter.issueByIp.size()).isEqualTo(50);
+        clock.advance(Duration.ofMinutes(1).plusSeconds(1));
+        // Any access triggers eviction of expired entries
+        limiter.tryAcquireIssueByIp("trigger");
+        assertThat(limiter.issueByIp.size())
+                .as("all 50 expired entries evicted, only the new 'trigger' entry remains")
+                .isEqualTo(1);
+    }
+
+    @Test
+    void propertiesFromNullsUsesDefaults() {
+        MagicLinkRateLimiterProperties defaults = MagicLinkRateLimiterProperties.from(null, null, null, null);
+        assertThat(defaults.issueIpMax()).isEqualTo(MagicLinkRateLimiterProperties.DEFAULT_ISSUE_IP_MAX);
+        assertThat(defaults.issueAddressMax()).isEqualTo(MagicLinkRateLimiterProperties.DEFAULT_ISSUE_ADDRESS_MAX);
+        assertThat(defaults.confirmIpMax()).isEqualTo(MagicLinkRateLimiterProperties.DEFAULT_CONFIRM_IP_MAX);
+        assertThat(defaults.window())
+                .isEqualTo(java.time.Duration.ofMinutes(MagicLinkRateLimiterProperties.DEFAULT_WINDOW_MINUTES));
+    }
+
+    @Test
+    void propertiesRejectsNonPositiveValues() {
+        assertThatThrownBy(() -> MagicLinkRateLimiterProperties.from(0, 1, 1, 1L))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> MagicLinkRateLimiterProperties.from(1, 1, 1, 0L))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+}

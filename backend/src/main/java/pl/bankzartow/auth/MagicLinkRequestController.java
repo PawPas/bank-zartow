@@ -1,5 +1,6 @@
 package pl.bankzartow.auth;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Validator;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -20,9 +21,14 @@ import org.springframework.web.server.ResponseStatusException;
  * <p>The gate is consulted before validation, so a closed gate answers {@code 404}
  * even to a semantically invalid address; only a transport-level JSON parse error
  * can yield {@code 400} ahead of the gate. With the gate open, a syntactically
- * invalid request is the only {@code 400}; every processed request — allowed or
- * foreign address, send failure, full pool — returns the identical empty
- * {@code 202} (invariant I6).
+ * invalid request is the only {@code 400}; a rate-limited IP gets {@code 429};
+ * every other processed request — allowed or foreign address, send failure, full
+ * pool, over-address-limit — returns the identical empty {@code 202} (invariant
+ * I6).
+ *
+ * <p>The per-IP limit (T-024) uses the address returned by
+ * {@link HttpServletRequest#getRemoteAddr()} — see {@link MagicLinkRateLimiter}
+ * for the Railway/shared-IP caveat.
  */
 @RestController
 class MagicLinkRequestController {
@@ -46,16 +52,19 @@ class MagicLinkRequestController {
     private final MagicLinkGate gate;
     private final MagicLinkRequestService service;
     private final Validator validator;
+    private final MagicLinkRateLimiter rateLimiter;
 
     MagicLinkRequestController(MagicLinkGate gate, MagicLinkRequestService service,
-            Validator validator) {
+            Validator validator, MagicLinkRateLimiter rateLimiter) {
         this.gate = gate;
         this.service = service;
         this.validator = validator;
+        this.rateLimiter = rateLimiter;
     }
 
     @PostMapping("/api/auth/magic-link")
-    ResponseEntity<Void> request(@RequestBody MagicLinkRequest body) {
+    ResponseEntity<Void> request(@RequestBody MagicLinkRequest body,
+            HttpServletRequest servletRequest) {
         if (!gate.isOpen()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
@@ -64,6 +73,11 @@ class MagicLinkRequestController {
         // generic and never echoes the submitted address.
         if (!validator.validate(body).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid request content.");
+        }
+        // Per-IP rate limit (T-024). Syntactically invalid requests are rejected
+        // above, so only a valid POST consumes the per-IP slot.
+        if (!rateLimiter.tryAcquireIssueByIp(servletRequest.getRemoteAddr())) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
         }
         service.requestMagicLink(body.email());
         return ResponseEntity.accepted().build();
