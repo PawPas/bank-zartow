@@ -64,6 +64,12 @@ class MagicLinkRequestIT {
         AuthTestFixtures.registerCredentials(registry);
         registry.add("app.auth.email", () -> ALLOWED_EMAIL);
         registry.add("app.public-url", () -> PUBLIC_URL);
+        // Set high rate limits so the IP/address counters do not interfere with the
+        // existing behaviour tests (e.g. pool-full, definite-failure loops). The
+        // dedicated rate-limit IT (MagicLinkRateLimitIT) covers the limit logic.
+        registry.add("app.magic-link.rate.issue-ip-max", () -> "1000");
+        registry.add("app.magic-link.rate.issue-address-max", () -> "1000");
+        registry.add("app.magic-link.rate.confirm-ip-max", () -> "1000");
     }
 
     @LocalServerPort
@@ -81,10 +87,14 @@ class MagicLinkRequestIT {
     @Autowired
     private Clock clock;
 
+    @Autowired
+    private MagicLinkRateLimiter rateLimiter;
+
     @BeforeEach
     void resetState() {
         repository.deleteAll();
         mailer.reset();
+        rateLimiter.clearAll();
     }
 
     @Test

@@ -6,6 +6,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.Map;
 
 /**
  * Thin HTTP client for the magic-link request integration tests (task T-021).
@@ -46,6 +47,18 @@ final class MagicLinkRequestTestClient {
     /** POSTs the magic-link request deliberately omitting the CSRF header. */
     HttpResponse<String> postMagicLinkWithoutCsrf(String email) throws Exception {
         return postJson("/api/auth/magic-link", emailJson(email), null);
+    }
+
+    /** POSTs the magic-link request with extra headers (e.g. X-Real-IP for Railway tests). */
+    HttpResponse<String> postMagicLinkWithHeaders(String email, Map<String, String> extraHeaders)
+            throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + "/api/auth/magic-link"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(emailJson(email)));
+        String csrf = csrfToken();
+        if (csrf != null) builder.header("X-XSRF-TOKEN", csrf);
+        extraHeaders.forEach(builder::header);
+        return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private String csrfToken() {

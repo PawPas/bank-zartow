@@ -6,11 +6,16 @@ import org.springframework.stereotype.Service;
 
 /**
  * Handles a magic-link request (task T-021): normalizes the submitted address,
- * compares it with the single allowed address, and for a match issues a token
- * (T-020 service) and mails the confirm link through the {@link MagicLinkMailer}
- * port. The caller observes nothing about the outcome — the HTTP response is
- * always the same {@code 202} (invariant I6); this service returns no result and
- * logs nothing (invariant I5).
+ * checks the per-address rate limit (T-024), compares with the single allowed
+ * address, and for a match issues a token (T-020 service) and mails the confirm
+ * link through the {@link MagicLinkMailer} port. The caller observes nothing
+ * about the outcome — the HTTP response is always the same {@code 202} (invariant
+ * I6); this service returns no result and logs nothing (invariant I5).
+ *
+ * <p>Per-address rate limit: applied to every submitted address (allowed or
+ * foreign) after normalization. When exceeded the method returns immediately,
+ * producing the same silent outcome as a foreign address — the response is
+ * byte-for-byte identical (I6).
  *
  * <p>Token fate after a send attempt (policy D-ML6, {@code docs/EPIC-MAGIC-LINK.md}
  * §6): a definite failure immediately invalidates the fresh token so failed sends
@@ -27,21 +32,28 @@ public class MagicLinkRequestService {
     private final LoginTokenService tokens;
     private final MagicLinkProperties properties;
     private final ObjectProvider<MagicLinkMailer> mailers;
+    private final MagicLinkRateLimiter rateLimiter;
 
     public MagicLinkRequestService(LoginTokenService tokens, MagicLinkProperties properties,
-            ObjectProvider<MagicLinkMailer> mailers) {
+            ObjectProvider<MagicLinkMailer> mailers, MagicLinkRateLimiter rateLimiter) {
         this.tokens = tokens;
         this.properties = properties;
         this.mailers = mailers;
+        this.rateLimiter = rateLimiter;
     }
 
     /**
      * Processes one request for a magic link. Deliberately {@code void}: every
-     * path (foreign address, full pool, send failure) is indistinguishable to the
-     * caller (invariant I6).
+     * path (address limit, foreign address, full pool, send failure) is
+     * indistinguishable to the caller (invariant I6).
      */
     void requestMagicLink(String submittedEmail) {
         String normalized = normalizeEmail(submittedEmail);
+        // Per-address limit (T-024): applied after normalization to every address,
+        // allowed or foreign. Silent drop — response stays 202 (I6).
+        if (!rateLimiter.tryAcquireIssueByAddress(normalized)) {
+            return;
+        }
         if (properties.email().filter(normalized::equals).isEmpty()) {
             return;
         }

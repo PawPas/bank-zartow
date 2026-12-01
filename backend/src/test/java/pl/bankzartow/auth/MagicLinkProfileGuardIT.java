@@ -3,6 +3,8 @@ package pl.bankzartow.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.http.HttpResponse;
+import java.util.Arrays;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -68,9 +70,13 @@ class MagicLinkProfileGuardIT {
             assertThat(context.getBeanNamesForType(MockMagicLinkMailer.class))
                     .as("mock mailer must not exist under prod profile (I8)")
                     .isEmpty();
-            assertThat(context.getBeanNamesForType(MagicLinkCapability.class))
-                    .as("no capability beans declared under prod profile")
-                    .isEmpty();
+            // T-024 contributes LIMITER via MagicLinkRateLimiterConfig in every context.
+            // DELIVERY must still be absent until T-025 provides the real mailer.
+            assertThat(Arrays.stream(context.getBeanNamesForType(MagicLinkCapability.class))
+                    .map(n -> context.getBean(n, MagicLinkCapability.class))
+                    .collect(Collectors.toSet()))
+                    .as("DELIVERY must be absent before T-025's real mailer (I8); LIMITER is now contributed by T-024")
+                    .doesNotContain(MagicLinkCapability.DELIVERY);
             assertThat(context.getBeanNamesForType(MagicLinkDevPreviewController.class))
                     .as("dev-preview must not exist under prod profile (I8)")
                     .isEmpty();
@@ -125,9 +131,13 @@ class MagicLinkProfileGuardIT {
             assertThat(context.getBeanNamesForType(MockMagicLinkMailer.class))
                     .as("mock mailer must not exist under test profile (I8)")
                     .isEmpty();
-            assertThat(context.getBeanNamesForType(MagicLinkCapability.class))
-                    .as("no capability beans declared under test profile")
-                    .isEmpty();
+            // T-024 contributes LIMITER via MagicLinkRateLimiterConfig in every context.
+            // DELIVERY must still be absent until T-025 provides the real mailer.
+            assertThat(Arrays.stream(context.getBeanNamesForType(MagicLinkCapability.class))
+                    .map(n -> context.getBean(n, MagicLinkCapability.class))
+                    .collect(Collectors.toSet()))
+                    .as("DELIVERY must be absent before T-025's real mailer (I8); LIMITER is now contributed by T-024")
+                    .doesNotContain(MagicLinkCapability.DELIVERY);
             assertThat(context.getBeanNamesForType(MagicLinkDevPreviewController.class))
                     .as("dev-preview must not exist under test profile (I8)")
                     .isEmpty();
@@ -184,9 +194,13 @@ class MagicLinkProfileGuardIT {
             assertThat(context.getBeanNamesForType(MockMagicLinkMailer.class))
                     .as("mock mailer must not exist when prod is active alongside dev (I8)")
                     .isEmpty();
-            assertThat(context.getBeanNamesForType(MagicLinkCapability.class))
-                    .as("no capability beans when prod overrides dev (!prod exclusion)")
-                    .isEmpty();
+            // T-024 contributes LIMITER via MagicLinkRateLimiterConfig in every context.
+            // DELIVERY must still be absent until T-025 provides the real mailer.
+            assertThat(Arrays.stream(context.getBeanNamesForType(MagicLinkCapability.class))
+                    .map(n -> context.getBean(n, MagicLinkCapability.class))
+                    .collect(Collectors.toSet()))
+                    .as("DELIVERY must be absent when prod overrides dev (!prod exclusion); LIMITER is now contributed by T-024")
+                    .doesNotContain(MagicLinkCapability.DELIVERY);
             assertThat(context.getBeanNamesForType(MagicLinkDevPreviewController.class))
                     .as("dev-preview must not exist when prod is active alongside dev (I8)")
                     .isEmpty();
@@ -241,9 +255,13 @@ class MagicLinkProfileGuardIT {
             assertThat(context.getBeanNamesForType(MockMagicLinkMailer.class))
                     .as("mock mailer must not exist under prod+test (I8)")
                     .isEmpty();
-            assertThat(context.getBeanNamesForType(MagicLinkCapability.class))
-                    .as("no capability beans in prod+test combination")
-                    .isEmpty();
+            // T-024 contributes LIMITER via MagicLinkRateLimiterConfig in every context.
+            // DELIVERY must still be absent until T-025 provides the real mailer.
+            assertThat(Arrays.stream(context.getBeanNamesForType(MagicLinkCapability.class))
+                    .map(n -> context.getBean(n, MagicLinkCapability.class))
+                    .collect(Collectors.toSet()))
+                    .as("DELIVERY must be absent in prod+test combination (I8); LIMITER is now contributed by T-024")
+                    .doesNotContain(MagicLinkCapability.DELIVERY);
             assertThat(context.getBeanNamesForType(MagicLinkDevPreviewController.class))
                     .as("dev-preview must not exist under prod+test (I8)")
                     .isEmpty();

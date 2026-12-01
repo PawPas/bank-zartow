@@ -3,6 +3,7 @@ package pl.bankzartow.auth;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -33,6 +34,11 @@ import org.springframework.web.bind.annotation.RestController;
  * {@code 404} as if it did not exist — even when a valid token sits in the
  * database (e.g. production after a provider-configuration rollback) — and the
  * token is not touched.</li>
+ * <li><b>IP rate limit (T-024).</b> A per-IP confirmation limit is enforced
+ * before the session is touched, so a {@code 429} returns without modifying any
+ * session state and without consuming the token. The token remains valid until
+ * the window expires and the TTL elapses ({@link MagicLinkRateLimiter}).
+ * See that class for the Railway/shared-IP caveat.</li>
  * <li><b>Session before consumption.</b> An existing (e.g. anonymous) session
  * gets its id rotated ({@link HttpServletRequest#changeSessionId()},
  * anti-fixation); without one a fresh session is created explicitly — the public
@@ -70,6 +76,7 @@ class MagicLinkConfirmController {
     private final MagicLinkGate gate;
     private final LoginTokenService tokenService;
     private final AuthProperties authProperties;
+    private final MagicLinkRateLimiter rateLimiter;
     private final SecurityContextHolderStrategy contextHolderStrategy =
             SecurityContextHolder.getContextHolderStrategy();
     private final SecurityContextRepository securityContextRepository =
@@ -78,10 +85,11 @@ class MagicLinkConfirmController {
             CookieCsrfTokenRepository.withHttpOnlyFalse();
 
     MagicLinkConfirmController(MagicLinkGate gate, LoginTokenService tokenService,
-            AuthProperties authProperties) {
+            AuthProperties authProperties, MagicLinkRateLimiter rateLimiter) {
         this.gate = gate;
         this.tokenService = tokenService;
         this.authProperties = authProperties;
+        this.rateLimiter = rateLimiter;
     }
 
     @PostMapping(CONFIRM_PATH)
@@ -89,6 +97,13 @@ class MagicLinkConfirmController {
             HttpServletRequest request, HttpServletResponse response) {
         if (!gate.isOpen()) {
             return notFound();
+        }
+        // Per-IP rate limit (T-024): checked before session manipulation so a 429
+        // neither touches the session nor consumes the token (token stays valid).
+        // Fail-closed: absent/malformed X-Real-IP in Railway mode → 429.
+        Optional<String> clientIp = rateLimiter.resolveClientIp(request);
+        if (clientIp.isEmpty() || !rateLimiter.tryAcquireConfirmByIp(clientIp.get())) {
+            return tooManyRequests();
         }
         if (request.getSession(false) != null) {
             request.changeSessionId();
@@ -129,6 +144,15 @@ class MagicLinkConfirmController {
         ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
         problem.setTitle("Not Found");
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(problem);
+    }
+
+    private static ResponseEntity<ProblemDetail> tooManyRequests() {
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.TOO_MANY_REQUESTS);
+        problem.setTitle("Too Many Requests");
+        problem.setDetail("Zbyt wiele żądań. Spróbuj ponownie za chwilę.");
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                 .contentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .body(problem);
     }
