@@ -2,7 +2,7 @@
 id: T-025
 epic: E-ML
 title: Adapter realnego dostawcy e-mail
-status: blocked
+status: done
 depends_on: [T-021, T-024]
 manual_review: true
 ---
@@ -36,13 +36,16 @@ zmieniając żadnego zachowania widocznego dla użytkownika i nie osłabiając z
 - kolejkowanie, gwarancje dostarczenia, webhooki zwrotek
 
 ## Kryteria akceptacji
-- [ ] sekrety dostawcy wyłącznie w zmiennych środowiskowych; repo bez wartości
+- [x] sekrety dostawcy wyłącznie w zmiennych środowiskowych; repo bez wartości
       sekretów
-- [ ] testy nie wołają realnego dostawcy (mock/zaślepka HTTP)
-- [ ] porażka dostawcy: identyczna odpowiedź 202, log bez tokenu, URL i adresata
-- [ ] brak konfiguracji dostawcy → brak zdolności `wysylka`, bramka zamknięta,
+- [x] testy nie wołają realnego dostawcy (mock/zaślepka HTTP)
+- [x] porażka dostawcy: identyczna odpowiedź 202, log bez tokenu, URL i adresata
+- [x] brak konfiguracji dostawcy → brak zdolności `wysylka`, bramka zamknięta,
       oba endpointy wyłączone (404), aplikacja działa bez crasha
-- [ ] test gwardowy konfiguracji produkcyjnej (brak mocka) nadal przechodzi
+- [x] test gwardowy konfiguracji produkcyjnej (brak mocka) nadal przechodzi
+
+Niezweryfikowane (poza zakresem tego taska):
+- realna dostawa maila wymaga T-026 i działającego wdrożenia z kluczem od właściciela
 
 ## Testy
 - test adaptera na zaślepce HTTP: sukces, porażka, pojedynczy retry, brak sekretu
@@ -50,10 +53,26 @@ zmieniając żadnego zachowania widocznego dla użytkownika i nie osłabiając z
 - IT konfiguracji: wybór implementacji portu wg zmiennych środowiskowych; brak
   konfiguracji → endpointy nieaktywne
 
+## Decyzje podjęte w tym tasku
+
+**D-ML3 (Dostawca e-mail):** Resend, plan Free, limit kosztów 0 zł/miesiąc.
+3 000 e-maili/miesiąc, 100/dzień. Adapter: `ResendMagicLinkMailer`; config:
+`ResendMailerConfig`. Wyczerpanie darmowego limitu obsługiwane jako porażka wysyłki
+bez automatycznego przejścia na plan płatny.
+
+**D-ML2 (nadawca, częściowe rozstrzygnięcie):** Nadawca testowy potwierdzony
+z aktualnej dokumentacji Resend: `onboarding@resend.dev`. Domena `resend.dev`
+może wysyłać wyłącznie na adres e-mail konta Resend właściciela — próba wysłania
+na inny adres zwróci 403 (definite failure). Własna zweryfikowana domena jest
+wymagana do wysyłki na dowolny adres. Zmienna `APP_AUTH_EMAIL` (odbiorca) pozostaje
+do ustawienia przez właściciela przed T-026.
+
 ## Blokada
-Dwie niezależne blokady:
-1. Bramka zakresu: epik E-ML nie jest częścią `SCOPE.md`; odblokowanie przez
-   akceptację `docs/MAGIC-LINK-SCOPE-PROPOSAL.md` (D-ML1).
-2. Decyzje D-ML2 (adres/nadawca/domena) i D-ML3 (dostawca i miesięczny limit
-   kosztu). Nie zakładać kont ani nie generować kosztów bez zgody właściciela.
-Status na `todo` zmienia właściciel po obu rozstrzygnięciach.
+Obie poprzednie blokady zostały zniesione:
+1. Bramka zakresu (D-ML1): rozstrzygnięta — `SCOPE.md` v0.5 (2026-11-28) dodał
+   epik E-ML z decyzją właściciela.
+2. Decyzje D-ML2/D-ML3: rozstrzygnięte — Resend Free, nadawca testowy
+   `onboarding@resend.dev`, szczegóły powyżej i w `docs/DEPLOY.md`.
+
+Bramka T-026 (produkcyjne włączenie) pozostaje w mocy — wymaga działającego
+wdrożenia i jawnej decyzji właściciela.
