@@ -2,8 +2,8 @@
 id: T-010
 epic: E-RX
 title: Endpoint SSE strumieniujący propozycje puent
-status: blocked
-depends_on: [T-009]
+status: todo
+depends_on: [T-009, T-014]
 manual_review: true
 ---
 
@@ -36,4 +36,3 @@ Wystawić endpoint, który strumieniuje propozycje puent do przeglądarki przez 
 - test: żart nie istnieje → `ProblemDetail`
 
 ## Blokada
-Brak w `SCOPE.md` i w taskach modelu żartu z E1 (pakiet `joke`, encja i repozytorium), do którego endpoint się odwołuje — nie istnieje żaden ukończony task dostarczający tego modelu. Dlatego `depends_on` wskazuje tylko realny task T-009 (rdzeń), a brakujący warunek E1 jest tu, a nie jako zależność od nieistniejącego identyfikatora. Odblokowanie: właściciel dopisuje i zatwierdza taski E1 dostarczające model żartu, po czym ten task przechodzi w `todo`.
