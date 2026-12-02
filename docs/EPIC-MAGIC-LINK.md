@@ -369,7 +369,7 @@ hashe o krótkim TTL — brak danych wymagających czyszczenia.
 | --- | --- | --- |
 | D-ML1 | Przyjęcie zakresu E-ML: akceptacja `docs/MAGIC-LINK-SCOPE-PROPOSAL.md`, aktualizacja `SCOPE.md` przez właściciela, odblokowanie tasków (`blocked` → `todo` dla T-020..T-024) | przyjąć jak w propozycji |
 | D-ML2 | Dozwolony adres e-mail (`APP_AUTH_EMAIL`) oraz nadawca/domena wysyłki | brak — wyłącznie właściciel; bez zakładania domen i kont w ramach epiku |
-| D-ML3 | Dostawca e-mail i miesięczny limit kosztu | brak rekomendacji w tej fazie (bez weryfikacji online nie przypisujemy dostawcom właściwości); do decyzji praca na mocku |
+| D-ML3 | Dostawca e-mail i miesięczny limit kosztu | **Rozstrzygnięte T-025:** Resend, plan Free, limit $0/miesiąc. Nadawca testowy: `onboarding@resend.dev` (ograniczony do adresu konta Resend; własna zweryfikowana domena wymagana do wysyłki na dowolny adres). Wyczerpanie darmowego limitu = porażka wysyłki bez auto-upgrade. Bramka T-026 wymagana przed produkcyjnym włączeniem. |
 | D-ML4 | TTL tokenu i progi rate limitingu | TTL 15 min; 5/15 min per IP, 3/15 min per adres, 10/15 min confirm per IP — wszystko defaulty odwracalne jedną zmianą konfiguracji |
 | D-ML5 | Los logowania hasłem po działającym magic linku | zostawić hasło jako ścieżkę awaryjną; nie usuwać fail-closed |
 | D-ML6 | Polityka puli tokenów: rozmiar N, zachowanie przy pełnej puli, unieważnianie pozostałych po udanym logowaniu, los tokenu po pewnym/niepewnym błędzie wysyłki | N=3; pełna pula → 202 bez wydania i bez maila; po sukcesie unieważnić pozostałe; pewna porażka wysyłki → unieważnienie tokenu, wynik niepewny → token zostaje do TTL (§6) |
