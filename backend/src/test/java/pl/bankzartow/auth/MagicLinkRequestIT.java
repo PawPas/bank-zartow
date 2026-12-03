@@ -61,7 +61,6 @@ class MagicLinkRequestIT {
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
-        AuthTestFixtures.registerCredentials(registry);
         registry.add("app.auth.email", () -> ALLOWED_EMAIL);
         registry.add("app.public-url", () -> PUBLIC_URL);
         // Set high rate limits so the IP/address counters do not interfere with the

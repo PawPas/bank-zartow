@@ -84,7 +84,6 @@ class LoginTokenServiceIT {
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
-        AuthTestFixtures.registerCredentials(registry);
         // The reversible defaults (TTL 15 min, pool 3) made explicit, so the
         // assertions below are self-contained.
         registry.add("app.magic-link.ttl-minutes", () -> "15");

@@ -66,7 +66,6 @@ class ConsumeAndInvalidateRollbackIT {
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
-        AuthTestFixtures.registerCredentials(registry);
         registry.add("app.magic-link.ttl-minutes", () -> "15");
         registry.add("app.magic-link.max-active-tokens", () -> "3");
     }

@@ -1,7 +1,6 @@
 package pl.bankzartow.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -16,9 +15,7 @@ import pl.bankzartow.BankZartowApplication;
  * Startup-level guarantees of the magic-link gate (task T-020): missing
  * variables or capabilities never prevent startup; the production-like default
  * configuration keeps the gate closed even with both variables set (nothing in
- * this task contributes capabilities); explicit test/dev capabilities open it;
- * and the password fail-closed startup check stays fully independent of any
- * magic-link configuration.
+ * this task contributes capabilities); explicit test/dev capabilities open it.
  */
 @Testcontainers
 class MagicLinkStartupIT {
@@ -52,8 +49,6 @@ class MagicLinkStartupIT {
                 "spring.datasource.username=" + POSTGRES.getUsername(),
                 "spring.datasource.password=" + POSTGRES.getPassword(),
                 "spring.main.web-application-type=none",
-                "app.auth.username=tester",
-                "app.auth.password-hash={bcrypt}$2b$10$abcdefghijklmnopqrstuv",
         };
         String[] all = new String[base.length + extra.length];
         System.arraycopy(base, 0, all, 0, base.length);
@@ -98,22 +93,4 @@ class MagicLinkStartupIT {
         }
     }
 
-    @Test
-    void passwordFailClosedStartupIsIndependentOfMagicLinkConfiguration() {
-        // Full magic-link configuration, capabilities included, but no password
-        // hash: startup must still fail — the epic does not touch D-ML5.
-        SpringApplicationBuilder application = new SpringApplicationBuilder(
-                BankZartowApplication.class, ExplicitCapabilities.class)
-                .properties(
-                        "spring.datasource.url=" + POSTGRES.getJdbcUrl(),
-                        "spring.datasource.username=" + POSTGRES.getUsername(),
-                        "spring.datasource.password=" + POSTGRES.getPassword(),
-                        "spring.main.web-application-type=none",
-                        "app.auth.username=tester",
-                        "app.auth.email=owner@example.test",
-                        "app.public-url=https://bank.example.test");
-
-        assertThatThrownBy(application::run)
-                .hasStackTraceContaining("app.auth.password-hash");
-    }
 }

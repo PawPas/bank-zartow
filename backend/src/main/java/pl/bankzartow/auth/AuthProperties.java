@@ -1,24 +1,10 @@
 package pl.bankzartow.auth;
 
-import org.springframework.boot.context.properties.ConfigurationProperties;
-
 /**
- * The single account's credentials, supplied from the environment
- * ({@code APP_AUTH_USERNAME} and {@code APP_AUTH_PASSWORD_HASH}). There are no
- * defaults: the canonical constructor rejects a blank username or password hash,
- * so binding fails and the application refuses to start when either is missing.
- * The password is stored only as a bcrypt hash, never in plain text, so the
- * secret never appears in the repository or in logs.
+ * Password authentication removed by decision D-ML5. This class is an empty stub
+ * retained so that existing references compile; it is never bound from the
+ * environment and no bean of this type is registered.
  */
-@ConfigurationProperties(prefix = "app.auth")
-public record AuthProperties(String username, String passwordHash) {
-
-    public AuthProperties {
-        if (username == null || username.isBlank()) {
-            throw new IllegalArgumentException("app.auth.username must be set");
-        }
-        if (passwordHash == null || passwordHash.isBlank()) {
-            throw new IllegalArgumentException("app.auth.password-hash must be set");
-        }
-    }
+class AuthProperties {
+    private AuthProperties() {}
 }

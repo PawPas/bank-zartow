@@ -125,7 +125,6 @@ class MagicLinkConfirmIT {
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
-        AuthTestFixtures.registerCredentials(registry);
         registry.add("app.auth.email", () -> "owner@example.test");
         registry.add("app.public-url", () -> "https://bank.example.test");
         // The reversible defaults made explicit so the assertions are self-contained.
@@ -164,7 +163,7 @@ class MagicLinkConfirmIT {
         assertThat(confirm.statusCode()).isEqualTo(204);
         HttpResponse<String> me = http.get("/api/auth/me");
         assertThat(me.statusCode()).isEqualTo(200);
-        assertThat(me.body()).contains("\"username\":\"" + AuthTestFixtures.USERNAME + "\"");
+        assertThat(me.body()).contains("\"username\":\"" + AuthTestFixtures.EMAIL + "\"");
         assertThat(http.get("/api/jokes").statusCode())
                 .as("the session works on other protected /api/** endpoints too")
                 .isEqualTo(200);
@@ -476,7 +475,7 @@ class MagicLinkConfirmIT {
         assertThat(http.confirm(token).statusCode()).isEqualTo(204);
         assertThat(http.get("/api/auth/me").statusCode()).isEqualTo(200);
 
-        // 3. SPA bootstraps after login to re-arm CSRF (same as password login flow in AuthIT)
+        // 3. SPA bootstraps after login to re-arm CSRF
         http.bootstrapSession();
 
         // 4. Logout
@@ -488,11 +487,11 @@ class MagicLinkConfirmIT {
         // 5. Fresh bootstrap — new CSRF cookie, no session
         http.bootstrapSession();
 
-        // 6. Re-login with password on the same client (same cookie jar)
-        assertThat(http.login(AuthTestFixtures.USERNAME, AuthTestFixtures.PASSWORD).statusCode())
-                .isEqualTo(204);
+        // 6. Re-login via magic link on the same client (same cookie jar)
+        String reloginToken = service.issue().token();
+        assertThat(http.confirm(reloginToken).statusCode()).isEqualTo(204);
         assertThat(http.get("/api/auth/me").statusCode())
-                .as("password login after magic-link logout works")
+                .as("magic-link re-login after magic-link logout works")
                 .isEqualTo(200);
     }
 

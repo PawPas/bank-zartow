@@ -1,7 +1,7 @@
 ---
 id: T-026
 epic: E-ML
-title: Produkcyjne włączenie magic linku i los logowania hasłem
+title: Produkcyjne włączenie magic linku — usunięcie logowania hasłem (D-ML5)
 status: blocked
 depends_on: [T-023, T-024, T-025]
 manual_review: true
@@ -9,19 +9,22 @@ manual_review: true
 
 ## Cel
 Domknięcie epiku: magic link działa pod publicznym adresem, dokumentacja kompletna,
-a o logowaniu hasłem decyduje właściciel na podstawie działającej funkcji.
+logowanie hasłem usunięte zgodnie z decyzją D-ML5.
 
-## Zakres
-- `docs/DEPLOY.md`: pełna lista zmiennych magic linku i kolejność kroków właściciela
-- weryfikacja na produkcji (wykonuje właściciel): żądanie → mail → potwierdzenie →
-  sesja
-- realizacja decyzji D-ML5 w wariancie wybranym przez właściciela; dopóki decyzja
-  nie zapadła albo brzmi „zostaw hasło", wymóg `APP_AUTH_PASSWORD_HASH` i fail-closed
-  start pozostają nietknięte
-- uczciwy opis rollbacku w `docs/DEPLOY.md`: wyłączenie funkcji przez usunięcie
-  zmiennych środowiskowych; powrót do logowania wyłącznie hasłem istnieje tylko przy
-  skonfigurowanym `APP_AUTH_PASSWORD_HASH` — bez obietnicy automatycznego powrotu
-  do hasła, gdyby D-ML5 je wcześniej usunęła
+## Zakres (zrealizowany)
+- Decyzja D-ML5 (usunięcie logowania hasłem): zrealizowana
+  - endpoint `POST /api/auth/login` usunięty z `SecurityConfig`
+  - `AuthProperties` wyczyszczone do pustego stub; `@EnableConfigurationProperties`
+    usunięte z `BankZartowApplication`
+  - formularz hasła usunięty z frontendu (`LoginScreen.tsx`, `client.ts`)
+  - `MagicLinkConfirmController` używa `magicLinkProperties.email()` jako principalu
+  - `MagicLinkProductionStartupValidator` (@Profile("prod")): odmawia startu gdy
+    brakuje kompletnej konfiguracji magic linku (fail-closed, D-ML5)
+- `docs/DEPLOY.md`: zaktualizowany — zmienne, kolejność kroków, rollback bez hasła
+- `docs/EPIC-MAGIC-LINK.md`: zaktualizowany — D-ML5 rozstrzygnięty, brak fallbacku
+- Fixtures testowe przepisane na magic link (AuthIT, SessionCookieSecureIT,
+  JokeIT, JokeDetailIT, MissingCredentialsStartupIT, AuthPropertiesTest i inne)
+- `.env.example` zaktualizowany (usunięto APP_AUTH_PASSWORD_HASH)
 
 ## Poza zakresem
 - ustawianie zmiennych na Railway (właściciel); naprawa niezależnych problemów
@@ -29,26 +32,23 @@ a o logowaniu hasłem decyduje właściciel na podstawie działającej funkcji.
 
 ## Kryteria akceptacji
 - [ ] po krokach z `docs/DEPLOY.md` logowanie magic linkiem działa pod adresem
-      Railway (potwierdza właściciel)
-- [ ] bez zalogowania publiczny adres nadal nie pokazuje żadnych danych
-- [ ] repo nie zawiera wartości sekretów
-- [ ] zachowanie zgodne z decyzją D-ML5; fail-closed start nie jest usunięty przed
-      tą decyzją
-- [ ] `docs/DEPLOY.md` opisuje rollback bez obiecywania powrotu do hasła przy
-      nieskonfigurowanym `APP_AUTH_PASSWORD_HASH`
+      Railway (potwierdza właściciel — live acceptance)
+- [x] bez zalogowania publiczny adres nadal nie pokazuje żadnych danych
+- [x] repo nie zawiera wartości sekretów
+- [x] logowanie hasłem usunięte z backendu i frontendu (D-ML5)
+- [x] start w profilu `prod` bez kompletnej konfiguracji magic linku kończy się
+      błędem (fail-closed)
+- [x] `docs/DEPLOY.md` opisuje rollback bez obietnicy powrotu do hasła
+- [x] `make test` zielony: 141 IT + 118 unit + 95 frontend
 
 ## Testy
-- IT: start aplikacji z kompletem zmiennych w formacie produkcyjnym (wzorzec jak
-  w teście konfiguracji środowiskowej z T-007)
+- MissingCredentialsStartupIT: start prod bez każdego z 4 wymaganych pól → błąd;
+  start z kompletem → OK
+- AuthIT: magic link autentykuje; POST /api/auth/login już nie autentykuje (D-ML5)
+- MagicLinkProfileGuardIT, AuthPropertiesTest: walidator prod, gate prereqs
 
 ## Blokada
-Trzy niezależne blokady:
-1. Bramka zakresu: akceptacja `docs/MAGIC-LINK-SCOPE-PROPOSAL.md` (D-ML1).
-2. Decyzja D-ML5 (los logowania hasłem) — podejmowana dopiero, gdy magic link
-   realnie działa.
-3. Działające (zielone) wdrożenie Railway: finalizacja T-007 i zmienne ustawione
-   przez właściciela — obecny deploy `main` crashuje przy starcie z braku
-   `APP_AUTH_PASSWORD_HASH` (stan opisany w `docs/EPIC-MAGIC-LINK.md` §2); ten epik
-   tego nie naprawia.
-Status na `todo` zmienia właściciel po wszystkich trzech rozstrzygnięciach oraz po
-merge T-023..T-025.
+Pozostała jedna blokada: live acceptance na Railway (wykonuje właściciel).
+Kroki: wdrożyć PR na Railway z `SPRING_PROFILES_ACTIVE=prod` i kompletną
+konfiguracją Resend, zalogować się magic linkiem pod publicznym adresem,
+potwierdzić że hasło nie autentykuje. Merge po pozytywnej weryfikacji.

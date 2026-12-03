@@ -26,15 +26,18 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import pl.bankzartow.TestcontainersConfiguration;
 import pl.bankzartow.auth.AuthTestFixtures;
+import pl.bankzartow.auth.GateFullPrerequisitesConfiguration;
+import pl.bankzartow.auth.LoginTokenService;
 
 /**
  * Behavioural coverage for joke details, content editing and deletion with
  * optimistic locking (task T-014), against the real HTTP stack and a
  * Testcontainers PostgreSQL (never H2). Security is exercised for real:
- * authentication and CSRF are not bypassed.
+ * authentication and CSRF are not bypassed. Magic-link confirmation is used
+ * for authentication (decision D-ML5; password login removed).
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
-@Import(TestcontainersConfiguration.class)
+@Import({TestcontainersConfiguration.class, GateFullPrerequisitesConfiguration.class})
 class JokeDetailIT {
 
     @LocalServerPort
@@ -49,9 +52,16 @@ class JokeDetailIT {
     @Autowired
     private PlatformTransactionManager transactionManager;
 
+    @Autowired
+    private LoginTokenService tokenService;
+
     @DynamicPropertySource
-    static void credentials(DynamicPropertyRegistry registry) {
-        AuthTestFixtures.registerCredentials(registry);
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("app.auth.email", () -> AuthTestFixtures.EMAIL);
+        registry.add("app.public-url", () -> AuthTestFixtures.PUBLIC_URL);
+        registry.add("app.magic-link.rate.confirm-ip-max", () -> "1000");
+        registry.add("app.magic-link.rate.issue-ip-max", () -> "1000");
+        registry.add("app.magic-link.rate.issue-address-max", () -> "1000");
     }
 
     @BeforeEach
@@ -61,7 +71,7 @@ class JokeDetailIT {
 
     private JokeHttpClient authenticatedClient() throws Exception {
         JokeHttpClient http = new JokeHttpClient(port);
-        http.login(AuthTestFixtures.USERNAME, AuthTestFixtures.PASSWORD);
+        http.loginViaMagicLink(tokenService.issue().token());
         return http;
     }
 

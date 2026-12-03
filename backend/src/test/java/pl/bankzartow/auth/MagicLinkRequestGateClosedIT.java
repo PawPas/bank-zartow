@@ -48,7 +48,6 @@ class MagicLinkRequestGateClosedIT {
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
-        AuthTestFixtures.registerCredentials(registry);
         // Deliberately no app.auth.email: one missing variable keeps the gate closed.
         registry.add("app.public-url", () -> "https://bank.example.test");
     }
@@ -80,10 +79,10 @@ class MagicLinkRequestGateClosedIT {
     void restOfTheApplicationWorksAsBefore() throws Exception {
         AuthHttpClient http = new AuthHttpClient(port);
 
+        // Public session bootstrap works; without authentication the API is 401.
         assertThat(http.bootstrapSession().statusCode()).isEqualTo(200);
-        assertThat(http.login(AuthTestFixtures.USERNAME, AuthTestFixtures.PASSWORD).statusCode())
-                .as("password login is untouched by a closed magic-link gate")
-                .isEqualTo(204);
-        assertThat(http.get("/api/auth/me").statusCode()).isEqualTo(200);
+        assertThat(http.get("/api/auth/me").statusCode())
+                .as("API requires authentication — gate closed but security layer is active")
+                .isEqualTo(401);
     }
 }

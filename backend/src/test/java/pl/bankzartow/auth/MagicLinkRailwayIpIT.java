@@ -36,7 +36,6 @@ class MagicLinkRailwayIpIT {
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
-        AuthTestFixtures.registerCredentials(registry);
         registry.add("app.auth.email", () -> ALLOWED_EMAIL);
         registry.add("app.public-url", () -> PUBLIC_URL);
         registry.add("app.magic-link.rate.window-minutes", () -> "15");
