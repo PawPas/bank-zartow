@@ -19,7 +19,7 @@ import pl.bankzartow.BankZartowApplication;
  * {@link MagicLinkProductionStartupValidator} is registered.
  */
 @Testcontainers
-class MissingCredentialsStartupIT {
+class MissingMagicLinkConfigStartupIT {
 
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");

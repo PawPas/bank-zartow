@@ -27,20 +27,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Throwaway single-account credentials so the app (which refuses to start without
-# login credentials) can boot. The password is never used here; the smoke test
-# only exercises public endpoints. Single-quoted so the bcrypt '$' is literal.
-SMOKE_AUTH_USER='smoke'
-SMOKE_AUTH_HASH='$2y$10$WgarHsLpHd31YbMB/64l.OitMiIH8mvoTyKpRXvK4Wem030VJd8Iq'
-
 cat > "$ENV_FILE" <<EOF
 POSTGRES_DB=bankdb
 POSTGRES_USER=bankuser
 POSTGRES_PASSWORD=smoke_ephemeral_pw
 POSTGRES_PORT=15499
 PORT=$HOST_PORT
-APP_AUTH_USERNAME=$SMOKE_AUTH_USER
-APP_AUTH_PASSWORD_HASH=$SMOKE_AUTH_HASH
 APP_SESSION_COOKIE_SECURE=false
 JAVA_OPTS=-XX:MaxRAMPercentage=75.0
 EOF

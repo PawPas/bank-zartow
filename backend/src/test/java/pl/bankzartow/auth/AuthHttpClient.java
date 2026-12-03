@@ -61,7 +61,7 @@ final class AuthHttpClient {
     /**
      * POSTs to the removed form-login endpoint. Password authentication was removed
      * by decision D-ML5; this method is retained to verify the negative case
-     * ("POST /api/auth/login does not authenticate even when old ENV is present").
+     * (form login no longer authenticates).
      */
     HttpResponse<String> postFormLogin(String username, String password) throws Exception {
         String body = "username=" + java.net.URLEncoder.encode(username, java.nio.charset.StandardCharsets.UTF_8)

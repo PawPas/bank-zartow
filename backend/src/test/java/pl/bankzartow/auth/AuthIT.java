@@ -84,10 +84,10 @@ class AuthIT {
     }
 
     @Test
-    void passwordPostDoesNotAuthenticateEvenIfOldEnvIsPresent() throws Exception {
+    void formLoginEndpointReturns401() throws Exception {
         // D-ML5: form login is removed; POST /api/auth/login is no longer handled,
         // so it falls under the authenticated /api/** rule and returns 401 without
-        // a session. Old APP_AUTH_PASSWORD_HASH values in the environment have no effect.
+        // a session.
         AuthHttpClient http = new AuthHttpClient(port);
         http.bootstrapSession();
 

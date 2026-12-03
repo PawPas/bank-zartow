@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
  * fully configured before accepting production traffic. These unit tests verify
  * the validator's gate-open/gate-closed branching without booting Spring.
  */
-class AuthPropertiesTest {
+class MagicLinkProductionStartupValidatorTest {
 
     private static MagicLinkProperties propsWithEmail(String email, String publicUrl) {
         return new MagicLinkProperties(

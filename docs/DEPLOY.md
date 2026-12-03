@@ -17,6 +17,7 @@ Pełna lista nazw jest w `.env.example`. Zmienne istotne dla logowania i uruchom
 | `APP_MAIL_RESEND_API_KEY` | Klucz API Resend. Wymagane do otwarcia bramki magic linku. |
 | `APP_MAIL_RESEND_SENDER` | Adres nadawcy. Wymagane do otwarcia bramki magic linku. |
 | `APP_SESSION_COOKIE_SECURE` | `true` na produkcji (HTTPS), `false` dla lokalnego HTTP. |
+| `APP_MAGIC_LINK_RATE_CLIENT_IP_SOURCE` | (opcjonalne, domyślnie `SOCKET`) Tryb rozpoznawania IP klienta dla limitera. Na Railway ustaw `X_REAL_IP` po wykonaniu kroku 6. |
 
 Bez kompletnej konfiguracji w profilu `prod` aplikacja nie wystartuje — to celowe
 (fail-closed), żeby produkcja nigdy nie działała z zamkniętą bramką logowania.
@@ -62,7 +63,30 @@ wystartuje w profilu `prod`.
 5. **Zrestartuj usługę** na Railway — po restarcie bramka magic linku otworzy się
    i oba endpointy stają się aktywne.
 
-6. **Zweryfikuj** zgodnie z T-026 przed ogłoszeniem funkcji gotową.
+6. **Preflight proxy `X-Real-IP` (gate właściciela — nie weryfikuje agent)**:
+
+   Przed ustawieniem trybu `X_REAL_IP` właściciel potwierdza własnymi żądaniami:
+
+   - **Edge nadpisuje sfałszowany nagłówek**: klient, który wyśle własny `X-Real-IP`,
+     nie może przesłonić wartości ustawionej przez Railway edge (spoof protection);
+   - **Jeden dozwolony adres**: żądanie na adres inny niż `APP_AUTH_EMAIL` skutkuje
+     odpowiedzią `202` bez wysłanego maila;
+   - **Odrębne IP per klient**: żądania z różnych adresów IP mają odrębne wartości
+     nagłówka `X-Real-IP` widziane przez aplikację;
+   - **Pełny przepływ**: żądanie magic linku → `202`, mail dostarczony, klik
+     potwierdzający → `204`, sesja aktywna;
+   - **Fail-closed**: żądanie bez nagłówka `X-Real-IP` zwraca `429`.
+
+   Po pozytywnej weryfikacji ustaw zmienną w Railway i zrestartuj:
+
+   | Zmienna | Wartość |
+   | --- | --- |
+   | `APP_MAGIC_LINK_RATE_CLIENT_IP_SOURCE` | `X_REAL_IP` |
+
+   Jeśli preflight nie przejdzie, nie wdrażaj trybu `X_REAL_IP`. Domyślny `SOCKET`
+   nie blokuje logowania, ale nie zapewnia izolacji per-klient za proxy Railway.
+
+7. **Zweryfikuj** zgodnie z T-026 przed ogłoszeniem funkcji gotową.
 
 ### Rollback
 
