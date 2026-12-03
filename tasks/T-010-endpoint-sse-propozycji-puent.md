@@ -2,7 +2,7 @@
 id: T-010
 epic: E-RX
 title: Endpoint SSE strumieniujący propozycje puent
-status: todo
+status: done
 depends_on: [T-009, T-014]
 manual_review: true
 ---
@@ -23,11 +23,11 @@ Wystawić endpoint, który strumieniuje propozycje puent do przeglądarki przez 
 - utrwalanie propozycji w bazie (zapis należy do E2, wyłącznie z decyzji użytkownika)
 
 ## Kryteria akceptacji
-- [ ] endpoint zwraca `text/event-stream` z kolejnymi propozycjami jako osobnymi zdarzeniami
-- [ ] rozłączenie klienta anuluje strumień i zatrzymuje generowanie
-- [ ] timeout i błąd źródła są zgłaszane klientowi jako zdarzenie błędu, a nie ciche zamknięcie
-- [ ] wywołanie dla nieistniejącego żartu zwraca błąd w formacie `ProblemDetail`
-- [ ] endpoint nie modyfikuje oryginalnego żartu ani wybranej puenty
+- [x] endpoint zwraca `text/event-stream` z kolejnymi propozycjami jako osobnymi zdarzeniami
+- [x] rozłączenie klienta anuluje strumień i zatrzymuje generowanie
+- [x] timeout i błąd źródła są zgłaszane klientowi jako zdarzenie błędu, a nie ciche zamknięcie
+- [x] wywołanie dla nieistniejącego żartu zwraca błąd w formacie `ProblemDetail`
+- [x] endpoint nie modyfikuje oryginalnego żartu ani wybranej puenty
 
 ## Testy
 - test integracyjny (`*IT`): strumień SSE zawiera oczekiwane zdarzenia z propozycjami (źródło zamockowane)
