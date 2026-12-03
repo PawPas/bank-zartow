@@ -297,11 +297,12 @@ describe("App", () => {
     window.history.pushState({}, "", "/login/confirm#token=tok-xyz");
 
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Zaloguj się" }));
+    const confirmButton = await screen.findByRole("button", { name: "Zaloguj się" });
+    await act(async () => {
+      fireEvent.click(confirmButton);
+    });
 
-    expect(
-      await screen.findByRole("button", { name: "Wyloguj się" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Wyloguj się" })).toBeInTheDocument();
     expect(confirmMagicLinkMock).toHaveBeenCalledWith("tok-xyz");
   });
 

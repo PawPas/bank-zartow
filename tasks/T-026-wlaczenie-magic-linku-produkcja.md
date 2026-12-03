@@ -1,7 +1,7 @@
 ---
 id: T-026
 epic: E-ML
-title: Produkcyjne włączenie magic linku — usunięcie logowania hasłem (D-ML5)
+title: Produkcyjne włączenie magic linku i los logowania hasłem
 status: blocked
 depends_on: [T-023, T-024, T-025]
 manual_review: true
@@ -9,22 +9,19 @@ manual_review: true
 
 ## Cel
 Domknięcie epiku: magic link działa pod publicznym adresem, dokumentacja kompletna,
-logowanie hasłem usunięte zgodnie z decyzją D-ML5.
+a o logowaniu hasłem decyduje właściciel na podstawie działającej funkcji.
 
-## Zakres (zrealizowany)
-- Decyzja D-ML5 (usunięcie logowania hasłem): zrealizowana
-  - endpoint `POST /api/auth/login` usunięty z `SecurityConfig`
-  - `AuthProperties` wyczyszczone do pustego stub; `@EnableConfigurationProperties`
-    usunięte z `BankZartowApplication`
-  - formularz hasła usunięty z frontendu (`LoginScreen.tsx`, `client.ts`)
-  - `MagicLinkConfirmController` używa `magicLinkProperties.email()` jako principalu
-  - `MagicLinkProductionStartupValidator` (@Profile("prod")): odmawia startu gdy
-    brakuje kompletnej konfiguracji magic linku (fail-closed, D-ML5)
-- `docs/DEPLOY.md`: zaktualizowany — zmienne, kolejność kroków, rollback bez hasła
-- `docs/EPIC-MAGIC-LINK.md`: zaktualizowany — D-ML5 rozstrzygnięty, brak fallbacku
-- Fixtures testowe przepisane na magic link (AuthIT, SessionCookieSecureIT,
-  JokeIT, JokeDetailIT, MissingCredentialsStartupIT, AuthPropertiesTest i inne)
-- `.env.example` zaktualizowany (usunięto APP_AUTH_PASSWORD_HASH)
+## Zakres
+- `docs/DEPLOY.md`: pełna lista zmiennych magic linku i kolejność kroków właściciela
+- weryfikacja na produkcji (wykonuje właściciel): żądanie → mail → potwierdzenie →
+  sesja
+- realizacja decyzji D-ML5 w wariancie wybranym przez właściciela; dopóki decyzja
+  nie zapadła albo brzmi „zostaw hasło", wymóg `APP_AUTH_PASSWORD_HASH` i fail-closed
+  start pozostają nietknięte
+- uczciwy opis rollbacku w `docs/DEPLOY.md`: wyłączenie funkcji przez usunięcie
+  zmiennych środowiskowych; powrót do logowania wyłącznie hasłem istnieje tylko przy
+  skonfigurowanym `APP_AUTH_PASSWORD_HASH` — bez obietnicy automatycznego powrotu
+  do hasła, gdyby D-ML5 je wcześniej usunęła
 
 ## Poza zakresem
 - ustawianie zmiennych na Railway (właściciel); naprawa niezależnych problemów
@@ -32,22 +29,23 @@ logowanie hasłem usunięte zgodnie z decyzją D-ML5.
 
 ## Kryteria akceptacji
 - [ ] po krokach z `docs/DEPLOY.md` logowanie magic linkiem działa pod adresem
-      Railway (potwierdza właściciel — live acceptance)
-- [x] bez zalogowania publiczny adres nadal nie pokazuje żadnych danych
-- [x] repo nie zawiera wartości sekretów
-- [x] logowanie hasłem usunięte z backendu i frontendu (D-ML5)
-- [x] start w profilu `prod` bez kompletnej konfiguracji magic linku kończy się
-      błędem (fail-closed)
-- [x] `docs/DEPLOY.md` opisuje rollback bez obietnicy powrotu do hasła
-- [x] `make test` zielony: 141 IT + 118 unit + 95 frontend
+      Railway (potwierdza właściciel)
+- [ ] bez zalogowania publiczny adres nadal nie pokazuje żadnych danych
+- [ ] repo nie zawiera wartości sekretów
+- [ ] zachowanie zgodne z decyzją D-ML5; fail-closed start nie jest usunięty przed
+      tą decyzją
+- [ ] `docs/DEPLOY.md` opisuje rollback bez obiecywania powrotu do hasła przy
+      nieskonfigurowanym `APP_AUTH_PASSWORD_HASH`
 
 ## Testy
-- MissingCredentialsStartupIT: start prod bez każdego z 4 wymaganych pól → błąd;
-  start z kompletem → OK
-- AuthIT: magic link autentykuje; POST /api/auth/login już nie autentykuje (D-ML5)
-- MagicLinkProfileGuardIT, AuthPropertiesTest: walidator prod, gate prereqs
+- IT: start aplikacji z kompletem zmiennych w formacie produkcyjnym (wzorzec jak
+  w teście konfiguracji środowiskowej z T-007)
 
 ## Blokada
+D-ML5 (decyzja właściciela 2026-12-02): hasło usunięte z backendu i frontendu;
+`MagicLinkProductionStartupValidator` (@Profile("prod")) odmawia startu bez kompletnej
+konfiguracji magic linku (fail-closed). Szczegóły implementacji w opisie PR.
+
 Pozostała jedna blokada: live acceptance na Railway (wykonuje właściciel).
 Kroki: wdrożyć PR na Railway z `SPRING_PROFILES_ACTIVE=prod` i kompletną
 konfiguracją Resend, zalogować się magic linkiem pod publicznym adresem,
