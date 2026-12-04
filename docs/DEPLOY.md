@@ -63,28 +63,29 @@ wystartuje w profilu `prod`.
 5. **Zrestartuj usługę** na Railway — po restarcie bramka magic linku otworzy się
    i oba endpointy stają się aktywne.
 
-6. **Preflight proxy `X-Real-IP` (gate właściciela — nie weryfikuje agent)**:
+6. **Aktywacja trybu `X_REAL_IP` i preflight proxy (gate właściciela — nie weryfikuje agent)**:
 
-   Przed ustawieniem trybu `X_REAL_IP` właściciel potwierdza własnymi żądaniami:
-
-   - **Edge nadpisuje sfałszowany nagłówek**: klient, który wyśle własny `X-Real-IP`,
-     nie może przesłonić wartości ustawionej przez Railway edge (spoof protection);
-   - **Jeden dozwolony adres**: żądanie na adres inny niż `APP_AUTH_EMAIL` skutkuje
-     odpowiedzią `202` bez wysłanego maila;
-   - **Odrębne IP per klient**: żądania z różnych adresów IP mają odrębne wartości
-     nagłówka `X-Real-IP` widziane przez aplikację;
-   - **Pełny przepływ**: żądanie magic linku → `202`, mail dostarczony, klik
-     potwierdzający → `204`, sesja aktywna;
-   - **Fail-closed**: żądanie bez nagłówka `X-Real-IP` zwraca `429`.
-
-   Po pozytywnej weryfikacji ustaw zmienną w Railway i zrestartuj:
+   Ustaw zmienną na Railway i zrestartuj:
 
    | Zmienna | Wartość |
    | --- | --- |
    | `APP_MAGIC_LINK_RATE_CLIENT_IP_SOURCE` | `X_REAL_IP` |
 
-   Jeśli preflight nie przejdzie, nie wdrażaj trybu `X_REAL_IP`. Domyślny `SOCKET`
-   nie blokuje logowania, ale nie zapewnia izolacji per-klient za proxy Railway.
+   Po restarcie wykonaj weryfikacje:
+
+   - **Pełny przepływ**: wyślij żądanie magic linku → `202`, mail dostarczony, klik
+     potwierdzający → `204`, sesja aktywna. Odpowiedź `202` poświadcza, że Railway
+     edge przekazał dokładnie jeden prawidłowy adres IP w nagłówku `X-Real-IP` —
+     w trybie `X_REAL_IP` brak lub nieprawidłowy nagłówek zamknął by bramkę
+     odpowiedzią `429`.
+   - **Fail-closed (wymaga bezpośredniego dostępu z pominięciem Railway proxy)**:
+     wyślij żądanie magic linku bezpośrednio do backendu bez nagłówka `X-Real-IP`
+     → oczekiwana odpowiedź `429`. Przez Railway proxy tego nie sprawdzisz — edge
+     zawsze wstrzykuje nagłówek. Jeśli bezpośredni dostęp jest niedostępny,
+     zachowanie fail-closed jest pokryte testami integracyjnymi (`MagicLinkRailwayIpIT`).
+
+   Jeśli pełny przepływ kończy się `429`, Railway nie wstrzykuje prawidłowego nagłówka
+   — wróć do wartości domyślnej `SOCKET` i nie wdrażaj trybu `X_REAL_IP`.
 
 7. **Zweryfikuj** zgodnie z T-026 przed ogłoszeniem funkcji gotową.
 
