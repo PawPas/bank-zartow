@@ -1,17 +1,17 @@
 ---
 id: T-011
 epic: E-RX
-title: Edytor konsumuje strumień propozycji puent
-status: blocked
-depends_on: [T-010]
+title: Szczegóły żartu konsumują strumień propozycji puent
+status: todo
+depends_on: [T-010, T-018]
 manual_review: true
 ---
 
 ## Cel
-W edytorze posta pokazywać na żywo propozycje puent przychodzące ze strumienia SSE i pozwolić użytkownikowi ręcznie zapisać wybrane jako alternatywne puenty, bez nadpisywania oryginału.
+W widoku szczegółów żartu (JokeDetails) pokazywać na żywo propozycje puent przychodzące ze strumienia SSE i pozwolić użytkownikowi ręcznie zapisać wybrane jako alternatywne puenty, bez nadpisywania oryginału.
 
 ## Zakres
-- przycisk „zaproponuj 3 inne puenty” w edytorze E2 uruchamia nasłuch strumienia z T-010
+- przycisk „Zaproponuj 3 puenty" w widoku szczegółów żartu (JokeDetails, E1, T-014) uruchamia nasłuch strumienia z T-010
 - propozycje pojawiają się stopniowo w miarę napływania zdarzeń SSE
 - każdą propozycję można ręcznie zapisać jako alternatywną puentę; nic nie jest zapisywane automatycznie
 - oryginalna i wybrana puenta pozostają nienaruszone
@@ -20,7 +20,8 @@ W edytorze posta pokazywać na żywo propozycje puent przychodzące ze strumieni
 
 ## Poza zakresem
 - backend strumienia (to jest T-010) i realny dostawca (to jest T-012)
-- pozostałe elementy edytora E2 (szablony, eksport) spoza tej funkcji
+- dodawanie i wybór puent bez AI (to jest T-018)
+- usuwanie puent i jawna podmiana wybranej (to jest T-019)
 
 ## Kryteria akceptacji
 - [ ] propozycje pojawiają się stopniowo, w miarę napływania zdarzeń SSE
@@ -36,4 +37,3 @@ W edytorze posta pokazywać na żywo propozycje puent przychodzące ze strumieni
 - test: błąd/timeout strumienia pokazuje komunikat
 
 ## Blokada
-Brak w `SCOPE.md` i w taskach edytora posta z E2 (komponent edycji planszy i model alternatywnych puent), do którego ta funkcja się podłącza — nie istnieje żaden ukończony task dostarczający edytora. Dlatego `depends_on` wskazuje tylko realny task T-010, a brakujący warunek E2 jest opisany tutaj, nie jako zależność od nieistniejącego identyfikatora. Odblokowanie: właściciel dopisuje i zatwierdza taski E2 dostarczające edytor, po czym ten task przechodzi w `todo`.
