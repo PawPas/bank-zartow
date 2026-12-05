@@ -23,6 +23,8 @@ vi.mock("./api/client.ts", () => ({
   fetchJokeDetail: vi.fn(),
   updateJoke: vi.fn(),
   deleteJoke: vi.fn(),
+  addPunchline: vi.fn(),
+  selectPunchline: vi.fn(),
   requestMagicLink: vi.fn(),
   confirmMagicLink: vi.fn(),
   UnauthorizedError: class UnauthorizedError extends Error {},
@@ -187,6 +189,7 @@ describe("App", () => {
       createdAt: "2026-11-20T10:00:00Z",
       updatedAt: "2026-11-20T10:00:00Z",
       version: 0,
+      punchlines: [],
     });
 
     render(<App />);
@@ -217,6 +220,7 @@ describe("App", () => {
       createdAt: "2026-11-20T10:00:00Z",
       updatedAt: "2026-11-20T10:00:00Z",
       version: 0,
+      punchlines: [],
     });
     deleteJokeMock.mockResolvedValue();
 

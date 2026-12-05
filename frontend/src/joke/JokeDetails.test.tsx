@@ -2,19 +2,24 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import JokeDetails from "./JokeDetails.tsx";
 import {
+  addPunchline,
   deleteJoke,
   fetchJokeDetail,
   NotFoundError,
+  selectPunchline,
   UnauthorizedError,
   updateJoke,
   VersionConflictError,
   type JokeDetail,
+  type PunchlineInfo,
 } from "../api/client.ts";
 
 vi.mock("../api/client.ts", () => ({
   fetchJokeDetail: vi.fn(),
   updateJoke: vi.fn(),
   deleteJoke: vi.fn(),
+  addPunchline: vi.fn(),
+  selectPunchline: vi.fn(),
   UnauthorizedError: class UnauthorizedError extends Error {},
   VersionConflictError: class VersionConflictError extends Error {},
   NotFoundError: class NotFoundError extends Error {},
@@ -23,9 +28,22 @@ vi.mock("../api/client.ts", () => ({
 const fetchJokeDetailMock = vi.mocked(fetchJokeDetail);
 const updateJokeMock = vi.mocked(updateJoke);
 const deleteJokeMock = vi.mocked(deleteJoke);
+const addPunchlineMock = vi.mocked(addPunchline);
+const selectPunchlineMock = vi.mocked(selectPunchline);
 
 const CONFLICT_MESSAGE =
   "Żart został w międzyczasie zmieniony. Odśwież dane i spróbuj ponownie.";
+
+function punchline(overrides: Partial<PunchlineInfo> = {}): PunchlineInfo {
+  return {
+    id: 100,
+    content: "Treść puenty",
+    selected: false,
+    createdAt: "2026-11-20T10:00:00Z",
+    version: 0,
+    ...overrides,
+  };
+}
 
 function detail(overrides: Partial<JokeDetail> = {}): JokeDetail {
   return {
@@ -34,6 +52,7 @@ function detail(overrides: Partial<JokeDetail> = {}): JokeDetail {
     createdAt: "2026-11-20T10:00:00Z",
     updatedAt: "2026-11-21T11:00:00Z",
     version: 2,
+    punchlines: [],
     ...overrides,
   };
 }
@@ -415,5 +434,227 @@ describe("JokeDetails", () => {
     fireEvent.click(screen.getByRole("button", { name: "Wróć" }));
 
     expect(onBack).toHaveBeenCalledOnce();
+  });
+
+  // ─── Punchline tests ──────────────────────────────────────────────────────
+
+  it("shows the empty punchline section when there are no alternatives", async () => {
+    renderDetails(); // default fixture has punchlines: []
+
+    await screen.findByLabelText("Treść żartu");
+
+    expect(screen.getByText("Brak alternatywnych puent.")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Nowa puenta" })).toBeInTheDocument();
+  });
+
+  it("renders an existing punchline with selected badge", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        punchlines: [punchline({ id: 101, content: "Żartobliwa puenta", selected: true })],
+      }),
+    );
+    renderDetails();
+
+    await screen.findByLabelText("Treść żartu");
+
+    expect(screen.getByText("Żartobliwa puenta")).toBeInTheDocument();
+    expect(screen.getByText("Wybrana")).toBeInTheDocument();
+    // No "Ustaw jako wybraną" button for the already-selected punchline.
+    expect(
+      screen.queryByRole("button", { name: "Ustaw jako wybraną" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("renders a non-selected punchline with a select button", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        punchlines: [
+          punchline({ id: 101, content: "Wybrana", selected: true }),
+          punchline({ id: 102, content: "Nie wybrana", selected: false }),
+        ],
+      }),
+    );
+    renderDetails();
+
+    await screen.findByLabelText("Treść żartu");
+
+    expect(screen.getByRole("button", { name: "Ustaw jako wybraną" })).toBeInTheDocument();
+  });
+
+  it("adds a punchline through the API client and updates the view", async () => {
+    addPunchlineMock.mockResolvedValue(
+      detail({
+        version: 3,
+        punchlines: [punchline({ id: 101, content: "Nowa puenta", selected: true })],
+      }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    const punchlineField = screen.getByRole("textbox", { name: "Nowa puenta" });
+    fireEvent.change(punchlineField, { target: { value: "Nowa puenta" } });
+    fireEvent.click(screen.getByRole("button", { name: "Dodaj puentę" }));
+
+    await waitFor(() => expect(addPunchlineMock).toHaveBeenCalledWith(7, "Nowa puenta", 2));
+    // The view updates with the returned detail: the first punchline is selected (badge shows).
+    await waitFor(() => expect(screen.getByText("Wybrana")).toBeInTheDocument());
+    // The input is cleared after a successful add.
+    expect(punchlineField).toHaveValue("");
+  });
+
+  it("preserves a punchline draft typed while an add is in flight", async () => {
+    let resolveAdd!: (value: JokeDetail) => void;
+    addPunchlineMock.mockReturnValueOnce(
+      new Promise<JokeDetail>((resolve) => {
+        resolveAdd = resolve;
+      }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    const punchlineField = screen.getByRole("textbox", { name: "Nowa puenta" });
+    fireEvent.change(punchlineField, { target: { value: "Puenta A" } });
+    fireEvent.click(screen.getByRole("button", { name: "Dodaj puentę" }));
+    // User types a new draft while the POST is still in flight.
+    fireEvent.change(punchlineField, { target: { value: "Puenta B" } });
+
+    await act(async () => {
+      resolveAdd(
+        detail({
+          version: 3,
+          punchlines: [punchline({ id: 101, content: "Puenta A", selected: true })],
+        }),
+      );
+      await Promise.resolve();
+    });
+
+    // The newer draft must survive — it must not be cleared by the late response.
+    expect(punchlineField).toHaveValue("Puenta B");
+  });
+
+  it("selects a punchline through the API client and updates the view", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        version: 2,
+        punchlines: [
+          punchline({ id: 101, content: "Puenta A", selected: true }),
+          punchline({ id: 102, content: "Puenta B", selected: false }),
+        ],
+      }),
+    );
+    selectPunchlineMock.mockResolvedValue(
+      detail({
+        version: 3,
+        punchlines: [
+          punchline({ id: 101, content: "Puenta A", selected: false }),
+          punchline({ id: 102, content: "Puenta B", selected: true }),
+        ],
+      }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    fireEvent.click(screen.getByRole("button", { name: "Ustaw jako wybraną" }));
+
+    await waitFor(() => expect(selectPunchlineMock).toHaveBeenCalledWith(7, 102, 2));
+    // After the select, punchline 102 is selected (exactly one "Wybrana" badge).
+    await waitFor(() => {
+      expect(screen.getAllByText("Wybrana")).toHaveLength(1);
+    });
+  });
+
+  it("shows the conflict message when adding a punchline hits a 409", async () => {
+    addPunchlineMock.mockRejectedValue(new VersionConflictError());
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    const punchlineField = screen.getByRole("textbox", { name: "Nowa puenta" });
+    fireEvent.change(punchlineField, { target: { value: "Konfliktuję" } });
+    fireEvent.click(screen.getByRole("button", { name: "Dodaj puentę" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(CONFLICT_MESSAGE);
+  });
+
+  it("shows the conflict message when selecting a punchline hits a 409", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        punchlines: [
+          punchline({ id: 101, selected: true }),
+          punchline({ id: 102, selected: false }),
+        ],
+      }),
+    );
+    selectPunchlineMock.mockRejectedValue(new VersionConflictError());
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    fireEvent.click(screen.getByRole("button", { name: "Ustaw jako wybraną" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(CONFLICT_MESSAGE);
+  });
+
+  it("hands an expired session to App when adding a punchline returns 401", async () => {
+    addPunchlineMock.mockRejectedValue(new UnauthorizedError());
+    const { onSessionExpired } = renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    const punchlineField = screen.getByRole("textbox", { name: "Nowa puenta" });
+    fireEvent.change(punchlineField, { target: { value: "Po wygaśnięciu" } });
+    fireEvent.click(screen.getByRole("button", { name: "Dodaj puentę" }));
+
+    await waitFor(() => expect(onSessionExpired).toHaveBeenCalledOnce());
+  });
+
+  it("ignores a late add response after unmounting (no state mutation on dead view)", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    let resolveAdd!: (value: JokeDetail) => void;
+    addPunchlineMock.mockReturnValue(
+      new Promise<JokeDetail>((resolve) => {
+        resolveAdd = resolve;
+      }),
+    );
+    const { view } = renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    const punchlineField = screen.getByRole("textbox", { name: "Nowa puenta" });
+    fireEvent.change(punchlineField, { target: { value: "Puenta" } });
+    fireEvent.click(screen.getByRole("button", { name: "Dodaj puentę" }));
+    view.unmount();
+
+    await act(async () => {
+      resolveAdd(detail({ punchlines: [punchline({ selected: true })] }));
+      await Promise.resolve();
+    });
+
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it("second punchline add uses the bumped version returned by the first add", async () => {
+    addPunchlineMock
+      .mockResolvedValueOnce(
+        detail({ version: 3, punchlines: [punchline({ id: 101, selected: true })] }),
+      )
+      .mockResolvedValueOnce(
+        detail({
+          version: 4,
+          punchlines: [
+            punchline({ id: 101, selected: true }),
+            punchline({ id: 102, content: "Druga", selected: false }),
+          ],
+        }),
+      );
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+    const punchlineField = screen.getByRole("textbox", { name: "Nowa puenta" });
+
+    fireEvent.change(punchlineField, { target: { value: "Pierwsza" } });
+    fireEvent.click(screen.getByRole("button", { name: "Dodaj puentę" }));
+    await waitFor(() => expect(addPunchlineMock).toHaveBeenCalledWith(7, "Pierwsza", 2));
+
+    // The first add returned version 3; the second must carry 3, not the initial 2.
+    fireEvent.change(punchlineField, { target: { value: "Druga" } });
+    fireEvent.click(screen.getByRole("button", { name: "Dodaj puentę" }));
+    await waitFor(() => expect(addPunchlineMock).toHaveBeenLastCalledWith(7, "Druga", 3));
   });
 });
