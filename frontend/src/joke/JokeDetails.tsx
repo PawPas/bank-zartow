@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
+  addPunchline,
   deleteJoke,
   fetchJokeDetail,
   NotFoundError,
+  selectPunchline,
   UnauthorizedError,
   updateJoke,
   VersionConflictError,
@@ -21,19 +23,22 @@ const CONFLICT_MESSAGE =
   "Żart został w międzyczasie zmieniony. Odśwież dane i spróbuj ponownie.";
 
 /**
- * Details of a single joke with in-place content editing and deletion
- * (mobile-first, Polish texts). Every modifying call carries the version the
- * view last saw; a 409 shows a conflict message with an explicit refresh, so
- * concurrent edits are never overwritten silently.
+ * Details of a single joke with in-place content editing, deletion, and
+ * management of alternate punchlines (mobile-first, Polish texts). Every
+ * modifying call carries the version the view last saw; a 409 shows a conflict
+ * message with an explicit refresh, so concurrent edits are never overwritten
+ * silently.
  */
 export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDetailsProps) {
   const [detail, setDetail] = useState<JokeDetail | null>(null);
   const [draft, setDraft] = useState("");
+  const [punchlineDraft, setPunchlineDraft] = useState("");
   const [notFound, setNotFound] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"saving" | "deleting" | null>(null);
+  const [busyPunchline, setBusyPunchline] = useState<"adding" | number | null>(null);
 
   // Guards every async callback below: once this view unmounts (back to the
   // list, logout, expired session), a late response must neither touch state
@@ -172,6 +177,62 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     }
   }
 
+  async function handleAddPunchline(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (detail === null || punchlineDraft.trim() === "") {
+      return;
+    }
+    setActionError(null);
+    setBusyPunchline("adding");
+    // Invalidate any in-flight GET: its stale response must not overwrite the
+    // version the add operation is about to bump.
+    readEpoch.current += 1;
+    const sentDraft = punchlineDraft;
+    try {
+      const updated = await addPunchline(jokeId, sentDraft, detail.version);
+      if (!mounted.current) {
+        return;
+      }
+      setDetail(updated);
+      // Clear only an unchanged draft; a newer draft typed while in flight survives.
+      setPunchlineDraft((current) => (current === sentDraft ? "" : current));
+    } catch (cause) {
+      if (!mounted.current) {
+        return;
+      }
+      handleModifyError(cause);
+    } finally {
+      if (mounted.current) {
+        setBusyPunchline(null);
+      }
+    }
+  }
+
+  async function handleSelectPunchline(punchlineId: number) {
+    if (detail === null) {
+      return;
+    }
+    setActionError(null);
+    setBusyPunchline(punchlineId);
+    readEpoch.current += 1;
+    try {
+      const updated = await selectPunchline(jokeId, punchlineId, detail.version);
+      if (!mounted.current) {
+        return;
+      }
+      setDetail(updated);
+    } catch (cause) {
+      if (!mounted.current) {
+        return;
+      }
+      handleModifyError(cause);
+    } finally {
+      if (mounted.current) {
+        setBusyPunchline(null);
+      }
+    }
+  }
+
   if (notFound) {
     return (
       <section className="joke-details">
@@ -206,6 +267,8 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     );
   }
 
+  const anyBusy = busy !== null || busyPunchline !== null;
+
   return (
     <section className="joke-details">
       {conflict && (
@@ -236,22 +299,57 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
           Zaktualizowano: {new Date(detail.updatedAt).toLocaleString("pl-PL")}
         </p>
         <div className="joke-actions">
-          <button type="submit" disabled={busy !== null}>
+          <button type="submit" disabled={anyBusy}>
             {busy === "saving" ? "Zapisywanie…" : "Zapisz"}
           </button>
           <button
             type="button"
             className="joke-delete"
             onClick={() => void handleDelete()}
-            disabled={busy !== null}
+            disabled={anyBusy}
           >
             {busy === "deleting" ? "Usuwanie…" : "Usuń"}
           </button>
-          <button type="button" onClick={onBack} disabled={busy !== null}>
+          <button type="button" onClick={onBack} disabled={anyBusy}>
             Wróć
           </button>
         </div>
       </form>
+
+      <section className="punchline-list" aria-label="Puenty alternatywne">
+        <h3>Puenty alternatywne</h3>
+        {detail.punchlines.length === 0 && <p>Brak alternatywnych puent.</p>}
+        <ul>
+          {detail.punchlines.map((p) => (
+            <li key={p.id} className={p.selected ? "punchline-selected" : ""}>
+              <span className="punchline-content">{p.content}</span>
+              {p.selected && <span className="punchline-badge">Wybrana</span>}
+              {!p.selected && (
+                <button
+                  type="button"
+                  onClick={() => void handleSelectPunchline(p.id)}
+                  disabled={anyBusy}
+                >
+                  {busyPunchline === p.id ? "Wybieranie…" : "Ustaw jako wybraną"}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+        <form onSubmit={handleAddPunchline} aria-label="Nowa puenta">
+          <label htmlFor="punchline-new-content">Nowa puenta</label>
+          <textarea
+            id="punchline-new-content"
+            value={punchlineDraft}
+            rows={3}
+            onChange={(event) => setPunchlineDraft(event.target.value)}
+            disabled={anyBusy}
+          />
+          <button type="submit" disabled={anyBusy}>
+            {busyPunchline === "adding" ? "Dodawanie…" : "Dodaj puentę"}
+          </button>
+        </form>
+      </section>
     </section>
   );
 }

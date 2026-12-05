@@ -18,13 +18,23 @@ export interface Joke {
   version: number;
 }
 
-/** Details of a single joke. Extensible: later tasks add status, tags etc. */
+/** An alternate punchline as returned inside {@link JokeDetail}. */
+export interface PunchlineInfo {
+  id: number;
+  content: string;
+  selected: boolean;
+  createdAt: string;
+  version: number;
+}
+
+/** Details of a single joke. The punchlines list is always present (empty when none added). */
 export interface JokeDetail {
   id: number;
   content: string;
   createdAt: string;
   updatedAt: string;
   version: number;
+  punchlines: PunchlineInfo[];
 }
 
 // In production the frontend is served by Spring Boot from the same origin, so
@@ -189,6 +199,60 @@ export async function updateJoke(
     },
     body: JSON.stringify({ content, version }),
   });
+  if (!response.ok) {
+    throwForJokeStatus(response.status);
+  }
+  return (await response.json()) as JokeDetail;
+}
+
+/**
+ * Adds an alternate punchline to a joke. The first punchline added becomes
+ * selected automatically. Returns the updated {@link JokeDetail} with the new
+ * punchline list and the bumped joke version.
+ * `jokeVersion` is the optimistic-lock version the UI last saw.
+ */
+export async function addPunchline(
+  jokeId: number,
+  content: string,
+  jokeVersion: number,
+): Promise<JokeDetail> {
+  const response = await fetch(`${baseUrl}/api/jokes/${jokeId}/punchlines`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...csrfHeaders(),
+    },
+    body: JSON.stringify({ content, version: jokeVersion }),
+  });
+  if (!response.ok) {
+    throwForJokeStatus(response.status);
+  }
+  return (await response.json()) as JokeDetail;
+}
+
+/**
+ * Sets the given punchline as selected for its joke, deselecting the previous one.
+ * Returns the updated {@link JokeDetail} with the new selection and bumped version.
+ * `jokeVersion` is the optimistic-lock version of the joke the UI last saw.
+ */
+export async function selectPunchline(
+  jokeId: number,
+  punchlineId: number,
+  jokeVersion: number,
+): Promise<JokeDetail> {
+  const response = await fetch(
+    `${baseUrl}/api/jokes/${jokeId}/punchlines/${punchlineId}/select`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        ...csrfHeaders(),
+      },
+      body: JSON.stringify({ version: jokeVersion }),
+    },
+  );
   if (!response.ok) {
     throwForJokeStatus(response.status);
   }

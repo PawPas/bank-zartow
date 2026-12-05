@@ -16,19 +16,22 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * HTTP endpoints for the joke bank. The controller only maps between HTTP and the
- * service and converts entities to DTOs; it holds no logic (CONVENTIONS.md). All
+ * services and converts entities to DTOs; it holds no logic (CONVENTIONS.md). All
  * {@code /api/**} paths require a session (T-006); modifying methods are
  * CSRF-protected. Modifying requests carry the optimistic-lock version — in the
- * body for {@code PUT}, in the {@code If-Match} header for {@code DELETE}.
+ * body for {@code PUT} and punchline endpoints, in the {@code If-Match} header
+ * for {@code DELETE}.
  */
 @RestController
 @RequestMapping("/api/jokes")
 public class JokeController {
 
     private final JokeService service;
+    private final PunchlineService punchlineService;
 
-    public JokeController(JokeService service) {
+    public JokeController(JokeService service, PunchlineService punchlineService) {
         this.service = service;
+        this.punchlineService = punchlineService;
     }
 
     @PostMapping
@@ -44,18 +47,42 @@ public class JokeController {
 
     @GetMapping("/{id}")
     public JokeDetail get(@PathVariable long id) {
-        return JokeDetail.from(service.get(id));
+        Joke joke = service.get(id);
+        return JokeDetail.from(joke, punchlineService.findByJokeId(id));
     }
 
     @PutMapping("/{id}")
     public JokeDetail update(@PathVariable long id, @Valid @RequestBody JokeUpdateRequest request) {
-        return JokeDetail.from(service.updateContent(id, request.content(), request.version()));
+        Joke joke = service.updateContent(id, request.content(), request.version());
+        return JokeDetail.from(joke, punchlineService.findByJokeId(id));
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable long id, @RequestHeader("If-Match") String ifMatch) {
         service.delete(id, parseVersion(ifMatch));
+    }
+
+    /**
+     * Adds an alternate punchline to a joke. The first punchline added becomes
+     * selected automatically. Returns the updated {@link JokeDetail} including
+     * the new punchline list and the bumped joke version.
+     */
+    @PostMapping("/{id}/punchlines")
+    @ResponseStatus(HttpStatus.CREATED)
+    public JokeDetail addPunchline(@PathVariable long id,
+            @Valid @RequestBody AddPunchlineRequest request) {
+        return punchlineService.addPunchline(id, request.content(), request.version());
+    }
+
+    /**
+     * Sets the given punchline as selected for the joke, deselecting the previous one.
+     * Returns the updated {@link JokeDetail} with the new selection and bumped version.
+     */
+    @PostMapping("/{id}/punchlines/{pid}/select")
+    public JokeDetail selectPunchline(@PathVariable long id, @PathVariable long pid,
+            @Valid @RequestBody SelectPunchlineRequest request) {
+        return punchlineService.selectPunchline(id, pid, request.version());
     }
 
     /**

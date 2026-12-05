@@ -62,6 +62,15 @@ public class Joke {
         this.updatedAt = now;
     }
 
+    /**
+     * Marks the joke as modified at {@code now} without changing the content, so
+     * Hibernate bumps the optimistic-lock version at flush. Used by punchline
+     * operations that are treated as aggregate changes (docs/EPIC-1.md §8).
+     */
+    void touch(Instant now) {
+        this.updatedAt = now;
+    }
+
     public Long getId() {
         return id;
     }

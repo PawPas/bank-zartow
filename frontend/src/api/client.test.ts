@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  addPunchline,
   confirmMagicLink,
   createJoke,
   deleteJoke,
@@ -11,6 +12,7 @@ import {
   MagicLinkConfirmError,
   NotFoundError,
   requestMagicLink,
+  selectPunchline,
   TooManyRequestsError,
   UnauthorizedError,
   updateJoke,
@@ -133,6 +135,7 @@ const detail = {
   createdAt: "2026-11-20T10:00:00Z",
   updatedAt: "2026-11-21T11:00:00Z",
   version: 2,
+  punchlines: [],
 };
 
 describe("fetchJokeDetail", () => {
@@ -227,6 +230,76 @@ describe("deleteJoke", () => {
     mockFetchResponse({ ok: false, status: 401 });
 
     await expect(deleteJoke(7, 0)).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+});
+
+describe("addPunchline", () => {
+  it("POSTs the content and joke version as JSON with the CSRF header", async () => {
+    document.cookie = "XSRF-TOKEN=tok-add";
+    mockFetchResponse({ ok: true, status: 201, json: async () => detail });
+
+    const result = await addPunchline(7, "Nowa puenta", 2);
+
+    expect(result).toEqual(detail);
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toBe("/api/jokes/7/punchlines");
+    expect(init?.method).toBe("POST");
+    expect((init?.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+    expect((init?.headers as Record<string, string>)["X-XSRF-TOKEN"]).toBe("tok-add");
+    expect(init?.body).toBe(JSON.stringify({ content: "Nowa puenta", version: 2 }));
+  });
+
+  it("throws VersionConflictError on a 409", async () => {
+    mockFetchResponse({ ok: false, status: 409 });
+
+    await expect(addPunchline(7, "x", 0)).rejects.toBeInstanceOf(VersionConflictError);
+  });
+
+  it("throws NotFoundError on a 404", async () => {
+    mockFetchResponse({ ok: false, status: 404 });
+
+    await expect(addPunchline(7, "x", 0)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("throws UnauthorizedError on a 401", async () => {
+    mockFetchResponse({ ok: false, status: 401 });
+
+    await expect(addPunchline(7, "x", 0)).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+});
+
+describe("selectPunchline", () => {
+  it("POSTs the joke version as JSON with the CSRF header", async () => {
+    document.cookie = "XSRF-TOKEN=tok-sel";
+    mockFetchResponse({ ok: true, status: 200, json: async () => detail });
+
+    const result = await selectPunchline(7, 42, 2);
+
+    expect(result).toEqual(detail);
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toBe("/api/jokes/7/punchlines/42/select");
+    expect(init?.method).toBe("POST");
+    expect((init?.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+    expect((init?.headers as Record<string, string>)["X-XSRF-TOKEN"]).toBe("tok-sel");
+    expect(init?.body).toBe(JSON.stringify({ version: 2 }));
+  });
+
+  it("throws VersionConflictError on a 409", async () => {
+    mockFetchResponse({ ok: false, status: 409 });
+
+    await expect(selectPunchline(7, 42, 0)).rejects.toBeInstanceOf(VersionConflictError);
+  });
+
+  it("throws NotFoundError on a 404", async () => {
+    mockFetchResponse({ ok: false, status: 404 });
+
+    await expect(selectPunchline(7, 42, 0)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("throws UnauthorizedError on a 401", async () => {
+    mockFetchResponse({ ok: false, status: 401 });
+
+    await expect(selectPunchline(7, 42, 0)).rejects.toBeInstanceOf(UnauthorizedError);
   });
 });
 

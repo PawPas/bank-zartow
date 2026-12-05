@@ -1,5 +1,6 @@
 package pl.bankzartow.joke;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -23,11 +24,27 @@ class JokeExceptionHandler {
         return problem;
     }
 
+    @ExceptionHandler(BlankPunchlineContentException.class)
+    ProblemDetail handleBlankPunchlineContent(BlankPunchlineContentException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST, "Treść puenty nie może być pusta.");
+        problem.setTitle("Nieprawidłowa treść puenty");
+        return problem;
+    }
+
     @ExceptionHandler(JokeNotFoundException.class)
     ProblemDetail handleNotFound(JokeNotFoundException exception) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.NOT_FOUND, "Żart nie istnieje.");
         problem.setTitle("Nie znaleziono żartu");
+        return problem;
+    }
+
+    @ExceptionHandler(PunchlineNotFoundException.class)
+    ProblemDetail handlePunchlineNotFound(PunchlineNotFoundException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.NOT_FOUND, "Puenta nie istnieje.");
+        problem.setTitle("Nie znaleziono puenty");
         return problem;
     }
 
@@ -38,6 +55,20 @@ class JokeExceptionHandler {
      */
     @ExceptionHandler({JokeVersionConflictException.class, OptimisticLockingFailureException.class})
     ProblemDetail handleVersionConflict(RuntimeException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "Żart został w międzyczasie zmieniony. Odśwież dane i spróbuj ponownie.");
+        problem.setTitle("Konflikt wersji");
+        return problem;
+    }
+
+    /**
+     * A unique-constraint violation on the punchline table (partial index
+     * {@code idx_punchline_one_selected_per_joke}) means two concurrent requests
+     * raced to insert the first selected punchline. Treat it as a version conflict:
+     * one winner, the other must refresh and retry.
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ProblemDetail handleDataIntegrity(DataIntegrityViolationException exception) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
                 "Żart został w międzyczasie zmieniony. Odśwież dane i spróbuj ponownie.");
         problem.setTitle("Konflikt wersji");

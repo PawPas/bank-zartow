@@ -1,17 +1,28 @@
 package pl.bankzartow.joke;
 
 import java.time.Instant;
+import java.util.List;
 
 /**
- * Details of a single joke for {@code GET /api/jokes/{id}} (and the body of a
- * successful edit). The shape is intentionally extensible: later tasks add
- * status, tags and alternate punchlines, so this is not a final, frozen
- * contract (docs/EPIC-1.md §7).
+ * Details of a single joke for {@code GET /api/jokes/{id}}, {@code PUT /api/jokes/{id}},
+ * and both punchline mutation endpoints. Includes the full list of alternate punchlines
+ * with their selected flags (task T-018).
  */
-public record JokeDetail(Long id, String content, Instant createdAt, Instant updatedAt, Long version) {
+public record JokeDetail(
+        Long id,
+        String content,
+        Instant createdAt,
+        Instant updatedAt,
+        Long version,
+        List<PunchlineInfo> punchlines) {
 
-    public static JokeDetail from(Joke joke) {
-        return new JokeDetail(joke.getId(), joke.getContent(), joke.getCreatedAt(),
-                joke.getUpdatedAt(), joke.getVersion());
+    static JokeDetail from(Joke joke, List<Punchline> punchlines) {
+        return new JokeDetail(
+                joke.getId(),
+                joke.getContent(),
+                joke.getCreatedAt(),
+                joke.getUpdatedAt(),
+                joke.getVersion(),
+                punchlines.stream().map(PunchlineInfo::from).toList());
     }
 }

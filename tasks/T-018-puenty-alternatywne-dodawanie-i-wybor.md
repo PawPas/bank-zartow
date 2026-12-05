@@ -2,7 +2,7 @@
 id: T-018
 epic: E1
 title: Puenty alternatywne — dodawanie i pierwsza wybrana
-status: todo
+status: done
 depends_on: [T-014]
 manual_review: true
 ---
