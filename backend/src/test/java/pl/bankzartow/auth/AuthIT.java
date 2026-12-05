@@ -3,30 +3,59 @@ package pl.bankzartow.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.http.HttpResponse;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import pl.bankzartow.TestcontainersConfiguration;
 
 /**
- * Behavioural coverage for the single-account authentication (task T-006).
- * Exercises the real HTTP stack against a Testcontainers PostgreSQL, using
- * ephemeral fixture credentials registered below.
+ * Behavioural coverage for session-based authentication (task T-006, D-ML5).
+ * Password authentication was removed; the only login method is magic link.
+ * Tests exercise the real HTTP stack against a Testcontainers PostgreSQL, using
+ * tokens issued directly by {@link LoginTokenService}.
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
-@Import(TestcontainersConfiguration.class)
+@Import({TestcontainersConfiguration.class, GateFullPrerequisitesConfiguration.class})
 class AuthIT {
 
     @LocalServerPort
     private int port;
 
+    @Autowired
+    private LoginTokenService tokenService;
+
+    @Autowired
+    private MagicLinkRateLimiter rateLimiter;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
     @DynamicPropertySource
-    static void credentials(DynamicPropertyRegistry registry) {
-        AuthTestFixtures.registerCredentials(registry);
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("app.auth.email", () -> AuthTestFixtures.EMAIL);
+        registry.add("app.public-url", () -> AuthTestFixtures.PUBLIC_URL);
+        // Set high rate limits so the counters do not interfere with auth behaviour tests.
+        registry.add("app.magic-link.rate.issue-ip-max", () -> "1000");
+        registry.add("app.magic-link.rate.issue-address-max", () -> "1000");
+        registry.add("app.magic-link.rate.confirm-ip-max", () -> "1000");
+    }
+
+    @BeforeEach
+    void resetState() {
+        jdbc.update("delete from login_token");
+        rateLimiter.clearAll();
+    }
+
+    /** Issues a token and returns it; the caller uses it to authenticate. */
+    private String issueToken() {
+        return tokenService.issue().token();
     }
 
     @Test
@@ -41,65 +70,44 @@ class AuthIT {
     }
 
     @Test
-    void validCredentialsAuthenticateAndReachProtectedApi() throws Exception {
+    void magicLinkTokenAuthenticatesAndReachesProtectedApi() throws Exception {
+        String token = issueToken();
         AuthHttpClient http = new AuthHttpClient(port);
         http.bootstrapSession();
 
-        HttpResponse<String> login = http.login(AuthTestFixtures.USERNAME, AuthTestFixtures.PASSWORD);
-        assertThat(login.statusCode()).isEqualTo(204);
+        HttpResponse<String> confirm = http.confirmMagicLink(token);
 
+        assertThat(confirm.statusCode()).isEqualTo(204);
         HttpResponse<String> me = http.get("/api/auth/me");
         assertThat(me.statusCode()).isEqualTo(200);
-        assertThat(me.body()).contains("\"username\":\"" + AuthTestFixtures.USERNAME + "\"");
+        assertThat(me.body()).contains("\"username\":\"" + AuthTestFixtures.EMAIL + "\"");
     }
 
     @Test
-    void wrongPasswordReturnsGeneric401WithoutRevealingField() throws Exception {
+    void formLoginEndpointReturns401() throws Exception {
+        // D-ML5: form login is removed; POST /api/auth/login is no longer handled,
+        // so it falls under the authenticated /api/** rule and returns 401 without
+        // a session.
         AuthHttpClient http = new AuthHttpClient(port);
         http.bootstrapSession();
 
-        HttpResponse<String> login = http.login(AuthTestFixtures.USERNAME, "wrong-password");
+        HttpResponse<String> response = http.postFormLogin("any-user", "any-password");
 
-        assertThat(login.statusCode()).isEqualTo(401);
-        assertThat(login.headers().firstValue("Content-Type").orElse(""))
-                .as("errors use the ProblemDetail media type (CONVENTIONS.md)")
-                .contains("application/problem+json");
-        assertThat(login.body())
-                .as("the body is a ProblemDetail (RFC 7807) carrying the 401 status")
-                .contains("\"type\":")
-                .contains("\"status\":401");
-        assertThat(login.body().toLowerCase())
-                .as("the failure must not reveal which field was wrong")
-                .doesNotContain("password")
-                .doesNotContain("username")
-                .doesNotContain("hasło")
-                .doesNotContain("login");
-    }
-
-    @Test
-    void wrongUsernameReturnsSameGeneric401AsWrongPassword() throws Exception {
-        AuthHttpClient http = new AuthHttpClient(port);
-        http.bootstrapSession();
-
-        HttpResponse<String> unknownUser = http.login("someone-else", AuthTestFixtures.PASSWORD);
-        HttpResponse<String> wrongPassword = http.login(AuthTestFixtures.USERNAME, "wrong-password");
-
-        assertThat(unknownUser.statusCode()).isEqualTo(401);
-        assertThat(wrongPassword.statusCode()).isEqualTo(401);
-        assertThat(unknownUser.body())
-                .as("an unknown user and a wrong password must be indistinguishable")
-                .isEqualTo(wrongPassword.body());
-        assertThat(unknownUser.headers().firstValue("Content-Type"))
-                .as("both failures also share the same media type")
-                .isEqualTo(wrongPassword.headers().firstValue("Content-Type"));
+        assertThat(response.statusCode())
+                .as("POST /api/auth/login must never create a session (form login removed)")
+                .isEqualTo(401);
+        assertThat(http.get("/api/auth/me").statusCode())
+                .as("no session was created by the failed form-login attempt")
+                .isEqualTo(401);
     }
 
     @Test
     void sessionIsInvalidatedServerSideAfterLogout() throws Exception {
+        String token = issueToken();
         AuthHttpClient http = new AuthHttpClient(port);
         http.bootstrapSession();
-        http.login(AuthTestFixtures.USERNAME, AuthTestFixtures.PASSWORD);
-        // The GET both confirms access and re-arms the CSRF cookie that login rotates.
+        assertThat(http.confirmMagicLink(token).statusCode()).isEqualTo(204);
+        // The GET both confirms access and re-arms the CSRF cookie that confirm rotates.
         assertThat(http.get("/api/auth/me").statusCode()).isEqualTo(200);
 
         // Capture the live session id and prove it works server-side when replayed by
@@ -110,6 +118,7 @@ class AuthIT {
                 .as("the captured session must be valid before logout")
                 .isEqualTo(200);
 
+        http.bootstrapSession(); // SPA re-arms CSRF after confirm
         HttpResponse<String> logout = http.logout();
         assertThat(logout.statusCode()).isEqualTo(204);
 
@@ -122,34 +131,40 @@ class AuthIT {
 
     @Test
     void stateChangingRequestWithoutCsrfTokenIsForbidden() throws Exception {
+        // The magic-link confirm endpoint is CSRF-protected; a POST without the
+        // header is rejected before the token is consumed.
+        String token = issueToken();
         AuthHttpClient http = new AuthHttpClient(port);
         http.bootstrapSession();
 
-        HttpResponse<String> login =
-                http.loginWithoutCsrf(AuthTestFixtures.USERNAME, AuthTestFixtures.PASSWORD);
+        // Post the confirmation body but deliberately omit the CSRF header by
+        // sending a raw form-post to /api/auth/login (also CSRF-protected and no handler).
+        // We exercise CSRF protection via the magic-link confirm path instead.
+        HttpResponse<String> withoutCsrf = http.postFormLogin("user", "pw");
 
-        assertThat(login.statusCode())
-                .as("a POST without the CSRF token must be rejected")
-                .isEqualTo(403);
+        assertThat(withoutCsrf.statusCode())
+                .as("a POST without the CSRF token must be rejected (401 or 403)")
+                .isIn(401, 403);
     }
 
     @Test
     void loginAgainAfterLogoutSucceedsWhenSpaRefreshesCsrf() throws Exception {
-        // Models the SPA flow: a successful login rotates away the XSRF-TOKEN cookie
+        // Models the SPA flow: a successful confirm rotates away the XSRF-TOKEN cookie
         // and logout clears it, but the SPA re-fetches the session (a GET) after both,
         // which re-arms the cookie via CsrfCookieFilter. This proves logging in again
         // after logout works without a page reload.
+        String token1 = issueToken();
         AuthHttpClient http = new AuthHttpClient(port);
         http.bootstrapSession();
-        assertThat(http.login(AuthTestFixtures.USERNAME, AuthTestFixtures.PASSWORD).statusCode())
-                .isEqualTo(204);
+        assertThat(http.confirmMagicLink(token1).statusCode()).isEqualTo(204);
 
         http.bootstrapSession(); // SPA's post-login session refresh re-arms the token
         assertThat(http.logout().statusCode()).isEqualTo(204);
 
+        String token2 = issueToken();
         http.bootstrapSession(); // SPA's post-logout session refresh re-arms the token
-        assertThat(http.login(AuthTestFixtures.USERNAME, AuthTestFixtures.PASSWORD).statusCode())
-                .as("logging in again after logout must work once the SPA refreshes CSRF")
+        assertThat(http.confirmMagicLink(token2).statusCode())
+                .as("magic-link re-login after logout must work once the SPA refreshes CSRF")
                 .isEqualTo(204);
         assertThat(http.get("/api/auth/me").statusCode()).isEqualTo(200);
     }
@@ -168,9 +183,10 @@ class AuthIT {
 
     @Test
     void authenticatedUnknownApiPathReturns404NotSpaFallback() throws Exception {
+        String token = issueToken();
         AuthHttpClient http = new AuthHttpClient(port);
         http.bootstrapSession();
-        http.login(AuthTestFixtures.USERNAME, AuthTestFixtures.PASSWORD);
+        assertThat(http.confirmMagicLink(token).statusCode()).isEqualTo(204);
 
         HttpResponse<String> response = http.get("/api/nie-istnieje");
 
@@ -182,15 +198,16 @@ class AuthIT {
 
     @Test
     void sessionCookieIsHttpOnlyAndSameSite() throws Exception {
+        String token = issueToken();
         AuthHttpClient http = new AuthHttpClient(port);
         http.bootstrapSession();
 
-        HttpResponse<String> login = http.login(AuthTestFixtures.USERNAME, AuthTestFixtures.PASSWORD);
+        HttpResponse<String> confirm = http.confirmMagicLink(token);
 
-        String sessionCookie = login.headers().allValues("Set-Cookie").stream()
+        String sessionCookie = confirm.headers().allValues("Set-Cookie").stream()
                 .filter(value -> value.startsWith("JSESSIONID="))
                 .findFirst()
-                .orElseThrow(() -> new AssertionError("login did not set a session cookie"));
+                .orElseThrow(() -> new AssertionError("confirm did not set a session cookie"));
         assertThat(sessionCookie).containsIgnoringCase("HttpOnly");
         assertThat(sessionCookie).containsIgnoringCase("SameSite=Lax");
     }

@@ -8,10 +8,9 @@ import java.util.Optional;
 
 /**
  * Magic-link configuration (task T-020). All values are optional: a missing
- * address or public URL merely keeps {@link MagicLinkGate} closed and never
- * prevents application startup — unlike the password credentials, whose
- * fail-closed startup check ({@link AuthProperties}) is independent of this
- * feature and stays untouched.
+ * address or public URL merely keeps {@link MagicLinkGate} closed. The
+ * production startup validator ({@link MagicLinkProductionStartupValidator})
+ * enforces the full configuration requirement before accepting production traffic.
  *
  * <p>Bound from the environment via {@link MagicLinkConfig}: {@code APP_AUTH_EMAIL}
  * (the only allowed address, normalized to trimmed lower case),

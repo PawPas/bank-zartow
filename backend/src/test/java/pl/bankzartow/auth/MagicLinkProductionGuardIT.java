@@ -28,7 +28,6 @@ class MagicLinkProductionGuardIT {
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
-        AuthTestFixtures.registerCredentials(registry);
         // Variables alone must not enable the feature in production (fail-closed).
         registry.add("app.auth.email", () -> "owner@example.test");
         registry.add("app.public-url", () -> "https://bank.example.test");

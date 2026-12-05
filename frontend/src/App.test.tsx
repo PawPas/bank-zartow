@@ -9,7 +9,6 @@ import {
   fetchJokeDetail,
   fetchJokes,
   fetchSession,
-  login,
   logout,
   UnauthorizedError,
 } from "./api/client.ts";
@@ -17,7 +16,6 @@ import {
 vi.mock("./api/client.ts", () => ({
   fetchSession: vi.fn(),
   logout: vi.fn(),
-  login: vi.fn(),
   // The authenticated screen renders JokeList, which loads jokes on mount.
   // Default to an empty list so these App-level tests stay focused on auth.
   fetchJokes: vi.fn().mockResolvedValue([]),
@@ -27,7 +25,6 @@ vi.mock("./api/client.ts", () => ({
   deleteJoke: vi.fn(),
   requestMagicLink: vi.fn(),
   confirmMagicLink: vi.fn(),
-  InvalidCredentialsError: class extends Error {},
   UnauthorizedError: class UnauthorizedError extends Error {},
   VersionConflictError: class VersionConflictError extends Error {},
   NotFoundError: class NotFoundError extends Error {},
@@ -37,7 +34,6 @@ vi.mock("./api/client.ts", () => ({
 
 const fetchSessionMock = vi.mocked(fetchSession);
 const logoutMock = vi.mocked(logout);
-const loginMock = vi.mocked(login);
 const fetchJokesMock = vi.mocked(fetchJokes);
 const createJokeMock = vi.mocked(createJoke);
 const fetchJokeDetailMock = vi.mocked(fetchJokeDetail);
@@ -53,14 +49,6 @@ function deferred<T>() {
     reject = rej;
   });
   return { promise, resolve, reject };
-}
-
-async function logOutThenBackIn() {
-  fireEvent.click(screen.getByRole("button", { name: "Wyloguj się" }));
-  await screen.findByRole("form", { name: "Logowanie" });
-  fireEvent.change(screen.getByLabelText("Login"), { target: { value: "ja" } });
-  fireEvent.change(screen.getByLabelText("Hasło"), { target: { value: "x" } });
-  fireEvent.click(screen.getByRole("button", { name: "Zaloguj się" }));
 }
 
 describe("App", () => {
@@ -89,31 +77,31 @@ describe("App", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows the login screen when there is no session", async () => {
+  it("shows the magic-link email form when there is no session", async () => {
     fetchSessionMock.mockResolvedValue({ authenticated: false, username: null });
 
     render(<App />);
 
     expect(
-      await screen.findByRole("form", { name: "Logowanie" }),
+      await screen.findByRole("form", { name: "Zaloguj się e-mailem" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Zaloguj się" }),
+      screen.getByRole("button", { name: "Wyślij link" }),
     ).toBeInTheDocument();
   });
 
-  it("redirects to the login screen when the session check is unauthorized", async () => {
+  it("redirects to the email form when the session check is unauthorized", async () => {
     // A 401 surfaces as a rejected session check; the app must fall back to login.
     fetchSessionMock.mockRejectedValue(new Error("Session check failed with status 401"));
 
     render(<App />);
 
     expect(
-      await screen.findByRole("form", { name: "Logowanie" }),
+      await screen.findByRole("form", { name: "Zaloguj się e-mailem" }),
     ).toBeInTheDocument();
   });
 
-  it("returns to the login screen after logging out", async () => {
+  it("returns to the email form after logging out", async () => {
     fetchSessionMock
       .mockResolvedValueOnce({ authenticated: true, username: "ja" })
       .mockResolvedValue({ authenticated: false, username: null });
@@ -127,38 +115,25 @@ describe("App", () => {
     fireEvent.click(logoutButton);
 
     expect(
-      await screen.findByRole("form", { name: "Logowanie" }),
+      await screen.findByRole("form", { name: "Zaloguj się e-mailem" }),
     ).toBeInTheDocument();
     expect(logoutMock).toHaveBeenCalledOnce();
   });
 
-  it("re-fetches the session after logout so logging in again works without reload", async () => {
-    // mount -> authenticated, after logout -> anonymous, after re-login -> authenticated.
+  it("re-fetches the session after logout so the email form is shown with fresh CSRF", async () => {
+    // After logout App calls refreshSession — this both flips to anonymous and
+    // re-arms the XSRF-TOKEN cookie so a future magic-link confirm works.
     fetchSessionMock
       .mockResolvedValueOnce({ authenticated: true, username: "ja" })
-      .mockResolvedValueOnce({ authenticated: false, username: null })
-      .mockResolvedValueOnce({ authenticated: true, username: "ja" });
+      .mockResolvedValue({ authenticated: false, username: null });
     logoutMock.mockResolvedValue();
-    loginMock.mockResolvedValue();
 
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Wyloguj się" }));
 
-    // Login form is shown again...
-    await screen.findByRole("form", { name: "Logowanie" });
-    // ...and the session was re-fetched after logout (this is what re-arms the
-    // CSRF cookie the next login needs).
+    // Email form is shown and session was re-fetched after logout.
+    await screen.findByRole("form", { name: "Zaloguj się e-mailem" });
     expect(fetchSessionMock).toHaveBeenCalledTimes(2);
-
-    // Logging in again (no page reload) succeeds and returns to the main screen.
-    fireEvent.change(screen.getByLabelText("Login"), { target: { value: "ja" } });
-    fireEvent.change(screen.getByLabelText("Hasło"), { target: { value: "x" } });
-    fireEvent.click(screen.getByRole("button", { name: "Zaloguj się" }));
-
-    expect(
-      await screen.findByRole("button", { name: "Wyloguj się" }),
-    ).toBeInTheDocument();
-    expect(loginMock).toHaveBeenCalledWith("ja", "x");
   });
 
   it("stays logged in and shows an error when logout fails", async () => {
@@ -178,22 +153,15 @@ describe("App", () => {
     expect(fetchSessionMock).toHaveBeenCalledOnce();
   });
 
-  it("shows login on an expired session, preserves the draft, then lets the user retry", async () => {
-    fetchSessionMock
-      .mockResolvedValueOnce({ authenticated: true, username: "ja" }) // initial mount
-      .mockResolvedValue({ authenticated: true, username: "ja" }); // after re-login
+  it("shows the email form on an expired session and clears prior-session data", async () => {
+    fetchSessionMock.mockResolvedValueOnce({ authenticated: true, username: "ja" });
     // A private joke from the first session must not reappear after re-auth; it is
-    // dropped and re-fetched. The second fetch returns an empty list.
-    fetchJokesMock
-      .mockResolvedValueOnce([
-        { id: 1, content: "Prywatny żart", createdAt: "2026-11-02T09:00:00Z", version: 0 },
-      ])
-      .mockResolvedValue([]);
-    // First add attempt hits an expired session; the retry after re-auth succeeds.
-    createJokeMock
-      .mockRejectedValueOnce(new UnauthorizedError())
-      .mockResolvedValue({ id: 9, content: "Mój żart", createdAt: "2026-11-02T10:00:00Z", version: 0 });
-    loginMock.mockResolvedValue();
+    // dropped and re-fetched.
+    fetchJokesMock.mockResolvedValueOnce([
+      { id: 1, content: "Prywatny żart", createdAt: "2026-11-02T09:00:00Z", version: 0 },
+    ]);
+    // First add attempt hits an expired session.
+    createJokeMock.mockRejectedValueOnce(new UnauthorizedError());
 
     render(<App />);
     const field = await screen.findByLabelText("Treść żartu");
@@ -202,25 +170,10 @@ describe("App", () => {
     fireEvent.change(field, { target: { value: "Mój żart" } });
     fireEvent.click(screen.getByRole("button", { name: "Dodaj" }));
 
-    // The 401 bubbles up to App, which shows the login screen; the private joke
+    // The 401 bubbles up to App, which shows the email form; the private joke
     // from the previous session is no longer on screen.
-    await screen.findByRole("form", { name: "Logowanie" });
+    await screen.findByRole("form", { name: "Zaloguj się e-mailem" });
     expect(screen.queryByText("Prywatny żart")).not.toBeInTheDocument();
-
-    // Re-authenticate.
-    fireEvent.change(screen.getByLabelText("Login"), { target: { value: "ja" } });
-    fireEvent.change(screen.getByLabelText("Hasło"), { target: { value: "x" } });
-    fireEvent.click(screen.getByRole("button", { name: "Zaloguj się" }));
-
-    // Back on the main screen: the typed draft survived re-authentication...
-    const restoredField = await screen.findByLabelText("Treść żartu");
-    expect(restoredField).toHaveValue("Mój żart");
-    // ...and the list was re-fetched fresh (no prior-session data lingering).
-    expect(screen.queryByText("Prywatny żart")).not.toBeInTheDocument();
-
-    // Retry the add — it now succeeds.
-    fireEvent.click(screen.getByRole("button", { name: "Dodaj" }));
-    expect(await screen.findByText("Mój żart")).toBeInTheDocument();
   });
 
   it("opens a joke's details from the list and comes back with the back button", async () => {
@@ -280,26 +233,25 @@ describe("App", () => {
     expect(screen.queryByText("Do usunięcia")).not.toBeInTheDocument();
   });
 
-  it("ignores a late old-POST success after logout and re-login (keeps the new session's draft)", async () => {
+  it("ignores a late old-POST success after logout (does not add stale joke)", async () => {
+    // After logout the JokeList (instance A) is unmounted. Any late resolution of
+    // a pending POST from instance A must not modify the new screen's state.
     const pending = deferred<{ id: number; content: string; createdAt: string; version: number }>();
     fetchSessionMock
       .mockResolvedValueOnce({ authenticated: true, username: "ja" }) // mount A
-      .mockResolvedValueOnce({ authenticated: false, username: null }) // after logout
-      .mockResolvedValue({ authenticated: true, username: "ja" }); // after re-login
+      .mockResolvedValue({ authenticated: false, username: null }); // after logout
     fetchJokesMock.mockResolvedValue([]);
     // The first (old-session) POST never resolves until we release it below.
     createJokeMock.mockReturnValueOnce(pending.promise);
     logoutMock.mockResolvedValue();
-    loginMock.mockResolvedValue();
 
     render(<App />);
     const fieldA = await screen.findByLabelText("Treść żartu");
     fireEvent.change(fieldA, { target: { value: "szkic A" } });
     fireEvent.click(screen.getByRole("button", { name: "Dodaj" })); // POST pending in instance A
 
-    await logOutThenBackIn();
-    const fieldB = await screen.findByLabelText("Treść żartu");
-    fireEvent.change(fieldB, { target: { value: "szkic B" } }); // new session's draft
+    fireEvent.click(screen.getByRole("button", { name: "Wyloguj się" }));
+    await screen.findByRole("form", { name: "Zaloguj się e-mailem" });
 
     // The old POST finally succeeds — it must be ignored by the unmounted instance.
     await act(async () => {
@@ -307,9 +259,8 @@ describe("App", () => {
       await Promise.resolve();
     });
 
-    // Still authenticated, the new draft is intact, and the stale joke was not added.
-    expect(screen.getByRole("button", { name: "Wyloguj się" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Treść żartu")).toHaveValue("szkic B");
+    // Email form still shown; stale joke not visible.
+    expect(screen.getByRole("form", { name: "Zaloguj się e-mailem" })).toBeInTheDocument();
     expect(screen.queryByText("Spóźniony żart")).not.toBeInTheDocument();
   });
 
@@ -319,11 +270,11 @@ describe("App", () => {
 
     render(<App />);
 
-    // ConfirmScreen renders a "Zaloguj się" button without the password form
+    // ConfirmScreen renders a "Zaloguj się" button, not the email form.
     expect(
       await screen.findByRole("button", { name: "Zaloguj się" }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("form", { name: "Logowanie" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Zaloguj się e-mailem" })).not.toBeInTheDocument();
   });
 
   it("scrubs the token from the address bar even when the user is already authenticated", async () => {
@@ -346,15 +297,16 @@ describe("App", () => {
     window.history.pushState({}, "", "/login/confirm#token=tok-xyz");
 
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Zaloguj się" }));
+    const confirmButton = await screen.findByRole("button", { name: "Zaloguj się" });
+    await act(async () => {
+      fireEvent.click(confirmButton);
+    });
 
-    expect(
-      await screen.findByRole("button", { name: "Wyloguj się" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Wyloguj się" })).toBeInTheDocument();
     expect(confirmMagicLinkMock).toHaveBeenCalledWith("tok-xyz");
   });
 
-  it("shows the login form (not a tokenless confirm screen) after confirm then logout", async () => {
+  it("shows the email form (not a tokenless confirm screen) after confirm then logout", async () => {
     fetchSessionMock
       .mockResolvedValueOnce({ authenticated: false, username: null }) // App initial
       .mockResolvedValueOnce({ authenticated: false, username: null }) // ConfirmScreen CSRF fetch
@@ -369,12 +321,12 @@ describe("App", () => {
     await screen.findByRole("button", { name: "Wyloguj się" });
     fireEvent.click(screen.getByRole("button", { name: "Wyloguj się" }));
 
-    // Must show the password login form, not a stale ConfirmScreen with an error.
-    expect(await screen.findByRole("form", { name: "Logowanie" })).toBeInTheDocument();
+    // Must show the email form, not a stale ConfirmScreen with an error.
+    expect(await screen.findByRole("form", { name: "Zaloguj się e-mailem" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("shows the login form (not a tokenless confirm screen) after confirm then session expiry", async () => {
+  it("shows the email form (not a tokenless confirm screen) after confirm then session expiry", async () => {
     fetchSessionMock
       .mockResolvedValueOnce({ authenticated: false, username: null }) // App initial
       .mockResolvedValueOnce({ authenticated: false, username: null }) // ConfirmScreen CSRF fetch
@@ -387,7 +339,7 @@ describe("App", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Zaloguj się" }));
     // JokeList mounts, fetchJokes throws UnauthorizedError → handleSessionExpired.
-    expect(await screen.findByRole("form", { name: "Logowanie" })).toBeInTheDocument();
+    expect(await screen.findByRole("form", { name: "Zaloguj się e-mailem" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -527,34 +479,33 @@ describe("App", () => {
     await waitFor(() => expect(confirmMagicLinkMock).toHaveBeenCalledWith("strict-tok"));
   });
 
-  it("ignores a late old-POST 401 after logout and re-login (does not re-show login)", async () => {
+  it("ignores a late old-POST 401 after logout (does not re-trigger session expiry)", async () => {
+    // After logout the JokeList is unmounted. A late 401 from its pending POST
+    // must NOT drag the current anonymous screen back to session-expiry state.
     const pending = deferred<never>();
     fetchSessionMock
-      .mockResolvedValueOnce({ authenticated: true, username: "ja" }) // mount A
-      .mockResolvedValueOnce({ authenticated: false, username: null }) // after logout
-      .mockResolvedValue({ authenticated: true, username: "ja" }); // after re-login
+      .mockResolvedValueOnce({ authenticated: true, username: "ja" }) // mount
+      .mockResolvedValue({ authenticated: false, username: null }); // after logout
     fetchJokesMock.mockResolvedValue([]);
     createJokeMock.mockReturnValueOnce(pending.promise);
     logoutMock.mockResolvedValue();
-    loginMock.mockResolvedValue();
 
     render(<App />);
     const fieldA = await screen.findByLabelText("Treść żartu");
     fireEvent.change(fieldA, { target: { value: "szkic A" } });
     fireEvent.click(screen.getByRole("button", { name: "Dodaj" }));
 
-    await logOutThenBackIn();
-    const fieldB = await screen.findByLabelText("Treść żartu");
-    fireEvent.change(fieldB, { target: { value: "szkic B" } });
+    fireEvent.click(screen.getByRole("button", { name: "Wyloguj się" }));
+    await screen.findByRole("form", { name: "Zaloguj się e-mailem" });
 
-    // The old POST finally fails with 401 — it must NOT drag the new session to login.
+    // The old POST finally fails with 401 — must NOT affect the email form state.
     await act(async () => {
       pending.reject(new UnauthorizedError());
       await Promise.resolve();
     });
 
-    expect(screen.getByRole("button", { name: "Wyloguj się" })).toBeInTheDocument();
-    expect(screen.queryByRole("form", { name: "Logowanie" })).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Treść żartu")).toHaveValue("szkic B");
+    // Email form still shown; no extra errors from the stale rejection.
+    expect(screen.getByRole("form", { name: "Zaloguj się e-mailem" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

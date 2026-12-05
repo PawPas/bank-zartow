@@ -39,14 +39,6 @@ export class UnauthorizedError extends Error {
   }
 }
 
-/** Thrown when login is rejected. The message is generic on purpose. */
-export class InvalidCredentialsError extends Error {
-  constructor() {
-    super("Nieprawidłowy login lub hasło.");
-    this.name = "InvalidCredentialsError";
-  }
-}
-
 /** Thrown when the requested joke does not exist (anymore). */
 export class NotFoundError extends Error {
   constructor() {
@@ -118,29 +110,6 @@ export async function fetchSession(): Promise<SessionInfo> {
     throw new Error(`Session check failed with status ${response.status}`);
   }
   return (await response.json()) as SessionInfo;
-}
-
-/**
- * Logs in with the single account's credentials. Resolves on success; throws
- * {@link InvalidCredentialsError} when the backend rejects the credentials.
- */
-export async function login(username: string, password: string): Promise<void> {
-  const body = new URLSearchParams({ username, password });
-  const response = await fetch(`${baseUrl}/api/auth/login`, {
-    method: "POST",
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      ...csrfHeaders(),
-    },
-    body,
-  });
-  if (response.status === 401) {
-    throw new InvalidCredentialsError();
-  }
-  if (!response.ok) {
-    throw new Error(`Login failed with status ${response.status}`);
-  }
 }
 
 /** Loads all jokes, newest first (the backend decides the order). */

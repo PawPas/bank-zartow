@@ -7,8 +7,6 @@ import {
   fetchJokeDetail,
   fetchJokes,
   fetchSession,
-  InvalidCredentialsError,
-  login,
   logout,
   MagicLinkConfirmError,
   NotFoundError,
@@ -61,29 +59,6 @@ describe("fetchSession", () => {
       "/api/auth/session",
       expect.objectContaining({ credentials: "include" }),
     );
-  });
-});
-
-describe("login", () => {
-  it("posts the credentials and echoes the CSRF cookie in the header", async () => {
-    document.cookie = "XSRF-TOKEN=tok-123";
-    mockFetchResponse({ ok: true, status: 204 });
-
-    await login("ja", "tajne");
-
-    const [url, init] = vi.mocked(fetch).mock.calls[0];
-    expect(url).toBe("/api/auth/login");
-    expect(init?.method).toBe("POST");
-    expect((init?.headers as Record<string, string>)["X-XSRF-TOKEN"]).toBe("tok-123");
-    expect((init?.body as URLSearchParams).toString()).toBe(
-      "username=ja&password=tajne",
-    );
-  });
-
-  it("throws InvalidCredentialsError on a 401", async () => {
-    mockFetchResponse({ ok: false, status: 401 });
-
-    await expect(login("ja", "zle")).rejects.toBeInstanceOf(InvalidCredentialsError);
   });
 });
 

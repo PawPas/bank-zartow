@@ -3,7 +3,6 @@ package pl.bankzartow.joke;
 import java.net.CookieManager;
 import java.net.HttpCookie;
 import java.net.URI;
-import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -30,21 +29,24 @@ final class JokeHttpClient {
                 .build();
     }
 
-    /** Performs the full SPA login flow so later requests carry a valid session. */
-    void login(String username, String password) throws Exception {
+    /**
+     * Performs the full SPA magic-link confirmation flow so later requests carry
+     * a valid session. The caller must supply a token obtained from
+     * {@link pl.bankzartow.auth.LoginTokenService#issue()}.
+     */
+    void loginViaMagicLink(String token) throws Exception {
         get("/api/auth/session"); // public bootstrap: sets the XSRF-TOKEN cookie
-        String body = "username=" + URLEncoder.encode(username, StandardCharsets.UTF_8)
-                + "&password=" + URLEncoder.encode(password, StandardCharsets.UTF_8);
-        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/api/auth/login"))
-                .header("Content-Type", "application/x-www-form-urlencoded")
+        String body = "{\"token\":\"" + token + "\"}";
+        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/api/auth/magic-link/confirm"))
+                .header("Content-Type", "application/json")
                 .header("X-XSRF-TOKEN", csrfToken())
-                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
                 .build();
         HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() != 204) {
-            throw new IllegalStateException("test login failed with status " + response.statusCode());
+            throw new IllegalStateException("test magic-link login failed with status " + response.statusCode());
         }
-        get("/api/auth/session"); // re-arm the CSRF cookie the login rotated away
+        get("/api/auth/session"); // re-arm the CSRF cookie that confirm rotated away
     }
 
     HttpResponse<String> get(String path) throws Exception {

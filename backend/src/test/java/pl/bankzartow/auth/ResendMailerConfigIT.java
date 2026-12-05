@@ -36,7 +36,6 @@ class ResendMailerConfigIT {
 
         @DynamicPropertySource
         static void properties(DynamicPropertyRegistry registry) {
-            AuthTestFixtures.registerCredentials(registry);
             registry.add("app.auth.email", () -> "owner@example.test");
             registry.add("app.public-url", () -> "https://bank.example.test");
             // APP_MAIL_RESEND_API_KEY and APP_MAIL_RESEND_SENDER intentionally absent.
@@ -91,7 +90,6 @@ class ResendMailerConfigIT {
 
         @DynamicPropertySource
         static void properties(DynamicPropertyRegistry registry) {
-            AuthTestFixtures.registerCredentials(registry);
             registry.add("app.auth.email", () -> "owner@example.test");
             registry.add("app.public-url", () -> "https://bank.example.test");
             // Real adapter vars — a fake key is used; no actual API calls happen in this IT.

@@ -52,7 +52,6 @@ class MagicLinkRateLimitIT {
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
-        AuthTestFixtures.registerCredentials(registry);
         registry.add("app.auth.email", () -> ALLOWED_EMAIL);
         registry.add("app.public-url", () -> PUBLIC_URL);
         // 60-minute TTL so tokens outlive the 1-minute rate-limit window
@@ -350,54 +349,6 @@ class MagicLinkRateLimitIT {
         freshClient.bootstrapSession();
         assertThat(freshClient.confirm(token).statusCode())
                 .as("after the window expires the token (still within TTL) can be confirmed")
-                .isEqualTo(204);
-    }
-
-    // ── KA: password login unaffected ─────────────────────────────────────────
-
-    @Test
-    void passwordLoginIsUnaffectedByRequestIpLimitExhaustion() throws Exception {
-        requestHttp.bootstrapCsrf();
-        for (int i = 0; i < IP_LIMIT; i++) {
-            requestHttp.postMagicLink(FOREIGN_EMAIL);
-        }
-        assertThat(requestHttp.postMagicLink(FOREIGN_EMAIL).statusCode()).isEqualTo(429);
-
-        AuthHttpClient authHttp = new AuthHttpClient(port);
-        authHttp.bootstrapSession();
-        assertThat(authHttp.login(AuthTestFixtures.USERNAME, AuthTestFixtures.PASSWORD).statusCode())
-                .as("password login is independent of request-IP limit")
-                .isEqualTo(204);
-    }
-
-    @Test
-    void passwordLoginIsUnaffectedByConfirmIpLimitExhaustion() throws Exception {
-        confirmHttp.bootstrapSession();
-        for (int i = 0; i < CONFIRM_LIMIT; i++) {
-            confirmHttp.confirm("bad-token-" + i);
-        }
-        assertThat(confirmHttp.confirm("another-bad").statusCode()).isEqualTo(429);
-
-        AuthHttpClient authHttp = new AuthHttpClient(port);
-        authHttp.bootstrapSession();
-        assertThat(authHttp.login(AuthTestFixtures.USERNAME, AuthTestFixtures.PASSWORD).statusCode())
-                .as("password login is independent of confirm-IP limit")
-                .isEqualTo(204);
-    }
-
-    @Test
-    void passwordLoginIsUnaffectedByAddressLimitExhaustion() throws Exception {
-        requestHttp.bootstrapCsrf();
-        for (int i = 0; i < ADDRESS_LIMIT; i++) {
-            requestHttp.postMagicLink(ALLOWED_EMAIL);
-        }
-        // Over limit — silent 202
-        requestHttp.postMagicLink(ALLOWED_EMAIL);
-
-        AuthHttpClient authHttp = new AuthHttpClient(port);
-        authHttp.bootstrapSession();
-        assertThat(authHttp.login(AuthTestFixtures.USERNAME, AuthTestFixtures.PASSWORD).statusCode())
-                .as("password login is independent of address limit")
                 .isEqualTo(204);
     }
 

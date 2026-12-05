@@ -3,17 +3,19 @@ package pl.bankzartow.auth;
 import java.net.CookieManager;
 import java.net.HttpCookie;
 import java.net.URI;
-import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 
 /**
  * Thin HTTP client for the auth integration tests. It keeps a cookie jar (so the
  * session and CSRF cookies persist across calls) and mirrors how the single-page
  * app talks to the backend: read the {@code XSRF-TOKEN} cookie and echo it in the
  * {@code X-XSRF-TOKEN} header on state-changing requests.
+ *
+ * <p>Authenticates via magic-link confirmation: call {@link #bootstrapSession()} to
+ * obtain the CSRF cookie, then {@link #confirmMagicLink(String)} with a token issued
+ * by {@link LoginTokenService}.
  */
 final class AuthHttpClient {
 
@@ -39,14 +41,39 @@ final class AuthHttpClient {
         return get("/api/auth/session");
     }
 
-    /** POSTs the form login with the CSRF header, like the SPA does. */
-    HttpResponse<String> login(String username, String password) throws Exception {
-        return postForm("/api/auth/login", username, password, csrfToken());
+    /**
+     * Confirms a magic-link token with the CSRF header, establishing an authenticated
+     * session. The caller must have called {@link #bootstrapSession()} first so the
+     * CSRF cookie is set. Use {@link LoginTokenService#issue()} to obtain the token.
+     */
+    HttpResponse<String> confirmMagicLink(String token) throws Exception {
+        String body = "{\"token\":\"" + token + "\"}";
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + "/api/auth/magic-link/confirm"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body));
+        String csrf = csrfToken();
+        if (csrf != null) {
+            builder.header("X-XSRF-TOKEN", csrf);
+        }
+        return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    /** POSTs the form login deliberately omitting the CSRF header. */
-    HttpResponse<String> loginWithoutCsrf(String username, String password) throws Exception {
-        return postForm("/api/auth/login", username, password, null);
+    /**
+     * POSTs to the removed form-login endpoint. Password authentication was removed
+     * by decision D-ML5; this method is retained to verify the negative case
+     * (form login no longer authenticates).
+     */
+    HttpResponse<String> postFormLogin(String username, String password) throws Exception {
+        String body = "username=" + java.net.URLEncoder.encode(username, java.nio.charset.StandardCharsets.UTF_8)
+                + "&password=" + java.net.URLEncoder.encode(password, java.nio.charset.StandardCharsets.UTF_8);
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + "/api/auth/login"))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(body));
+        String csrf = csrfToken();
+        if (csrf != null) {
+            builder.header("X-XSRF-TOKEN", csrf);
+        }
+        return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
     HttpResponse<String> logout() throws Exception {
@@ -80,7 +107,7 @@ final class AuthHttpClient {
     /**
      * Sends a GET with an explicit {@code JSESSIONID} cookie from a fresh client that
      * has no cookie jar of its own. This replays a captured session id directly,
-     * bypassing any client-side cookie deletion, so a 401 proves the server itself
+     * bypassing any client-side cookie handling, so a 401 proves the server itself
      * invalidated the session rather than merely that the cookie was dropped.
      */
     static HttpResponse<String> getReplayingSession(int port, String path, String sessionId)
@@ -91,18 +118,5 @@ final class AuthHttpClient {
                 .GET()
                 .build();
         return independent.send(request, HttpResponse.BodyHandlers.ofString());
-    }
-
-    private HttpResponse<String> postForm(String path, String username, String password, String csrfToken)
-            throws Exception {
-        String body = "username=" + URLEncoder.encode(username, StandardCharsets.UTF_8)
-                + "&password=" + URLEncoder.encode(password, StandardCharsets.UTF_8);
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + path))
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString(body));
-        if (csrfToken != null) {
-            builder.header("X-XSRF-TOKEN", csrfToken);
-        }
-        return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 }

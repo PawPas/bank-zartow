@@ -13,9 +13,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import pl.bankzartow.auth.AuthTestFixtures;
 
 /**
  * Verifies that the backend serves the built React frontend: the start page, its
@@ -36,11 +33,6 @@ class StaticContentIT {
 
     @LocalServerPort
     private int port;
-
-    @DynamicPropertySource
-    static void credentials(DynamicPropertyRegistry registry) {
-        AuthTestFixtures.registerCredentials(registry);
-    }
 
     private final HttpClient client =
             HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build();

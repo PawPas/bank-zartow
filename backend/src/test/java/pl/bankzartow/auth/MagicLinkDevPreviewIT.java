@@ -33,7 +33,6 @@ class MagicLinkDevPreviewIT {
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
-        AuthTestFixtures.registerCredentials(registry);
         registry.add("app.auth.email", () -> ALLOWED_EMAIL);
         registry.add("app.public-url", () -> PUBLIC_URL);
     }

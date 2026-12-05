@@ -75,7 +75,7 @@ class MagicLinkConfirmController {
 
     private final MagicLinkGate gate;
     private final LoginTokenService tokenService;
-    private final AuthProperties authProperties;
+    private final MagicLinkProperties magicLinkProperties;
     private final MagicLinkRateLimiter rateLimiter;
     private final SecurityContextHolderStrategy contextHolderStrategy =
             SecurityContextHolder.getContextHolderStrategy();
@@ -85,10 +85,10 @@ class MagicLinkConfirmController {
             CookieCsrfTokenRepository.withHttpOnlyFalse();
 
     MagicLinkConfirmController(MagicLinkGate gate, LoginTokenService tokenService,
-            AuthProperties authProperties, MagicLinkRateLimiter rateLimiter) {
+            MagicLinkProperties magicLinkProperties, MagicLinkRateLimiter rateLimiter) {
         this.gate = gate;
         this.tokenService = tokenService;
-        this.authProperties = authProperties;
+        this.magicLinkProperties = magicLinkProperties;
         this.rateLimiter = rateLimiter;
     }
 
@@ -115,8 +115,13 @@ class MagicLinkConfirmController {
             return unauthorized();
         }
 
+        // The principal is the configured allowed email address — the only identity
+        // available once password login was removed (D-ML5). The gate being open
+        // guarantees the email is present, so orElseThrow is a safety net only.
+        String principal = magicLinkProperties.email()
+                .orElseThrow(() -> new IllegalStateException("Gate open but email absent"));
         Authentication authentication = UsernamePasswordAuthenticationToken.authenticated(
-                authProperties.username(), null, List.of());
+                principal, null, List.of());
         SecurityContext context = contextHolderStrategy.createEmptyContext();
         context.setAuthentication(authentication);
         contextHolderStrategy.setContext(context);

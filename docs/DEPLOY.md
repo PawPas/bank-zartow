@@ -1,74 +1,36 @@
 # Wdrożenie i konfiguracja
 
 Aplikacja jest publicznie dostępna i bez zalogowania nie pokazuje żadnych danych.
-Jest jedno konto, a jego dane pochodzą wyłącznie ze zmiennych środowiskowych. W
-repozytorium nie ma żadnych sekretów.
+Jedyna metoda logowania to magic link wysyłany na adres e-mail właściciela
+(decyzja D-ML5: logowanie hasłem usunięte w T-026). Dane konfiguracyjne pochodzą
+wyłącznie ze zmiennych środowiskowych. W repozytorium nie ma żadnych sekretów.
 
 ## Zmienne środowiskowe
 
-Pełna lista nazw jest w `.env.example`. Zmienne istotne dla logowania:
+Pełna lista nazw jest w `.env.example`. Zmienne istotne dla logowania i uruchomienia:
 
 | Zmienna | Opis |
 | --- | --- |
-| `APP_AUTH_USERNAME` | Login jedynego użytkownika. |
-| `APP_AUTH_PASSWORD_HASH` | Hash hasła w formacie bcrypt (nie hasło jawne). |
+| `SPRING_PROFILES_ACTIVE` | **Wymagane na Railway: `prod`.** Aktywuje walidator startowy, który odmawia uruchomienia bez kompletnej konfiguracji magic linku. |
+| `APP_AUTH_EMAIL` | Jedyny dozwolony adres e-mail (porównanie po normalizacji: trim + małe litery). Wymagane w profilu `prod`. |
+| `APP_PUBLIC_URL` | Baza absolutnego linku w mailu, np. `https://bank.example.com`. Wymagane w profilu `prod`. |
+| `APP_MAIL_RESEND_API_KEY` | Klucz API Resend. Wymagane do otwarcia bramki magic linku. |
+| `APP_MAIL_RESEND_SENDER` | Adres nadawcy. Wymagane do otwarcia bramki magic linku. |
 | `APP_SESSION_COOKIE_SECURE` | `true` na produkcji (HTTPS), `false` dla lokalnego HTTP. |
+| `APP_MAGIC_LINK_RATE_CLIENT_IP_SOURCE` | (opcjonalne, domyślnie `SOCKET`) Tryb rozpoznawania IP klienta dla limitera. Na Railway ustaw `X_REAL_IP` po wykonaniu kroku 6. |
 
-Bez `APP_AUTH_USERNAME` i `APP_AUTH_PASSWORD_HASH` aplikacja nie wystartuje — to
-celowe, żeby produkcja nigdy nie działała bez skonfigurowanego logowania. Zmienne
-są wiązane wprost ze środowiska (bez pośredniczących placeholderów w
-`application.properties`), więc brak którejkolwiek z nich to wartość `null`, którą
-walidacja odrzuca na starcie.
-
-Ciasteczko sesji dostaje flagę `Secure` tylko wtedy, gdy ustawisz
-`APP_SESSION_COOKIE_SECURE=true`. Na produkcji (Railway, HTTPS) ustaw ją na `true`
-— inaczej ciasteczko sesji pójdzie bez flagi `Secure`. Domyślnie (brak zmiennej)
-jest `false`, co jest poprawne dla lokalnego HTTP.
+Bez kompletnej konfiguracji w profilu `prod` aplikacja nie wystartuje — to celowe
+(fail-closed), żeby produkcja nigdy nie działała z zamkniętą bramką logowania.
 
 Na produkcji (Railway) zmienne ustawia właściciel w panelu usługi. Lokalnie
 kopiujesz `.env.example` do `.env` i uzupełniasz wartości; `.env` jest w
 `.gitignore` i nigdy nie trafia do repozytorium.
 
-## Jak wygenerować hash hasła (bcrypt)
+## Konfiguracja dostawcy e-mail (magic link)
 
-`APP_AUTH_PASSWORD_HASH` to hash bcrypt (np. `$2b$...`, `$2y$...` lub `$2a$...`).
-Wybierz jedną z metod i wklej **cały** wynik jako wartość zmiennej. W obu
-wariantach hasło wpisujesz interaktywnie, bez echa — nie trafia do argumentów
-procesu ani do historii powłoki.
-
-### Wariant A: `htpasswd` (pakiet apache2-utils / httpd-tools)
-
-```bash
-htpasswd -nBC 12 "" | cut -d: -f2
-```
-
-`-B` wymusza bcrypt, `-C 12` to koszt (liczba rund). Bez flagi `-b` narzędzie
-pyta o hasło (dwa razy, bez wyświetlania). Pustą nazwę użytkownika (`""`) odcinamy
-przez `cut`, bo potrzebujemy samego hasha.
-
-### Wariant B: Python z biblioteką `bcrypt`
-
-```bash
-python3 -c 'import bcrypt, getpass; print(bcrypt.hashpw(getpass.getpass().encode(), bcrypt.gensalt(12)).decode())'
-```
-
-`getpass.getpass()` czyta hasło bez echa i bez umieszczania go w linii poleceń.
-
-### Uwagi
-
-- Hash wklejamy w całości, razem z prefiksem `$2...`. Aplikacja sama dokleja
-  wewnętrzny znacznik `{bcrypt}`, więc podajesz czysty hash z `htpasswd`/`bcrypt`.
-- Hasła jawnego nie podajemy w argumentach polecenia (widoczne w `ps` i w historii
-  powłoki); używamy wyłącznie interaktywnego, nieechowanego wejścia jak wyżej.
-- Hasła jawnego nigdzie nie zapisujemy — ani w repo, ani w logach, ani w opisie PR.
-- Zmiana hasła to po prostu nowy hash w zmiennej środowiskowej i restart usługi.
-
-## Konfiguracja dostawcy e-mail (magic link, T-025)
-
-Bramka magic linku wymaga oprócz `APP_AUTH_EMAIL` i `APP_PUBLIC_URL` dwóch
-dodatkowych zmiennych (T-025): `APP_MAIL_RESEND_API_KEY` i `APP_MAIL_RESEND_SENDER`.
-Bez nich aplikacja działa normalnie — oba endpointy magic linku pozostają
-nieaktywne (404). T-026 to osobna bramka decyzyjna przed produkcyjnym włączeniem.
+Bramka magic linku wymaga czterech zmiennych: `APP_AUTH_EMAIL`, `APP_PUBLIC_URL`,
+`APP_MAIL_RESEND_API_KEY` i `APP_MAIL_RESEND_SENDER`. Bez nich aplikacja nie
+wystartuje w profilu `prod`.
 
 ### Kroki właściciela
 
@@ -91,25 +53,63 @@ nieaktywne (404). T-026 to osobna bramka decyzyjna przed produkcyjnym włączeni
 
    | Zmienna | Wartość |
    | --- | --- |
+   | `SPRING_PROFILES_ACTIVE` | `prod` |
    | `APP_MAIL_RESEND_API_KEY` | klucz API z kroku 2 |
    | `APP_MAIL_RESEND_SENDER` | adres nadawcy z kroku 3 |
    | `APP_AUTH_EMAIL` | Twój adres e-mail (jedyny dozwolony odbiorca) |
    | `APP_PUBLIC_URL` | publiczny URL aplikacji, np. `https://bank.example.com` |
+   | `APP_SESSION_COOKIE_SECURE` | `true` |
 
 5. **Zrestartuj usługę** na Railway — po restarcie bramka magic linku otworzy się
    i oba endpointy stają się aktywne.
 
-6. **Zweryfikuj** zgodnie z T-026 przed ogłoszeniem funkcji gotową.
+6. **Aktywacja trybu `X_REAL_IP` i preflight proxy (gate właściciela — nie weryfikuje agent)**:
+
+   Ustaw zmienną na Railway i zrestartuj:
+
+   | Zmienna | Wartość |
+   | --- | --- |
+   | `APP_MAGIC_LINK_RATE_CLIENT_IP_SOURCE` | `X_REAL_IP` |
+
+   Po restarcie wykonaj weryfikacje:
+
+   - **Pełny przepływ**: wyślij żądanie magic linku → `202`, mail dostarczony, klik
+     potwierdzający → `204`, sesja aktywna. Odpowiedź `202` poświadcza, że Railway
+     edge przekazał dokładnie jeden prawidłowy adres IP w nagłówku `X-Real-IP` —
+     w trybie `X_REAL_IP` brak lub nieprawidłowy nagłówek zamknął by bramkę
+     odpowiedzią `429`.
+   - **Fail-closed (wymaga bezpośredniego dostępu z pominięciem Railway proxy)**:
+     wyślij żądanie magic linku bezpośrednio do backendu bez nagłówka `X-Real-IP`
+     → oczekiwana odpowiedź `429`. Przez Railway proxy tego nie sprawdzisz — edge
+     zawsze wstrzykuje nagłówek. Jeśli bezpośredni dostęp jest niedostępny,
+     zachowanie fail-closed jest pokryte testami integracyjnymi (`MagicLinkRailwayIpIT`).
+
+   Jeśli pełny przepływ kończy się `429`, Railway nie wstrzykuje prawidłowego nagłówka
+   — wróć do wartości domyślnej `SOCKET` i nie wdrażaj trybu `X_REAL_IP`.
+
+7. **Zweryfikuj** zgodnie z T-026 przed ogłoszeniem funkcji gotową.
 
 ### Rollback
 
-Usuń `APP_MAIL_RESEND_API_KEY` (lub `APP_AUTH_EMAIL`) ze zmiennych Railway i
-zrestartuj — endpointy magic linku gasną, logowanie hasłem działa bez zmian
-(przy zachowanym `APP_AUTH_PASSWORD_HASH`).
+**Wariant 1 (preferowany):** Przywróć konfigurację maila — ustaw `APP_MAIL_RESEND_API_KEY`
+(lub `APP_AUTH_EMAIL`) z powrotem w Railway i zrestartuj. Po restarcie bramka otwiera się
+i logowanie magic linkiem wraca.
+
+**Wariant 2 (awaria mail):** Jeśli dostawca e-mail jest niedostępny, nie ma fallbacku
+hasłowego — logowanie hasłem zostało usunięte (D-ML5). Jedyna ścieżka to naprawa
+konfiguracji maila lub cofnięcie do poprzedniej wersji kodu.
+
+**Wariant 3 (cofnięcie kodu):** Revert kodu jest ostatecznością. Migracja bazy
+zostaje (`CONVENTIONS.md` zabrania usuwania migracji), a `ddl-auto=validate`
+toleruje osieroconą tabelę `login_token` tylko przy spójnym cofnięciu encji.
+Preferuj zawsze rollback przez zmienne środowiskowe lub naprawę konfiguracji maila.
+
+Tokeny w tabeli to wyłącznie hashe o krótkim TTL — brak danych wymagających
+czyszczenia przy rollbacku.
 
 ### Limit planu Free i jego wyczerpanie
 
 Plan Free Resend nie wchodzi automatycznie w plan płatny. Po wyczerpaniu limitu
 3 000 e-maili w miesiącu wysyłka kończy się błędem dostawcy — aplikacja loguje
-ostrzeżenie, ale nie crasha. Użytkownik może zalogować się hasłem do czasu
-odnowienia limitu lub przejścia na plan płatny (decyzja właściciela).
+ostrzeżenie, ale nie crasha. Użytkownik nie może się zalogować do czasu odnowienia
+limitu lub przejścia na plan płatny (decyzja właściciela). Brak fallbacku hasłowego.

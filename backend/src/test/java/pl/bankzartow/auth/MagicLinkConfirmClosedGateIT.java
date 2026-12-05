@@ -37,7 +37,6 @@ class MagicLinkConfirmClosedGateIT {
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
-        AuthTestFixtures.registerCredentials(registry);
         // Production-like: variables present, capabilities absent — gate closed.
         registry.add("app.auth.email", () -> "owner@example.test");
         registry.add("app.public-url", () -> "https://bank.example.test");

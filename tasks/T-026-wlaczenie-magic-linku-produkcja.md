@@ -42,13 +42,11 @@ a o logowaniu hasłem decyduje właściciel na podstawie działającej funkcji.
   w teście konfiguracji środowiskowej z T-007)
 
 ## Blokada
-Trzy niezależne blokady:
-1. Bramka zakresu: akceptacja `docs/MAGIC-LINK-SCOPE-PROPOSAL.md` (D-ML1).
-2. Decyzja D-ML5 (los logowania hasłem) — podejmowana dopiero, gdy magic link
-   realnie działa.
-3. Działające (zielone) wdrożenie Railway: finalizacja T-007 i zmienne ustawione
-   przez właściciela — obecny deploy `main` crashuje przy starcie z braku
-   `APP_AUTH_PASSWORD_HASH` (stan opisany w `docs/EPIC-MAGIC-LINK.md` §2); ten epik
-   tego nie naprawia.
-Status na `todo` zmienia właściciel po wszystkich trzech rozstrzygnięciach oraz po
-merge T-023..T-025.
+D-ML5 (decyzja właściciela 2026-12-02): hasło usunięte z backendu i frontendu;
+`MagicLinkProductionStartupValidator` (@Profile("prod")) odmawia startu bez kompletnej
+konfiguracji magic linku (fail-closed). Szczegóły implementacji w opisie PR.
+
+Pozostała jedna blokada: live acceptance na Railway (wykonuje właściciel).
+Kroki: wdrożyć PR na Railway z `SPRING_PROFILES_ACTIVE=prod` i kompletną
+konfiguracją Resend, zalogować się magic linkiem pod publicznym adresem,
+potwierdzić że hasło nie autentykuje. Merge po pozytywnej weryfikacji.

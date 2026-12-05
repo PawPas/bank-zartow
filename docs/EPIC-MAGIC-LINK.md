@@ -18,7 +18,7 @@ Wszystkie taski E-ML mają `manual_review: true` (dotykają uwierzytelniania).
 
 Logowanie jedynego użytkownika bez wpisywania hasła na telefonie: formularz z adresem
 e-mail → mail z linkiem → jawne potwierdzenie → ta sama bezpieczna sesja co dziś.
-Logowanie hasłem pozostaje nietknięte co najmniej do decyzji D-ML5.
+Logowanie hasłem usunięte decyzją D-ML5 (T-026): magic link jest jedyną metodą.
 
 ## 2. Stan wyjściowy (zinwentaryzowany 2026-11-27, `main` = 456c426)
 
@@ -161,14 +161,13 @@ unieważnianie-przy-wydaniu:
 
 Pozostałe ryzyko opisane uczciwie: przy pełnej puli i oknie limitera napastnik
 spamujący formularz sprawia, że *nowe* maile chwilowo nie wychodzą; właściciel używa
-dowolnego z już dostarczonych linków albo czeka do końca okna, a logowanie hasłem
-działa niezależnie. Gwarancje puli są celowo wąskie i tylko takie: żadna anonimowa
-akcja nie unieważnia wydanego ważnego tokenu, a logowanie hasłem pozostaje niezależne
-od limitów magic linku. Ryzyka rezydualne pozostają: limit confirm per IP może przy
-wspólnym IP czasowo uniemożliwiać potwierdzenie także właścicielowi, a ponawiany atak
-może ten stan podtrzymywać przez kolejne okna (tradeoff opisany w §9 i T-024); pula
-jest ograniczona i nie gwarantuje dostarczenia żadnego maila (punkt „Błąd wysyłki
-a pula" powyżej).
+dowolnego z już dostarczonych linków albo czeka do końca okna. Po decyzji D-ML5
+(hasło usunięte) brak alternatywnej ścieżki logowania. Gwarancja puli jest jedna:
+żadna anonimowa akcja nie unieważnia wydanego ważnego tokenu. Ryzyka rezydualne
+pozostają: limit confirm per IP może przy wspólnym IP czasowo uniemożliwiać
+potwierdzenie także właścicielowi, a ponawiany atak może ten stan podtrzymywać przez
+kolejne okna (tradeoff opisany w §9 i T-024); pula jest ograniczona i nie gwarantuje
+dostarczenia żadnego maila (punkt „Błąd wysyłki a pula" powyżej).
 
 Parametry (N, zachowanie przy pełnej puli, unieważnianie po sukcesie) są propozycjami
 domyślnymi do zatwierdzenia lub zmiany przez właściciela (D-ML6); wszystkie odwracalne
@@ -184,7 +183,7 @@ Zgodnie z `CONVENTIONS.md`: `/api`, JSON, DTO-rekordy, Bean Validation, `Problem
 | `POST /api/auth/magic-link/confirm` | publiczny, CSRF | `{"token": "..."}` | `204` + sesja; `401` generyczny `ProblemDetail` identyczny dla wszystkich przyczyn odmowy (nieistniejący/zużyty/wygasły/unieważniony); `429` per IP (T-024) | T-022, T-024 |
 | `GET /login/confirm` | publiczny | — | statyczny SPA shell (istniejący fallback `WebConfig`), zero skutków ubocznych; token podróżuje we fragmencie i nie dociera do serwera | T-023 |
 
-Istniejące endpointy (`/api/auth/login`, `/logout`, `/session`, `/me`) — **bez zmian**.
+Istniejące endpointy (`/logout`, `/session`, `/me`) — **bez zmian**. `POST /api/auth/login` usunięty (D-ML5).
 
 Nowe zmienne środowiskowe (nazwy do `.env.example`, bez wartości):
 
@@ -221,8 +220,10 @@ opartego o mock ani bez limitera.** Mechanizm:
   brak adaptera → confirm 404, token nietknięty; w T-021 — test gwardowy:
   konfiguracja produkcyjna bez realnego adaptera → endpoint żądania nieaktywny,
   beany mocka i dev-podglądu nie istnieją (I8).
-- Start aplikacji nadal wymaga hasła (`APP_AUTH_PASSWORD_HASH`) jak dotąd — epik tego
-  nie zmienia do decyzji D-ML5.
+- **Decyzja D-ML5 (T-026): logowanie hasłem usunięte.** `APP_AUTH_PASSWORD_HASH` nie
+  jest już wymagane; `POST /api/auth/login` nie uwierzytelnia nawet przy starym ENV.
+  Produkcja wymaga profilu `prod` i kompletnej konfiguracji magic linku — startup
+  odmawia uruchomienia bez niej (`MagicLinkProductionStartupValidator`).
 
 ## 9. Bezpieczeństwo — decyzje i uczciwe tradeoffy
 
@@ -261,16 +262,17 @@ opartego o mock ani bez limitera.** Mechanizm:
   (wysyłka trwa) może teoretycznie różnicować odpowiedzi; nie obiecujemy pełnej
   odporności na timing. Dozwolony adres jest jeden i jest adresem właściciela — to
   sekret o niskiej wartości.
-- **Denial-of-login.** Ograniczony, nie wyeliminowany. Polityka puli (§6) daje
-  wyłącznie dwie gwarancje: anonimowe żądania nie unieważniają wydanych tokenów
-  (limity wygasają z oknem), a logowanie hasłem działa niezależnie od limitów magic
-  linku. Ryzyko rezydualne: przy wspólnym IP limit confirm może czasowo blokować
-  potwierdzanie także właścicielowi, podtrzymywalnie przez ponawiany atak (punkt
-  o rate limitingu niżej), a pula jest ograniczona bez gwarancji dostarczenia maila.
+- **Denial-of-login.** Ograniczony, nie wyeliminowany. Polityka puli (§6) daje jedną
+  gwarancję: anonimowe żądania nie unieważniają wydanych tokenów (limity wygasają
+  z oknem). Uwaga: po D-ML5 nie ma fallbacku hasłowego — przy ataku na confirm IP
+  właściciel czeka do końca okna lub używa tokenu z innego IP. Ryzyko rezydualne:
+  limit confirm per IP może czasowo blokować potwierdzanie właścicielowi
+  podtrzymywalnie przez ponawiany atak (punkt o rate limitingu niżej), a pula jest
+  ograniczona bez gwarancji dostarczenia maila.
 - **Mail = pełny dostęp.** Magic link sprowadza bezpieczeństwo konta do bezpieczeństwa
-  skrzynki właściciela. Świadoma zamiana (telefon, wygoda); hasło zostaje jako druga
-  ścieżka do decyzji D-ML5. Magic link nie jest „bezpieczniejszy od hasła" — jest
-  inaczej-bezpieczny.
+  skrzynki właściciela. Świadoma zamiana (telefon, wygoda; D-ML5: hasło usunięte).
+  Magic link nie jest „bezpieczniejszy od hasła" — jest inaczej-bezpieczny. Po D-ML5
+  brak drugiej ścieżki logowania; kompromitacja skrzynki = kompromitacja konta.
 - **Dostawa maila.** Niepowodzenie wysyłki nie zmienia odpowiedzi HTTP (I6); błąd
   logowany bez tokenu/URL/adresata (I5). Co najwyżej jedna ponowna próba w adapterze
   (T-025); brak kolejki i gwarancji dostarczenia — użytkownik ponawia z formularza.
@@ -288,12 +290,12 @@ opartego o mock ani bez limitera.** Mechanizm:
   **cichy drop z odpowiedzią 202** — jawny 429 per adres byłby oracle enumeracji).
   Potwierdzenia: per IP (propozycja 10/15 min, jawne 429). Własności anty-lockout —
   ograniczone do tego, co kontrakt rzeczywiście daje: przekroczenie limitów **nie
-  unieważnia wydanych tokenów** i **nie blokuje logowania hasłem**, a limity wygasają
-  z upływem okna (brak trwałej blokady). Uczciwy tradeoff wspólnego IP: po
-  wyczerpaniu limitu confirm per IP również właściciel dzielący IP z napastnikiem
-  dostaje 429 do końca okna — token pozostaje wtedy niezużyty i ważny (w granicach
-  TTL), a logowanie hasłem działa; ponawiany atak może ten stan podtrzymywać przez
-  kolejne okna. Plan **nie** obiecuje nieblokowalności każdej ścieżki logowania.
+  unieważnia wydanych tokenów**, a limity wygasają z upływem okna (brak trwałej
+  blokady). Uczciwy tradeoff wspólnego IP: po wyczerpaniu limitu confirm per IP
+  również właściciel dzielący IP z napastnikiem dostaje 429 do końca okna — token
+  pozostaje wtedy niezużyty i ważny (w granicach TTL); po D-ML5 brak fallbacku
+  hasłowego; ponawiany atak może ten stan podtrzymywać przez kolejne okna. Plan
+  **nie** obiecuje nieblokowalności logowania.
   Liczniki w pamięci procesu (jedna instancja produkcyjna, SCOPE §3); restart zeruje
   liczniki — akceptowalny tradeoff dla narzędzia jednej osoby. Okna liczone
   z wstrzykiwanego `Clock`.
@@ -352,16 +354,13 @@ epiku, por. §2), (2) merge tasków wdraża kod z funkcją wyłączoną, (3) po 
 właściciel ustawia `APP_AUTH_EMAIL`, `APP_PUBLIC_URL` i zmienne dostawcy → funkcja
 się włącza, (4) weryfikacja w T-026.
 
-**Rollback.** Pierwszy wybór: usunięcie `APP_AUTH_EMAIL` (lub zmiennych dostawcy) na
-Railway i restart — endpointy magic linku gasną, logowanie hasłem działa dalej, **o ile
-`APP_AUTH_PASSWORD_HASH` pozostaje skonfigurowane**. Uczciwe zastrzeżenie: gdyby
-decyzja D-ML5 kiedyś usunęła hasło, nie istnieje automatyczny powrót do logowania
-hasłem — wymagałby ponownego skonfigurowania hasha przez właściciela; dlatego ten plan
-nie obiecuje rollbacku „bez hasła → hasło" i do decyzji D-ML5 hasła nie rusza.
-Revert kodu to ostateczność: migracja zostaje (CONVENTIONS zabrania usuwania migracji),
-a `ddl-auto=validate` toleruje osieroconą tabelę tylko przy spójnym cofnięciu encji —
-stąd preferencja dla rollbacku zmiennymi środowiskowymi. Tokeny w tabeli to wyłącznie
-hashe o krótkim TTL — brak danych wymagających czyszczenia.
+**Rollback.** Decyzja D-ML5 usunęła logowanie hasłem — nie istnieje powrót do ścieżki
+hasłowej. Preferowany rollback: przywróć konfigurację maila (`APP_MAIL_RESEND_API_KEY`,
+`APP_AUTH_EMAIL`) na Railway i zrestartuj — bramka otwiera się z powrotem. Revert kodu
+to ostateczność: migracja zostaje (CONVENTIONS zabrania usuwania migracji), a
+`ddl-auto=validate` toleruje osieroconą tabelę `login_token` tylko przy spójnym
+cofnięciu encji — stąd preferencja dla rollbacku zmiennymi środowiskowymi.
+Tokeny w tabeli to wyłącznie hashe o krótkim TTL — brak danych wymagających czyszczenia.
 
 ## 12. Decyzje właściciela (wszystkie otwarte)
 
@@ -371,7 +370,7 @@ hashe o krótkim TTL — brak danych wymagających czyszczenia.
 | D-ML2 | Dozwolony adres e-mail (`APP_AUTH_EMAIL`) oraz nadawca/domena wysyłki | brak — wyłącznie właściciel; bez zakładania domen i kont w ramach epiku |
 | D-ML3 | Dostawca e-mail i miesięczny limit kosztu | **Rozstrzygnięte T-025:** Resend, plan Free, limit $0/miesiąc. Nadawca testowy: `onboarding@resend.dev` (ograniczony do adresu konta Resend; własna zweryfikowana domena wymagana do wysyłki na dowolny adres). Wyczerpanie darmowego limitu = porażka wysyłki bez auto-upgrade. Bramka T-026 wymagana przed produkcyjnym włączeniem. |
 | D-ML4 | TTL tokenu i progi rate limitingu | TTL 15 min; 5/15 min per IP, 3/15 min per adres, 10/15 min confirm per IP — wszystko defaulty odwracalne jedną zmianą konfiguracji |
-| D-ML5 | Los logowania hasłem po działającym magic linku | zostawić hasło jako ścieżkę awaryjną; nie usuwać fail-closed |
+| D-ML5 | Los logowania hasłem po działającym magic linku | **Rozstrzygnięte T-026:** logowanie hasłem usunięte. `APP_AUTH_PASSWORD_HASH` nie jest wymagane; `POST /api/auth/login` nie uwierzytelnia. Profil `prod` wymaga kompletnej konfiguracji magic linku (fail-closed startup). |
 | D-ML6 | Polityka puli tokenów: rozmiar N, zachowanie przy pełnej puli, unieważnianie pozostałych po udanym logowaniu, los tokenu po pewnym/niepewnym błędzie wysyłki | N=3; pełna pula → 202 bez wydania i bez maila; po sukcesie unieważnić pozostałe; pewna porażka wysyłki → unieważnienie tokenu, wynik niepewny → token zostaje do TTL (§6) |
 
 ## 13. Zmiany względem draftu planisty i dlaczego

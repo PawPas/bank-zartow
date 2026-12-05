@@ -48,7 +48,6 @@ class MagicLinkInvalidUrlIT {
 
         @DynamicPropertySource
         static void properties(DynamicPropertyRegistry registry) {
-            AuthTestFixtures.registerCredentials(registry);
             registry.add("app.auth.email", () -> "owner@example.test");
             registry.add("app.public-url", () -> "https://bank.example.test");
         }
@@ -94,7 +93,6 @@ class MagicLinkInvalidUrlIT {
 
         @DynamicPropertySource
         static void properties(DynamicPropertyRegistry registry) {
-            AuthTestFixtures.registerCredentials(registry);
             registry.add("app.auth.email", () -> "owner@example.test");
             // Opaque URI: no authority component, uri.getHost() is null.
             registry.add("app.public-url", () -> "https:bank.example.test");
@@ -134,7 +132,6 @@ class MagicLinkInvalidUrlIT {
 
         @DynamicPropertySource
         static void properties(DynamicPropertyRegistry registry) {
-            AuthTestFixtures.registerCredentials(registry);
             registry.add("app.auth.email", () -> "owner@example.test");
             // Single-slash: hierarchical but no authority, uri.getHost() is null.
             registry.add("app.public-url", () -> "https:/bank.example.test");
@@ -173,7 +170,6 @@ class MagicLinkInvalidUrlIT {
 
         @DynamicPropertySource
         static void properties(DynamicPropertyRegistry registry) {
-            AuthTestFixtures.registerCredentials(registry);
             registry.add("app.auth.email", () -> "owner@example.test");
             registry.add("app.public-url", () -> "https://bank.example.test/app");
         }
@@ -211,7 +207,6 @@ class MagicLinkInvalidUrlIT {
 
         @DynamicPropertySource
         static void properties(DynamicPropertyRegistry registry) {
-            AuthTestFixtures.registerCredentials(registry);
             registry.add("app.auth.email", () -> "owner@example.test");
             registry.add("app.public-url", () -> "https://bank.example.test?x=1");
         }
@@ -249,7 +244,6 @@ class MagicLinkInvalidUrlIT {
 
         @DynamicPropertySource
         static void properties(DynamicPropertyRegistry registry) {
-            AuthTestFixtures.registerCredentials(registry);
             registry.add("app.auth.email", () -> "owner@example.test");
             registry.add("app.public-url", () -> "https://bank.example.test#frag");
         }
@@ -287,7 +281,6 @@ class MagicLinkInvalidUrlIT {
 
         @DynamicPropertySource
         static void properties(DynamicPropertyRegistry registry) {
-            AuthTestFixtures.registerCredentials(registry);
             registry.add("app.auth.email", () -> "owner@example.test");
             registry.add("app.public-url", () -> "https://user:pass@bank.example.test");
         }

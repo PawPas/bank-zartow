@@ -27,11 +27,13 @@ import pl.bankzartow.TestcontainersConfiguration;
  *
  * <p>Each nested class is a separate Spring context. Covered here:
  * <ul>
- *   <li>{@code prod} — explicit production profile
- *   <li>{@code test} — custom profile unrelated to dev
+ *   <li>{@code prod} — explicit production profile; the startup validator is
+ *       active, so a complete magic-link config (including fake Resend credentials)
+ *       is required; the gate is open with the real Resend adapter
+ *   <li>{@code test} — custom profile unrelated to dev; gate stays closed
  *   <li>{@code dev,prod} — the critical combined case the {@code !prod}
- *       exclusion is designed to block
- *   <li>{@code prod,test} — a further mixed combination that must also stay off
+ *       exclusion is designed to block; real Resend adapter, gate open
+ *   <li>{@code prod,test} — a further mixed combination; real Resend adapter, gate open
  * </ul>
  *
  * <p>The no-profile (default production-like) case is covered by
@@ -39,6 +41,11 @@ import pl.bankzartow.TestcontainersConfiguration;
  * {@link MagicLinkDevPreviewIT}.
  */
 class MagicLinkProfileGuardIT {
+
+    // Fake credentials that satisfy ResendMailerConfig without real Resend access.
+    // The mail send will fail (fake key), but the gate opens and the validator passes.
+    static final String FAKE_RESEND_KEY = "re_test_fake";
+    static final String FAKE_SENDER = "noreply@example.test";
 
     @Nested
     @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
@@ -48,9 +55,13 @@ class MagicLinkProfileGuardIT {
 
         @DynamicPropertySource
         static void properties(DynamicPropertyRegistry registry) {
-            AuthTestFixtures.registerCredentials(registry);
             registry.add("app.auth.email", () -> "owner@example.test");
             registry.add("app.public-url", () -> "https://bank.example.test");
+            registry.add("app.mail.resend.api-key", () -> FAKE_RESEND_KEY);
+            registry.add("app.mail.resend.sender", () -> FAKE_SENDER);
+            // High rate limits so a single request does not exhaust counters.
+            registry.add("app.magic-link.rate.issue-ip-max", () -> "1000");
+            registry.add("app.magic-link.rate.issue-address-max", () -> "1000");
         }
 
         @LocalServerPort
@@ -63,35 +74,37 @@ class MagicLinkProfileGuardIT {
         private LoginTokenRepository repository;
 
         @Test
-        void prodProfileHasNoMockBeansNoCapabilitiesAndGateIsClosed() {
-            assertThat(context.getBeanNamesForType(MagicLinkMailer.class))
-                    .as("no mailer bean in prod profile")
-                    .isEmpty();
+        void prodProfileHasRealMailerDeliveryCapabilityAndGateIsOpen() {
             assertThat(context.getBeanNamesForType(MockMagicLinkMailer.class))
                     .as("mock mailer must not exist under prod profile (I8)")
                     .isEmpty();
-            // T-024 contributes LIMITER via MagicLinkRateLimiterConfig in every context.
-            // DELIVERY must still be absent until T-025 provides the real mailer.
+            assertThat(context.getBeanNamesForType(ResendMagicLinkMailer.class))
+                    .as("the real Resend adapter is registered when credentials are present")
+                    .isNotEmpty();
             assertThat(Arrays.stream(context.getBeanNamesForType(MagicLinkCapability.class))
                     .map(n -> context.getBean(n, MagicLinkCapability.class))
                     .collect(Collectors.toSet()))
-                    .as("DELIVERY must be absent before T-025's real mailer (I8); LIMITER is now contributed by T-024")
-                    .doesNotContain(MagicLinkCapability.DELIVERY);
+                    .as("DELIVERY is contributed by the real Resend adapter; LIMITER by the rate-limiter config")
+                    .containsExactlyInAnyOrder(MagicLinkCapability.DELIVERY, MagicLinkCapability.LIMITER);
             assertThat(context.getBeanNamesForType(MagicLinkDevPreviewController.class))
                     .as("dev-preview must not exist under prod profile (I8)")
                     .isEmpty();
             assertThat(context.getBean(MagicLinkGate.class).isOpen())
-                    .as("gate stays closed under prod profile")
-                    .isFalse();
+                    .as("gate is open in prod profile with real Resend config (D-ML5)")
+                    .isTrue();
         }
 
         @Test
-        void prodProfileRequestEndpointReturns404AndDevPreviewIsAbsent() throws Exception {
+        void prodProfileRequestEndpointIsActiveAndDevPreviewIsAbsent() throws Exception {
             MagicLinkRequestTestClient http = new MagicLinkRequestTestClient(port);
             http.bootstrapCsrf();
 
-            assertThat(http.postMagicLink("owner@example.test").statusCode()).isEqualTo(404);
-            assertThat(repository.count()).isZero();
+            // Gate is open, so the endpoint exists (202) even if the fake key causes
+            // the actual mail delivery to fail.
+            HttpResponse<String> requestResponse = http.postMagicLink("owner@example.test");
+            assertThat(requestResponse.statusCode())
+                    .as("magic-link request endpoint is active under prod profile")
+                    .isEqualTo(202);
 
             HttpResponse<String> preview = http.get("/api/auth/magic-link/dev-preview");
             assertThat(preview.statusCode())
@@ -109,7 +122,6 @@ class MagicLinkProfileGuardIT {
 
         @DynamicPropertySource
         static void properties(DynamicPropertyRegistry registry) {
-            AuthTestFixtures.registerCredentials(registry);
             registry.add("app.auth.email", () -> "owner@example.test");
             registry.add("app.public-url", () -> "https://bank.example.test");
         }
@@ -132,17 +144,17 @@ class MagicLinkProfileGuardIT {
                     .as("mock mailer must not exist under test profile (I8)")
                     .isEmpty();
             // T-024 contributes LIMITER via MagicLinkRateLimiterConfig in every context.
-            // DELIVERY must still be absent until T-025 provides the real mailer.
+            // DELIVERY must still be absent without Resend credentials.
             assertThat(Arrays.stream(context.getBeanNamesForType(MagicLinkCapability.class))
                     .map(n -> context.getBean(n, MagicLinkCapability.class))
                     .collect(Collectors.toSet()))
-                    .as("DELIVERY must be absent before T-025's real mailer (I8); LIMITER is now contributed by T-024")
+                    .as("DELIVERY must be absent without Resend config (I8); LIMITER is contributed by T-024")
                     .doesNotContain(MagicLinkCapability.DELIVERY);
             assertThat(context.getBeanNamesForType(MagicLinkDevPreviewController.class))
                     .as("dev-preview must not exist under test profile (I8)")
                     .isEmpty();
             assertThat(context.getBean(MagicLinkGate.class).isOpen())
-                    .as("gate stays closed under test profile")
+                    .as("gate stays closed under test profile (no DELIVERY)")
                     .isFalse();
         }
 
@@ -170,9 +182,12 @@ class MagicLinkProfileGuardIT {
 
         @DynamicPropertySource
         static void properties(DynamicPropertyRegistry registry) {
-            AuthTestFixtures.registerCredentials(registry);
             registry.add("app.auth.email", () -> "owner@example.test");
             registry.add("app.public-url", () -> "https://bank.example.test");
+            registry.add("app.mail.resend.api-key", () -> FAKE_RESEND_KEY);
+            registry.add("app.mail.resend.sender", () -> FAKE_SENDER);
+            registry.add("app.magic-link.rate.issue-ip-max", () -> "1000");
+            registry.add("app.magic-link.rate.issue-address-max", () -> "1000");
         }
 
         @LocalServerPort
@@ -185,37 +200,37 @@ class MagicLinkProfileGuardIT {
         private LoginTokenRepository repository;
 
         @Test
-        void devAndProdCombinationExcludesMockCapabilitiesAndKeepsGateClosed() {
-            // The '!prod' in @Profile("dev & !prod") prevents the mock and
-            // capabilities from activating even when 'dev' is in the active profiles.
-            assertThat(context.getBeanNamesForType(MagicLinkMailer.class))
-                    .as("the !prod exclusion prevents the mock from registering (I8)")
-                    .isEmpty();
+        void devAndProdCombinationExcludesMockAndUsesRealMailerWithGateOpen() {
+            // The '!prod' in @Profile("dev & !prod") prevents the mock and its capabilities
+            // from activating even when 'dev' is in the active profiles. The real Resend
+            // adapter (from ResendMailerConfig, which has no profile restriction) is used.
             assertThat(context.getBeanNamesForType(MockMagicLinkMailer.class))
                     .as("mock mailer must not exist when prod is active alongside dev (I8)")
                     .isEmpty();
-            // T-024 contributes LIMITER via MagicLinkRateLimiterConfig in every context.
-            // DELIVERY must still be absent until T-025 provides the real mailer.
+            assertThat(context.getBeanNamesForType(ResendMagicLinkMailer.class))
+                    .as("real Resend adapter is registered (prod overrides dev; I8)")
+                    .isNotEmpty();
             assertThat(Arrays.stream(context.getBeanNamesForType(MagicLinkCapability.class))
                     .map(n -> context.getBean(n, MagicLinkCapability.class))
                     .collect(Collectors.toSet()))
-                    .as("DELIVERY must be absent when prod overrides dev (!prod exclusion); LIMITER is now contributed by T-024")
-                    .doesNotContain(MagicLinkCapability.DELIVERY);
+                    .as("DELIVERY from real Resend; LIMITER from rate-limiter config")
+                    .containsExactlyInAnyOrder(MagicLinkCapability.DELIVERY, MagicLinkCapability.LIMITER);
             assertThat(context.getBeanNamesForType(MagicLinkDevPreviewController.class))
                     .as("dev-preview must not exist when prod is active alongside dev (I8)")
                     .isEmpty();
             assertThat(context.getBean(MagicLinkGate.class).isOpen())
-                    .as("gate stays closed: dev+prod combination provides no capabilities")
-                    .isFalse();
+                    .as("gate is open: dev+prod with real Resend config")
+                    .isTrue();
         }
 
         @Test
-        void devAndProdRequestEndpointReturns404AndDevPreviewIsAbsent() throws Exception {
+        void devAndProdRequestEndpointIsActiveAndDevPreviewIsAbsent() throws Exception {
             MagicLinkRequestTestClient http = new MagicLinkRequestTestClient(port);
             http.bootstrapCsrf();
 
-            assertThat(http.postMagicLink("owner@example.test").statusCode()).isEqualTo(404);
-            assertThat(repository.count()).isZero();
+            assertThat(http.postMagicLink("owner@example.test").statusCode())
+                    .as("magic-link request endpoint is active (gate open under dev+prod)")
+                    .isEqualTo(202);
 
             HttpResponse<String> preview = http.get("/api/auth/magic-link/dev-preview");
             assertThat(preview.statusCode())
@@ -233,9 +248,12 @@ class MagicLinkProfileGuardIT {
 
         @DynamicPropertySource
         static void properties(DynamicPropertyRegistry registry) {
-            AuthTestFixtures.registerCredentials(registry);
             registry.add("app.auth.email", () -> "owner@example.test");
             registry.add("app.public-url", () -> "https://bank.example.test");
+            registry.add("app.mail.resend.api-key", () -> FAKE_RESEND_KEY);
+            registry.add("app.mail.resend.sender", () -> FAKE_SENDER);
+            registry.add("app.magic-link.rate.issue-ip-max", () -> "1000");
+            registry.add("app.magic-link.rate.issue-address-max", () -> "1000");
         }
 
         @LocalServerPort
@@ -248,35 +266,34 @@ class MagicLinkProfileGuardIT {
         private LoginTokenRepository repository;
 
         @Test
-        void prodAndTestCombinationHasNoMockBeansNoCapabilitiesAndGateIsClosed() {
+        void prodAndTestCombinationHasRealMailerAndGateIsOpen() {
             assertThat(context.getBeanNamesForType(MagicLinkMailer.class))
-                    .as("no mailer bean in prod+test combination")
-                    .isEmpty();
+                    .as("the real Resend mailer is present under prod+test")
+                    .isNotEmpty();
             assertThat(context.getBeanNamesForType(MockMagicLinkMailer.class))
                     .as("mock mailer must not exist under prod+test (I8)")
                     .isEmpty();
-            // T-024 contributes LIMITER via MagicLinkRateLimiterConfig in every context.
-            // DELIVERY must still be absent until T-025 provides the real mailer.
             assertThat(Arrays.stream(context.getBeanNamesForType(MagicLinkCapability.class))
                     .map(n -> context.getBean(n, MagicLinkCapability.class))
                     .collect(Collectors.toSet()))
-                    .as("DELIVERY must be absent in prod+test combination (I8); LIMITER is now contributed by T-024")
-                    .doesNotContain(MagicLinkCapability.DELIVERY);
+                    .as("DELIVERY from real Resend; LIMITER from rate-limiter config")
+                    .containsExactlyInAnyOrder(MagicLinkCapability.DELIVERY, MagicLinkCapability.LIMITER);
             assertThat(context.getBeanNamesForType(MagicLinkDevPreviewController.class))
                     .as("dev-preview must not exist under prod+test (I8)")
                     .isEmpty();
             assertThat(context.getBean(MagicLinkGate.class).isOpen())
-                    .as("gate stays closed under prod+test combination")
-                    .isFalse();
+                    .as("gate is open under prod+test with real Resend config")
+                    .isTrue();
         }
 
         @Test
-        void prodAndTestRequestEndpointReturns404AndDevPreviewIsAbsent() throws Exception {
+        void prodAndTestRequestEndpointIsActiveAndDevPreviewIsAbsent() throws Exception {
             MagicLinkRequestTestClient http = new MagicLinkRequestTestClient(port);
             http.bootstrapCsrf();
 
-            assertThat(http.postMagicLink("owner@example.test").statusCode()).isEqualTo(404);
-            assertThat(repository.count()).isZero();
+            assertThat(http.postMagicLink("owner@example.test").statusCode())
+                    .as("magic-link request endpoint is active (gate open under prod+test)")
+                    .isEqualTo(202);
 
             HttpResponse<String> preview = http.get("/api/auth/magic-link/dev-preview");
             assertThat(preview.statusCode())
