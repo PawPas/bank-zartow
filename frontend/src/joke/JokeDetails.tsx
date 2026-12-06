@@ -5,6 +5,7 @@ import {
   fetchJokeDetail,
   NotFoundError,
   selectPunchline,
+  streamAlternateEndings,
   UnauthorizedError,
   updateJoke,
   VersionConflictError,
@@ -21,6 +22,22 @@ interface JokeDetailsProps {
 
 const CONFLICT_MESSAGE =
   "Żart został w międzyczasie zmieniony. Odśwież dane i spróbuj ponownie.";
+
+type StreamStatus = "idle" | "streaming" | "done" | "error";
+
+function sseErrorToPolish(errorType: string): string {
+  switch (errorType) {
+    case "timeout":
+      return "Przekroczono czas oczekiwania na propozycje.";
+    case "limitExceeded":
+      return "Osiągnięto limit propozycji.";
+    case "proposalTooLong":
+      return "Propozycja przekracza dozwoloną długość.";
+    case "sourceFailed":
+    default:
+      return "Błąd generowania propozycji. Spróbuj ponownie.";
+  }
+}
 
 /**
  * Details of a single joke with in-place content editing, deletion, and
@@ -40,6 +57,16 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
   const [busy, setBusy] = useState<"saving" | "deleting" | null>(null);
   const [busyPunchline, setBusyPunchline] = useState<"adding" | number | null>(null);
 
+  // SSE stream state — independent of busyPunchline so proposal saves
+  // don't block the punchline-add form or the main editing area.
+  const [streamStatus, setStreamStatus] = useState<StreamStatus>("idle");
+  const [streamError, setStreamError] = useState<string | null>(null);
+  const [proposals, setProposals] = useState<string[]>([]);
+  const [savingProposalSet, setSavingProposalSet] = useState<ReadonlySet<number>>(new Set());
+  const [savedProposalSet, setSavedProposalSet] = useState<ReadonlySet<number>>(new Set());
+  const streamAbort = useRef<AbortController | null>(null);
+  const streamEpoch = useRef(0);
+
   // Guards every async callback below: once this view unmounts (back to the
   // list, logout, expired session), a late response must neither touch state
   // nor navigate — onBack/onSessionExpired from a dead view would yank the
@@ -49,8 +76,22 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     mounted.current = true;
     return () => {
       mounted.current = false;
+      // Abort any in-flight stream so it doesn't call back into an unmounted view.
+      streamAbort.current?.abort();
     };
   }, []);
+
+  // When the viewed joke changes, stale stream events and proposals belong to
+  // the previous joke and must not appear on the new one.
+  useEffect(() => {
+    streamAbort.current?.abort();
+    streamEpoch.current++;
+    setStreamStatus("idle");
+    setStreamError(null);
+    setProposals([]);
+    setSavingProposalSet(new Set());
+    setSavedProposalSet(new Set());
+  }, [jokeId]);
 
   // Monotonic token for reads: a GET response (success or failure) is applied
   // only if no newer read and no save/delete started after it. A stale read
@@ -98,6 +139,90 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
   useEffect(() => {
     void load();
   }, [load]);
+
+  async function handleStartStream() {
+    if (detail === null) return;
+    // Abort any current stream and start fresh.
+    streamAbort.current?.abort();
+    const abort = new AbortController();
+    streamAbort.current = abort;
+    const epoch = ++streamEpoch.current;
+
+    setStreamStatus("streaming");
+    setStreamError(null);
+    setProposals([]);
+    setSavedProposalSet(new Set());
+
+    try {
+      await streamAlternateEndings(
+        jokeId,
+        {
+          onProposal(text) {
+            if (!mounted.current || streamEpoch.current !== epoch) return;
+            setProposals((prev) => [...prev, text]);
+          },
+          onSseError(errorType) {
+            if (!mounted.current || streamEpoch.current !== epoch) return;
+            setStreamStatus("error");
+            setStreamError(sseErrorToPolish(errorType));
+          },
+          onEnd() {
+            if (!mounted.current || streamEpoch.current !== epoch) return;
+            setStreamStatus("done");
+          },
+        },
+        abort.signal,
+      );
+    } catch (cause) {
+      if (!mounted.current || streamEpoch.current !== epoch) return;
+      if (cause instanceof Error && cause.name === "AbortError") {
+        // User-initiated cancel or unmount cleanup: go back to idle without
+        // clearing proposals the user may still want to save.
+        setStreamStatus("idle");
+        return;
+      }
+      if (cause instanceof UnauthorizedError) {
+        onSessionExpired();
+        return;
+      }
+      setStreamStatus("error");
+      setStreamError("Błąd sieci. Spróbuj ponownie.");
+    }
+  }
+
+  function handleCancelStream() {
+    // Increment epoch first so any in-flight callbacks from the cancelled
+    // generation are ignored even before the AbortError fires asynchronously.
+    streamEpoch.current++;
+    streamAbort.current?.abort();
+    setStreamStatus("idle");
+  }
+
+  async function handleSaveProposal(idx: number) {
+    if (detail === null || savingProposalSet.has(idx)) return;
+    setActionError(null);
+    setSavingProposalSet((prev) => new Set([...prev, idx]));
+    // Invalidate any in-flight GET so it doesn't roll back the version the
+    // POST is about to bump.
+    readEpoch.current += 1;
+    try {
+      const updated = await addPunchline(jokeId, proposals[idx], detail.version);
+      if (!mounted.current) return;
+      setDetail(updated);
+      setSavedProposalSet((prev) => new Set([...prev, idx]));
+    } catch (cause) {
+      if (!mounted.current) return;
+      handleModifyError(cause);
+    } finally {
+      if (mounted.current) {
+        setSavingProposalSet((prev) => {
+          const next = new Set(prev);
+          next.delete(idx);
+          return next;
+        });
+      }
+    }
+  }
 
   function handleModifyError(cause: unknown) {
     if (cause instanceof UnauthorizedError) {
@@ -349,6 +474,57 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
             {busyPunchline === "adding" ? "Dodawanie…" : "Dodaj puentę"}
           </button>
         </form>
+      </section>
+
+      <section className="ai-proposals" aria-label="Propozycje puent AI">
+        <h3>
+          Propozycje puent AI{" "}
+          <span className="ai-mock-badge" aria-label="Demonstracja, nie prawdziwe AI">
+            DEMO
+          </span>
+        </h3>
+
+        {streamStatus !== "streaming" && (
+          <button type="button" onClick={() => void handleStartStream()}>
+            Zaproponuj 3 puenty
+          </button>
+        )}
+        {streamStatus === "streaming" && (
+          <button type="button" onClick={handleCancelStream}>
+            Anuluj
+          </button>
+        )}
+
+        {streamStatus === "streaming" && proposals.length === 0 && (
+          <p aria-live="polite">Generowanie propozycji…</p>
+        )}
+
+        {streamError !== null && (
+          <p className="joke-error" role="alert">
+            {streamError}
+          </p>
+        )}
+
+        {proposals.length > 0 && (
+          <ol className="proposal-list">
+            {proposals.map((text, idx) => (
+              <li key={idx} className="proposal-item">
+                <p className="proposal-text">{text}</p>
+                {savedProposalSet.has(idx) ? (
+                  <span className="proposal-saved">Zapisano</span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveProposal(idx)}
+                    disabled={savingProposalSet.has(idx)}
+                  >
+                    {savingProposalSet.has(idx) ? "Zapisywanie…" : "Zapisz jako alternatywę"}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
       </section>
     </section>
   );

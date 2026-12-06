@@ -7,11 +7,13 @@ import {
   fetchJokeDetail,
   NotFoundError,
   selectPunchline,
+  streamAlternateEndings,
   UnauthorizedError,
   updateJoke,
   VersionConflictError,
   type JokeDetail,
   type PunchlineInfo,
+  type SseCallbacks,
 } from "../api/client.ts";
 
 vi.mock("../api/client.ts", () => ({
@@ -20,6 +22,7 @@ vi.mock("../api/client.ts", () => ({
   deleteJoke: vi.fn(),
   addPunchline: vi.fn(),
   selectPunchline: vi.fn(),
+  streamAlternateEndings: vi.fn(),
   UnauthorizedError: class UnauthorizedError extends Error {},
   VersionConflictError: class VersionConflictError extends Error {},
   NotFoundError: class NotFoundError extends Error {},
@@ -30,6 +33,7 @@ const updateJokeMock = vi.mocked(updateJoke);
 const deleteJokeMock = vi.mocked(deleteJoke);
 const addPunchlineMock = vi.mocked(addPunchline);
 const selectPunchlineMock = vi.mocked(selectPunchline);
+const streamAlternateEndingsMock = vi.mocked(streamAlternateEndings);
 
 const CONFLICT_MESSAGE =
   "Żart został w międzyczasie zmieniony. Odśwież dane i spróbuj ponownie.";
@@ -74,7 +78,7 @@ describe("JokeDetails", () => {
   });
 
   afterEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
   });
 
   it("renders the details fetched from the API client", async () => {
@@ -656,5 +660,358 @@ describe("JokeDetails", () => {
     fireEvent.change(punchlineField, { target: { value: "Druga" } });
     fireEvent.click(screen.getByRole("button", { name: "Dodaj puentę" }));
     await waitFor(() => expect(addPunchlineMock).toHaveBeenLastCalledWith(7, "Druga", 3));
+  });
+
+  // ─── AI proposal stream tests ──────────────────────────────────────────────
+
+  /** Set up a controllable stream mock; returns helpers to push events into the component. */
+  function captureStream() {
+    let captured!: { callbacks: SseCallbacks; signal: AbortSignal };
+    let resolveStream!: () => void;
+    let rejectStream!: (reason: unknown) => void;
+
+    streamAlternateEndingsMock.mockImplementationOnce((_id, callbacks, signal) => {
+      captured = { callbacks, signal };
+      return new Promise<void>((res, rej) => {
+        resolveStream = res;
+        rejectStream = rej;
+      });
+    });
+
+    return {
+      get callbacks() { return captured.callbacks; },
+      get signal() { return captured.signal; },
+      end() { resolveStream(); },
+      fail(reason: unknown) { rejectStream(reason); },
+    };
+  }
+
+  it("shows the DEMO badge on the AI proposals section", async () => {
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    expect(screen.getByLabelText("Demonstracja, nie prawdziwe AI")).toBeInTheDocument();
+  });
+
+  it("proposals appear incrementally as SSE events arrive", async () => {
+    const stream = captureStream();
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    // stream is now "streaming"
+    expect(await screen.findByRole("button", { name: "Anuluj" })).toBeInTheDocument();
+
+    await act(async () => {
+      stream.callbacks.onProposal("Propozycja 1");
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Propozycja 1")).toBeInTheDocument();
+
+    await act(async () => {
+      stream.callbacks.onProposal("Propozycja 2");
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Propozycja 1")).toBeInTheDocument();
+    expect(screen.getByText("Propozycja 2")).toBeInTheDocument();
+
+    // Stream ends cleanly.
+    await act(async () => {
+      stream.callbacks.onEnd();
+      stream.end();
+      await Promise.resolve();
+    });
+    // "Zaproponuj 3 puenty" re-appears after stream ends.
+    expect(screen.getByRole("button", { name: "Zaproponuj 3 puenty" })).toBeInTheDocument();
+  });
+
+  it("saves a proposal only after the user clicks the save button, not automatically", async () => {
+    const stream = captureStream();
+    addPunchlineMock.mockResolvedValue(detail({ version: 3, punchlines: [punchline({ id: 101, content: "Propozycja 1", selected: true })] }));
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+
+    await act(async () => {
+      stream.callbacks.onProposal("Propozycja 1");
+      await Promise.resolve();
+    });
+
+    // No auto-save: addPunchline must NOT have been called yet.
+    expect(addPunchlineMock).not.toHaveBeenCalled();
+
+    // The save button appears only after a proposal arrives.
+    const saveBtn = screen.getByRole("button", { name: "Zapisz jako alternatywę" });
+    fireEvent.click(saveBtn);
+
+    await waitFor(() =>
+      expect(addPunchlineMock).toHaveBeenCalledWith(7, "Propozycja 1", 2),
+    );
+  });
+
+  it("original joke content is not modified by proposal arrival or save", async () => {
+    const stream = captureStream();
+    addPunchlineMock.mockResolvedValue(
+      detail({ version: 3, content: "Pierwotna treść", punchlines: [punchline({ selected: true })] }),
+    );
+    renderDetails();
+    const field = await screen.findByLabelText("Treść żartu");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+
+    await act(async () => {
+      stream.callbacks.onProposal("Jakaś puenta");
+      await Promise.resolve();
+    });
+
+    // Original content unchanged.
+    expect(field).toHaveValue("Pierwotna treść");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz jako alternatywę" }));
+    await waitFor(() => expect(addPunchlineMock).toHaveBeenCalled());
+
+    // Still unchanged after the save response lands.
+    expect(field).toHaveValue("Pierwotna treść");
+  });
+
+  it("cancel button aborts the stream and stops further proposal updates", async () => {
+    const stream = captureStream();
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    expect(await screen.findByRole("button", { name: "Anuluj" })).toBeInTheDocument();
+
+    // handleCancelStream increments epoch and immediately sets idle — no need
+    // to wait for the mocked promise to reject.
+    fireEvent.click(screen.getByRole("button", { name: "Anuluj" }));
+
+    expect(screen.getByRole("button", { name: "Zaproponuj 3 puenty" })).toBeInTheDocument();
+
+    // Any late proposal callback after cancel must not render (epoch is stale).
+    await act(async () => {
+      stream.callbacks.onProposal("Spóźniona propozycja");
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("Spóźniona propozycja")).not.toBeInTheDocument();
+  });
+
+  it("SSE timeout event shows a Polish error message", async () => {
+    const stream = captureStream();
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+
+    await act(async () => {
+      stream.callbacks.onSseError("timeout");
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Przekroczono czas oczekiwania na propozycje.",
+    );
+  });
+
+  it("SSE limitExceeded event shows a Polish error message", async () => {
+    const stream = captureStream();
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+
+    await act(async () => {
+      stream.callbacks.onSseError("limitExceeded");
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Osiągnięto limit propozycji.");
+  });
+
+  it("SSE sourceFailed event shows a Polish error message", async () => {
+    const stream = captureStream();
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+
+    await act(async () => {
+      stream.callbacks.onSseError("sourceFailed");
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Błąd generowania propozycji. Spróbuj ponownie.",
+    );
+  });
+
+  it("network error shows a Polish error message without reconnecting", async () => {
+    const stream = captureStream();
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+
+    await act(async () => {
+      stream.fail(new TypeError("Network error"));
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Błąd sieci. Spróbuj ponownie.");
+    // No second call: exactly one stream was started.
+    expect(streamAlternateEndingsMock).toHaveBeenCalledOnce();
+  });
+
+  it("stream end does not trigger reconnect — streamAlternateEndings called exactly once", async () => {
+    const stream = captureStream();
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+
+    await act(async () => {
+      stream.callbacks.onEnd();
+      stream.end();
+      await Promise.resolve();
+    });
+
+    expect(streamAlternateEndingsMock).toHaveBeenCalledOnce();
+  });
+
+  it("401 from stream hands the expired session to App", async () => {
+    const stream = captureStream();
+    const { onSessionExpired } = renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+
+    await act(async () => {
+      stream.fail(new UnauthorizedError());
+      await Promise.resolve();
+    });
+
+    expect(onSessionExpired).toHaveBeenCalledOnce();
+  });
+
+  it("409 when saving a proposal shows the conflict message", async () => {
+    const stream = captureStream();
+    addPunchlineMock.mockRejectedValue(new VersionConflictError());
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+
+    await act(async () => {
+      stream.callbacks.onProposal("Propozycja konfliktu");
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz jako alternatywę" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(CONFLICT_MESSAGE);
+  });
+
+  it("stale proposals from a previous generation are not shown after a new stream starts", async () => {
+    const firstStream = captureStream();
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+
+    // A second stream starts, overriding the first.
+    captureStream();
+    fireEvent.click(screen.getByRole("button", { name: "Anuluj" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+
+    // The first stream's callback fires late — its epoch is stale.
+    await act(async () => {
+      firstStream.callbacks.onProposal("Stara propozycja");
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText("Stara propozycja")).not.toBeInTheDocument();
+  });
+
+  it("unmounting aborts the stream and suppresses any late callbacks", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const stream = captureStream();
+    const { view } = renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+
+    // Unmount while streaming.
+    view.unmount();
+
+    // Late callbacks must not cause React state-update warnings on the dead view.
+    await act(async () => {
+      stream.callbacks.onProposal("Propozycja po unmount");
+      await Promise.resolve();
+    });
+
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it("deduplicates save clicks: button disabled while saving, addPunchline called once per proposal", async () => {
+    const stream = captureStream();
+    let resolveAdd!: (value: JokeDetail) => void;
+    addPunchlineMock.mockReturnValueOnce(
+      new Promise<JokeDetail>((res) => { resolveAdd = res; }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+
+    await act(async () => {
+      stream.callbacks.onProposal("Propozycja dedup");
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz jako alternatywę" }));
+    // Button is now "Zapisywanie…" (disabled); a second click should not fire a
+    // second request.  React suppresses onClick on disabled buttons; and even if
+    // the event fires, the savingProposalSet guard rejects the duplicate.
+    expect(screen.getByRole("button", { name: "Zapisywanie…" })).toBeDisabled();
+    expect(addPunchlineMock).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      resolveAdd(detail({ version: 3, punchlines: [punchline({ selected: true })] }));
+      await Promise.resolve();
+    });
+
+    // After save, the proposal shows "Zapisano" and addPunchline was called only once.
+    expect(screen.getByText("Zapisano")).toBeInTheDocument();
+    expect(addPunchlineMock).toHaveBeenCalledOnce();
+  });
+
+  it("saving a proposal uses the current joke version and updates detail", async () => {
+    const stream = captureStream();
+    addPunchlineMock.mockResolvedValue(
+      detail({ version: 5, punchlines: [punchline({ id: 201, content: "Zapisana", selected: true })] }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+
+    await act(async () => {
+      stream.callbacks.onProposal("Zapisana");
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz jako alternatywę" }));
+    await waitFor(() => expect(addPunchlineMock).toHaveBeenCalledWith(7, "Zapisana", 2));
+
+    // The updated detail (version 5) is now in the view; next save uses it.
+    addPunchlineMock.mockResolvedValue(
+      detail({ version: 6, punchlines: [punchline({ selected: true })] }),
+    );
+    const punchlineField = screen.getByRole("textbox", { name: "Nowa puenta" });
+    fireEvent.change(punchlineField, { target: { value: "Ręczna puenta" } });
+    fireEvent.click(screen.getByRole("button", { name: "Dodaj puentę" }));
+    await waitFor(() => expect(addPunchlineMock).toHaveBeenLastCalledWith(7, "Ręczna puenta", 5));
   });
 });
