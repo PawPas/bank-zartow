@@ -2,7 +2,7 @@
 id: T-011
 epic: E-RX
 title: Szczegóły żartu konsumują strumień propozycji puent
-status: todo
+status: done
 depends_on: [T-010, T-018]
 manual_review: true
 ---

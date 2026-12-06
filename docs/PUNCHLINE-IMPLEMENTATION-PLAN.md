@@ -190,7 +190,7 @@ T-008 done (merge PR #13) + jawna zgoda D3 → T-012 todo
 | D-RX2 | Zatwierdzenie D3: ścieżka dostępu, limit kosztu, Commercial Terms | oczekuje |
 | D-RX3 | ~~Definicja tasków E2 (edytor planszy)~~ | **zamknięta** — decyzja JokeDetails 2026-12-05 |
 | D-RX4 | ~~Zatwierdzenie depends_on T-011~~ | **zamknięta** — set [T-010, T-018] w tym PR |
-| D-RX5 | Zatwierdzenie propozycji korekty SCOPE.md §E-RX (patrz §10) | oczekuje |
+| D-RX5 | Zatwierdzenie propozycji korekty SCOPE.md §E-RX (patrz §10) | **zamknięta** — właściciel zatwierdził 2026-12-06; zapis mechaniczny wykonany przez koordynatora (diff lokalny na branchu T-011) |
 
 ---
 

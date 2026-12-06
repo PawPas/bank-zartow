@@ -13,10 +13,12 @@ import {
   NotFoundError,
   requestMagicLink,
   selectPunchline,
+  streamAlternateEndings,
   TooManyRequestsError,
   UnauthorizedError,
   updateJoke,
   VersionConflictError,
+  type SseCallbacks,
 } from "./client.ts";
 
 function mockFetchResponse(response: Partial<Response>): void {
@@ -350,5 +352,162 @@ describe("confirmMagicLink", () => {
     mockFetchResponse({ ok: false, status: 429 });
 
     await expect(confirmMagicLink("tok")).rejects.toBeInstanceOf(TooManyRequestsError);
+  });
+});
+
+// ─── streamAlternateEndings ───────────────────────────────────────────────────
+
+function makeCallbacks(): { callbacks: SseCallbacks; onProposal: ReturnType<typeof vi.fn>; onSseError: ReturnType<typeof vi.fn>; onEnd: ReturnType<typeof vi.fn> } {
+  const onProposal = vi.fn();
+  const onSseError = vi.fn();
+  const onEnd = vi.fn();
+  return { callbacks: { onProposal, onSseError, onEnd }, onProposal, onSseError, onEnd };
+}
+
+/** Build a ReadableStream that emits raw SSE text as a single chunk. */
+function sseBodyFrom(events: Array<{ name: string; data: unknown }>): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  const text = events.map((e) => `event: ${e.name}\ndata: ${JSON.stringify(e.data)}\n\n`).join("");
+  return new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode(text));
+      controller.close();
+    },
+  });
+}
+
+/**
+ * Build a ReadableStream that emits the same SSE events but split into
+ * byte-level chunks that do not align with event or line boundaries.
+ * This exercises the incremental SSE parser.
+ */
+function sseBodyChunked(events: Array<{ name: string; data: unknown }>, chunkSize: number): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  const full = events.map((e) => `event: ${e.name}\ndata: ${JSON.stringify(e.data)}\n\n`).join("");
+  const bytes = encoder.encode(full);
+  return new ReadableStream({
+    start(controller) {
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        controller.enqueue(bytes.slice(i, i + chunkSize));
+      }
+      controller.close();
+    },
+  });
+}
+
+describe("streamAlternateEndings", () => {
+  it("calls onProposal for each proposal event and onEnd when the stream closes", async () => {
+    const { callbacks, onProposal, onEnd } = makeCallbacks();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: sseBodyFrom([
+        { name: "proposal", data: { text: "Propozycja 1" } },
+        { name: "proposal", data: { text: "Propozycja 2" } },
+      ]),
+    }));
+
+    await streamAlternateEndings(7, callbacks, new AbortController().signal);
+
+    expect(onProposal).toHaveBeenCalledTimes(2);
+    expect(onProposal).toHaveBeenNthCalledWith(1, "Propozycja 1");
+    expect(onProposal).toHaveBeenNthCalledWith(2, "Propozycja 2");
+    expect(onEnd).toHaveBeenCalledOnce();
+  });
+
+  it("GETs the correct SSE endpoint with credentials and Accept header", async () => {
+    const { callbacks } = makeCallbacks();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: sseBodyFrom([]),
+    }));
+
+    await streamAlternateEndings(42, callbacks, new AbortController().signal);
+
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toBe("/api/jokes/42/alternate-endings/stream");
+    expect(init?.credentials).toBe("include");
+    expect((init?.headers as Record<string, string>)["Accept"]).toBe("text/event-stream");
+  });
+
+  it("parses proposal events correctly when chunks split across SSE line boundaries", async () => {
+    const { callbacks, onProposal, onEnd } = makeCallbacks();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: sseBodyChunked(
+        [
+          { name: "proposal", data: { text: "Podzielona" } },
+          { name: "proposal", data: { text: "Propozycja" } },
+        ],
+        3, // 3-byte chunks guarantee splits inside event names and JSON
+      ),
+    }));
+
+    await streamAlternateEndings(7, callbacks, new AbortController().signal);
+
+    expect(onProposal).toHaveBeenCalledTimes(2);
+    expect(onProposal).toHaveBeenNthCalledWith(1, "Podzielona");
+    expect(onProposal).toHaveBeenNthCalledWith(2, "Propozycja");
+    expect(onEnd).toHaveBeenCalledOnce();
+  });
+
+  it("calls onSseError with the errorType from an error event", async () => {
+    const { callbacks, onSseError, onEnd } = makeCallbacks();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: sseBodyFrom([{ name: "error", data: { errorType: "timeout", message: "timed out" } }]),
+    }));
+
+    await streamAlternateEndings(7, callbacks, new AbortController().signal);
+
+    expect(onSseError).toHaveBeenCalledWith("timeout");
+    expect(onEnd).toHaveBeenCalledOnce();
+  });
+
+  it("throws UnauthorizedError on a 401 without calling any stream callback", async () => {
+    const { callbacks, onProposal, onSseError, onEnd } = makeCallbacks();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 401, body: null }));
+
+    await expect(streamAlternateEndings(7, callbacks, new AbortController().signal))
+      .rejects.toBeInstanceOf(UnauthorizedError);
+    expect(onProposal).not.toHaveBeenCalled();
+    expect(onSseError).not.toHaveBeenCalled();
+    expect(onEnd).not.toHaveBeenCalled();
+  });
+
+  it("throws NotFoundError on a 404", async () => {
+    const { callbacks } = makeCallbacks();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 404, body: null }));
+
+    await expect(streamAlternateEndings(7, callbacks, new AbortController().signal))
+      .rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("re-throws AbortError when the signal fires so the caller can distinguish cancel from failure", async () => {
+    const { callbacks } = makeCallbacks();
+    const abortError = new DOMException("The user aborted a request.", "AbortError");
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(abortError));
+
+    const abort = new AbortController();
+    abort.abort();
+
+    await expect(streamAlternateEndings(7, callbacks, abort.signal))
+      .rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("does not reconnect after the stream ends — fetch is called exactly once", async () => {
+    const { callbacks } = makeCallbacks();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: sseBodyFrom([{ name: "proposal", data: { text: "Jedyna" } }]),
+    }));
+
+    await streamAlternateEndings(7, callbacks, new AbortController().signal);
+
+    expect(fetch).toHaveBeenCalledOnce();
   });
 });

@@ -322,6 +322,110 @@ export async function confirmMagicLink(token: string): Promise<void> {
   }
 }
 
+/**
+ * Callbacks for {@link streamAlternateEndings}. Each named SSE event maps to
+ * one callback; {@link onEnd} fires when the server closes the stream normally.
+ */
+export interface SseCallbacks {
+  /** `event: proposal` — one per proposal text. */
+  onProposal: (text: string) => void;
+  /** `event: error` — errorType ∈ timeout, limitExceeded, proposalTooLong, sourceFailed, error. */
+  onSseError: (errorType: string) => void;
+  /** Stream closed normally by the server (no reconnect). */
+  onEnd: () => void;
+}
+
+/**
+ * Opens a fetch-based SSE connection to the alternate-endings stream endpoint
+ * and parses incoming `proposal` and `error` named events, calling the
+ * appropriate callback for each. The stream is bounded: no auto-reconnect
+ * happens after the server closes the connection.
+ *
+ * Throws {@link UnauthorizedError} on 401, {@link NotFoundError} on 404.
+ * Throws a plain `Error` on other non-ok statuses or network failure.
+ * Re-throws `AbortError` unchanged so the caller can distinguish user
+ * cancellation from a real failure.
+ */
+export async function streamAlternateEndings(
+  jokeId: number,
+  callbacks: SseCallbacks,
+  signal: AbortSignal,
+): Promise<void> {
+  const response = await fetch(`${baseUrl}/api/jokes/${jokeId}/alternate-endings/stream`, {
+    credentials: "include",
+    signal,
+    headers: { Accept: "text/event-stream" },
+  });
+
+  if (response.status === 401) throw new UnauthorizedError();
+  if (response.status === 404) throw new NotFoundError();
+  if (!response.ok) throw new Error(`Stream failed with status ${response.status}`);
+  if (!response.body) throw new Error("No response body");
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let textBuffer = "";
+  let currentEventName = "";
+  let currentData = "";
+
+  function dispatchCurrentEvent() {
+    if (currentData === "") {
+      currentEventName = "";
+      return;
+    }
+    if (currentEventName === "proposal") {
+      try {
+        const { text } = JSON.parse(currentData) as { text: string };
+        callbacks.onProposal(text);
+      } catch {}
+    } else if (currentEventName === "error") {
+      try {
+        const { errorType } = JSON.parse(currentData) as { errorType: string };
+        callbacks.onSseError(errorType);
+      } catch {}
+    }
+    currentEventName = "";
+    currentData = "";
+  }
+
+  function processLine(line: string) {
+    if (line === "") {
+      dispatchCurrentEvent();
+    } else if (line.startsWith("event:")) {
+      currentEventName = line.slice(6).trim();
+    } else if (line.startsWith("data:")) {
+      const lineData = line.slice(5).trim();
+      currentData = currentData === "" ? lineData : `${currentData}\n${lineData}`;
+    }
+    // id:, retry:, and comment lines are intentionally ignored.
+  }
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        if (textBuffer.length > 0) {
+          processLine(textBuffer.endsWith("\r") ? textBuffer.slice(0, -1) : textBuffer);
+        }
+        callbacks.onEnd();
+        return;
+      }
+      textBuffer += decoder.decode(value, { stream: true });
+      let pos = 0;
+      let lfPos: number;
+      while ((lfPos = textBuffer.indexOf("\n", pos)) !== -1) {
+        let line = textBuffer.slice(pos, lfPos);
+        if (line.endsWith("\r")) line = line.slice(0, -1);
+        processLine(line);
+        pos = lfPos + 1;
+      }
+      textBuffer = textBuffer.slice(pos);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export async function logout(): Promise<void> {
   const response = await fetch(`${baseUrl}/api/auth/logout`, {
     method: "POST",

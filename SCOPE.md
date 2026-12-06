@@ -105,7 +105,7 @@ Rozszerzenie funkcji AI z epiku 2 („zaproponuj 3 inne puenty”): propozycje p
 Zakres:
 - aplikacja pozostaje w modelu Spring MVC; reaktywne są wyłącznie: orkiestracja generowania (Reactor `Mono`/`Flux`), klient HTTP do dostawcy (`WebClient`) i strumieniowanie do przeglądarki (SSE)
 - niezależny od dostawcy port generowania propozycji oraz implementacja mock, na której działają testy i tryb lokalny bez realnego dostawcy
-- endpoint SSE strumieniujący kolejne propozycje; UI edytora pokazuje je stopniowo i pozwala ręcznie zapisać wybrane jako alternatywne puenty
+- endpoint SSE strumieniujący kolejne propozycje; UI widoku szczegółów żartu (JokeDetails) pokazuje je stopniowo i pozwala ręcznie zapisać wybrane jako alternatywne puenty
 - reguły: limit liczby i długości propozycji, timeout, anulowanie przy rozłączeniu, zgłaszanie błędów; wyczerpanie limitu lub błąd kończy strumień błędem
 - dostawca AI pozostaje do wskazania (patrz D3); przed podłączeniem realnego dostawcy wymagany jest spike techniczno-prawny i decyzja go/no-go
 
@@ -116,7 +116,7 @@ Poza zakresem:
 - zakładanie bez potwierdzenia, że dana subskrypcja, SDK lub hostowany dostęp dostawcy są dopuszczalne; rozstrzyga to spike, domyślnie fail-closed
 
 Kryteria akceptacji:
-- propozycje docierają do edytora stopniowo przez SSE, a nie dopiero po zakończeniu generowania
+- propozycje docierają do widoku szczegółów żartu (JokeDetails) stopniowo przez SSE, a nie dopiero po zakończeniu generowania
 - rozłączenie klienta anuluje generowanie; timeout i błąd są zgłaszane, nie przemilczane
 - oryginalna i wybrana puenta pozostają nienaruszone; zapis propozycji następuje tylko na decyzję użytkownika
 - testy obejmują anulowanie, timeout, limity i błędy, a ścieżka testowa jest niezależna od realnego dostawcy (mock/zaślepka)
