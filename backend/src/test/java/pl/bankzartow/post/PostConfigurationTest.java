@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import reactor.test.StepVerifier;
 
 /**
@@ -55,6 +56,51 @@ class PostConfigurationTest {
         AlternateEndingsGenerator result = configuration.anthropicAlternateEndingsGenerator(
                 anthropicProps, PROPERTIES, "test-api-key");
         assertThat(result).isInstanceOf(AnthropicAlternateEndingsGenerator.class);
+    }
+
+    // ---- Spring wiring via ApplicationContextRunner (F2) ----
+
+    @Test
+    void springContextDefaultsToMockWhenAnthropicDisabled() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(PostConfiguration.class)
+                .run(ctx -> {
+                    assertThat(ctx).hasSingleBean(AlternateEndingsGenerator.class);
+                    assertThat(ctx.getBean(AlternateEndingsGenerator.class))
+                            .isInstanceOf(MockAlternateEndingsGenerator.class);
+                });
+    }
+
+    @Test
+    void springContextRegistersExactlyOneAnthropicBeanWhenEnabledWithKey() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(PostConfiguration.class)
+                .withPropertyValues(
+                        "app.post.anthropic.enabled=true",
+                        "ANTHROPIC_API_KEY=test-wiring-key")
+                .run(ctx -> {
+                    assertThat(ctx).hasSingleBean(AlternateEndingsGenerator.class);
+                    assertThat(ctx.getBean(AlternateEndingsGenerator.class))
+                            .isInstanceOf(AnthropicAlternateEndingsGenerator.class);
+                });
+    }
+
+    @Test
+    void springContextFailsWhenAnthropicEnabledAndKeyMissing() {
+        // Empty key triggers isBlank() check → IllegalStateException at bean creation.
+        new ApplicationContextRunner()
+                .withUserConfiguration(PostConfiguration.class)
+                .withPropertyValues(
+                        "app.post.anthropic.enabled=true",
+                        "ANTHROPIC_API_KEY=")
+                .run(ctx -> {
+                    assertThat(ctx).hasFailed();
+                    Throwable root = ctx.getStartupFailure();
+                    while (root.getCause() != null) root = root.getCause();
+                    assertThat(root)
+                            .isInstanceOf(IllegalStateException.class)
+                            .hasMessageContaining("ANTHROPIC_API_KEY");
+                });
     }
 
     @Test

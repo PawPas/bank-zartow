@@ -130,8 +130,7 @@ public class AnthropicAlternateEndingsGenerator implements AlternateEndingsGener
                     if ("end_turn".equals(stopReason)) {
                         state[0] = STATE_END_TURN_ACCEPTED;
                     } else {
-                        sink.error(new RuntimeException(
-                                "Anthropic unacceptable stop_reason: " + stopReason));
+                        sink.error(new RuntimeException("Anthropic unacceptable stop_reason"));
                     }
                 }
             } catch (Exception e) {
@@ -141,6 +140,15 @@ public class AnthropicAlternateEndingsGenerator implements AlternateEndingsGener
         }
 
         if ("message_stop".equals(eventName)) {
+            String stopData = event.data();
+            if (stopData != null && !stopData.isBlank()) {
+                try {
+                    JSON_MAPPER.readTree(stopData);
+                } catch (Exception e) {
+                    sink.error(new RuntimeException("Failed to parse Anthropic message_stop data"));
+                    return;
+                }
+            }
             if (state[0] == STATE_END_TURN_ACCEPTED) {
                 state[0] = STATE_FULLY_TERMINATED;
             } else {
@@ -187,7 +195,8 @@ public class AnthropicAlternateEndingsGenerator implements AlternateEndingsGener
                 sink.next(new AlternateEnding(line));
             }
         }
-        if (buf.codePointCount(0, buf.length()) > maxLen) {
+        String bufPreview = normalize(buf.toString());
+        if (!bufPreview.isBlank() && bufPreview.codePointCount(0, bufPreview.length()) > maxLen) {
             sink.error(new RuntimeException(
                     "Anthropic response accumulating line exceeds maximum length"));
         }
@@ -202,7 +211,7 @@ public class AnthropicAlternateEndingsGenerator implements AlternateEndingsGener
 
     /** Strips leading "1. " / "1) " numbering; requires explicit punctuation after the digit. */
     static String normalize(String line) {
-        return line.strip().replaceFirst("^\\d+[.)]+\\s*", "").strip();
+        return line.strip().replaceFirst("^\\d+[.)]+\\s+", "").strip();
     }
 
     /**
@@ -213,7 +222,12 @@ public class AnthropicAlternateEndingsGenerator implements AlternateEndingsGener
         if (error instanceof WebClientRequestException) {
             return new RuntimeException("Anthropic connection failed");
         }
-        return error;
+        String msg = error.getMessage();
+        if (msg != null && msg.startsWith("Anthropic ")) {
+            // Safe message produced by our own onStatus handler — drop cause chain.
+            return new RuntimeException(msg);
+        }
+        return new RuntimeException("Anthropic stream error");
     }
 
     private Map<String, Object> buildRequestBody(AlternateEndingsRequest request) {
