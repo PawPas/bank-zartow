@@ -5,6 +5,7 @@ import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -83,6 +84,29 @@ public class JokeController {
     public JokeDetail selectPunchline(@PathVariable long id, @PathVariable long pid,
             @Valid @RequestBody SelectPunchlineRequest request) {
         return punchlineService.selectPunchline(id, pid, request.version());
+    }
+
+    /**
+     * Sets or updates the split boundary (Unicode code-point offset). Returns the full
+     * {@link JokeDetail} with the updated {@code punchlineStart} and bumped version.
+     */
+    @PatchMapping("/{id}/split")
+    public JokeDetail setSplit(@PathVariable long id,
+            @Valid @RequestBody SetSplitRequest request) {
+        Joke joke = service.setSplit(id, request.punchlineStart(), request.version());
+        return JokeDetail.from(joke, punchlineService.findByJokeId(id));
+    }
+
+    /**
+     * Removes the split boundary atomically. Returns the full {@link JokeDetail}
+     * with {@code punchlineStart: null} and a bumped version. {@code selectedAlternative}
+     * is not changed.
+     */
+    @DeleteMapping("/{id}/split")
+    public JokeDetail clearSplit(@PathVariable long id,
+            @Valid @RequestBody ClearSplitRequest request) {
+        Joke joke = service.clearSplit(id, request.version());
+        return JokeDetail.from(joke, punchlineService.findByJokeId(id));
     }
 
     /**

@@ -2,7 +2,7 @@
 id: T-027
 epic: E1
 title: Opcjonalny ręczny podział żartu na wstęp i oryginalną puentę
-status: blocked
+status: done
 depends_on: [T-018, T-011]
 manual_review: true
 ---
@@ -238,15 +238,5 @@ przed startem implementacji. Zależne KA i testy są oznaczone `[D-27-X]`.
 
 ## Blokada
 
-Funkcja, którą realizuje ten task (ręczny podział treści żartu w E1), **nie jest jeszcze
-w `SCOPE.md`** — reguła §8 SCOPE.md stanowi, że zakres zmienia wyłącznie właściciel.
-Implementacja nie może ruszyć przed zatwierdzeniem i wprowadzeniem przez właściciela
-zmiany opisanej w `docs/JOKE-SPLIT-SCOPE-PROPOSAL.md`.
-
-Ponadto trzy decyzje projektowe (D-27-1, D-27-2, D-27-3) wymagają rozstrzygnięcia przez
-właściciela przed ustaleniem ostatecznych kryteriów akceptacji i testów zależnych
-(patrz sekcja „Decyzje do podjęcia przez właściciela").
-
-Warunki do odblokowania:
-1. Właściciel zatwierdza `docs/JOKE-SPLIT-SCOPE-PROPOSAL.md` i wprowadza zmianę do `SCOPE.md`.
-2. Właściciel rozstrzyga D-27-1, D-27-2, D-27-3.
+Odblokowany 2026-12-07: właściciel zatwierdził rozszerzenie SCOPE.md (1 punkt zakresu + 1 KA w E1)
+oraz rozstrzygnął D-27-1 = „PUT czyści split", D-27-2 = opcja (a), D-27-3 = Unicode code points.

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   addPunchline,
+  clearSplit,
   deleteJoke,
   fetchJokeDetail,
   NotFoundError,
   selectPunchline,
+  setSplit,
   streamAlternateEndings,
   UnauthorizedError,
   updateJoke,
@@ -39,12 +41,36 @@ function sseErrorToPolish(errorType: string): string {
   }
 }
 
+/** Converts a UTF-16 code-unit offset to a Unicode code-point count (D-27-3). */
+function utf16ToCodePoints(str: string, utf16Offset: number): number {
+  let count = 0;
+  let i = 0;
+  while (i < utf16Offset && i < str.length) {
+    const cp = str.codePointAt(i)!;
+    count++;
+    i += cp > 0xffff ? 2 : 1;
+  }
+  return count;
+}
+
+/** Converts a Unicode code-point count to a UTF-16 code-unit offset (D-27-3). */
+function codePointsToUtf16(str: string, codePoints: number): number {
+  let count = 0;
+  let i = 0;
+  while (count < codePoints && i < str.length) {
+    const cp = str.codePointAt(i)!;
+    i += cp > 0xffff ? 2 : 1;
+    count++;
+  }
+  return i;
+}
+
 /**
- * Details of a single joke with in-place content editing, deletion, and
- * management of alternate punchlines (mobile-first, Polish texts). Every
- * modifying call carries the version the view last saw; a 409 shows a conflict
- * message with an explicit refresh, so concurrent edits are never overwritten
- * silently.
+ * Details of a single joke with in-place content editing, deletion,
+ * optional split boundary setting (T-027), and management of alternate
+ * punchlines (mobile-first, Polish texts). Every modifying call carries
+ * the version the view last saw; a 409 shows a conflict message with an
+ * explicit refresh, so concurrent edits are never overwritten silently.
  */
 export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDetailsProps) {
   const [detail, setDetail] = useState<JokeDetail | null>(null);
@@ -56,6 +82,11 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"saving" | "deleting" | null>(null);
   const [busyPunchline, setBusyPunchline] = useState<"adding" | number | null>(null);
+  const [busySplit, setBusySplit] = useState<"setting" | "clearing" | null>(null);
+
+  // Split picker state
+  const [splitMode, setSplitMode] = useState(false);
+  const [splitSelectionStart, setSplitSelectionStart] = useState<number | null>(null);
 
   // SSE stream state — independent of busyPunchline so proposal saves
   // don't block the punchline-add form or the main editing area.
@@ -94,8 +125,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
   }, [jokeId]);
 
   // Monotonic token for reads: a GET response (success or failure) is applied
-  // only if no newer read and no save/delete started after it. A stale read
-  // landing late would otherwise overwrite a fresher version and the draft.
+  // only if no newer read and no save/delete started after it.
   const readEpoch = useRef(0);
 
   // Latest committed draft, so a refresh can tell whether the user typed while
@@ -104,6 +134,16 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
   useEffect(() => {
     draftRef.current = draft;
   }, [draft]);
+
+  function invalidateStream() {
+    streamEpoch.current++;
+    streamAbort.current?.abort();
+    setStreamStatus("idle");
+    setStreamError(null);
+    setProposals([]);
+    setSavedProposalSet(new Set());
+    setSavingProposalSet(new Set());
+  }
 
   const load = useCallback(async () => {
     const epoch = ++readEpoch.current;
@@ -247,22 +287,22 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     }
     setActionError(null);
     setBusy("saving");
-    // Any read still in flight is stale from now on: applied after this save,
-    // it would roll the version and the draft back.
+    // Any read still in flight is stale from now on.
     readEpoch.current += 1;
-    // The field stays editable while the PUT is in flight, so by the time the
-    // response lands the draft may already be newer than what was sent.
     const sentContent = draft;
+    const hadSplit = detail.punchlineStart !== null;
     try {
       const updated = await updateJoke(jokeId, sentContent, detail.version);
       if (!mounted.current) {
         return;
       }
-      // Track the bumped version so the next save does not falsely conflict.
       setDetail(updated);
-      // Only a draft still equal to the sent content is replaced by the saved
-      // (normalized) one; a newer draft typed meanwhile must never be erased.
       setDraft((current) => (current === sentContent ? updated.content : current));
+      // D-27-1: content save clears the split on the backend; invalidate the
+      // stale stream whose proposals were based on the old split boundary.
+      if (hadSplit) {
+        invalidateStream();
+      }
     } catch (cause) {
       if (!mounted.current) {
         return;
@@ -281,8 +321,6 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     }
     setActionError(null);
     setBusy("deleting");
-    // Same as in handleSave: a read still in flight must not land after the
-    // delete and resurrect the view's state.
     readEpoch.current += 1;
     try {
       await deleteJoke(jokeId, detail.version);
@@ -309,8 +347,6 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     }
     setActionError(null);
     setBusyPunchline("adding");
-    // Invalidate any in-flight GET: its stale response must not overwrite the
-    // version the add operation is about to bump.
     readEpoch.current += 1;
     const sentDraft = punchlineDraft;
     try {
@@ -319,7 +355,6 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
         return;
       }
       setDetail(updated);
-      // Clear only an unchanged draft; a newer draft typed while in flight survives.
       setPunchlineDraft((current) => (current === sentDraft ? "" : current));
     } catch (cause) {
       if (!mounted.current) {
@@ -358,6 +393,44 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     }
   }
 
+  async function handleConfirmSplit() {
+    if (detail === null || splitSelectionStart === null) return;
+    setActionError(null);
+    setBusySplit("setting");
+    readEpoch.current += 1;
+    invalidateStream();
+    try {
+      const updated = await setSplit(jokeId, splitSelectionStart, detail.version);
+      if (!mounted.current) return;
+      setDetail(updated);
+      setSplitMode(false);
+      setSplitSelectionStart(null);
+    } catch (cause) {
+      if (!mounted.current) return;
+      handleModifyError(cause);
+    } finally {
+      if (mounted.current) setBusySplit(null);
+    }
+  }
+
+  async function handleClearSplit() {
+    if (detail === null) return;
+    setActionError(null);
+    setBusySplit("clearing");
+    readEpoch.current += 1;
+    invalidateStream();
+    try {
+      const updated = await clearSplit(jokeId, detail.version);
+      if (!mounted.current) return;
+      setDetail(updated);
+    } catch (cause) {
+      if (!mounted.current) return;
+      handleModifyError(cause);
+    } finally {
+      if (mounted.current) setBusySplit(null);
+    }
+  }
+
   if (notFound) {
     return (
       <section className="joke-details">
@@ -392,7 +465,22 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     );
   }
 
-  const anyBusy = busy !== null || busyPunchline !== null;
+  const anyBusy = busy !== null || busyPunchline !== null || busySplit !== null;
+  const selectedAlt = detail.punchlines.find((p) => p.selected) ?? null;
+  const contentCodePoints = utf16ToCodePoints(detail.content, detail.content.length);
+  const draftMatchesContent = draft === detail.content;
+
+  // Active code-point offset for preview: picker selection (in split mode) or
+  // the stored split boundary (outside split mode).
+  const activeSplitCp = splitMode ? splitSelectionStart : detail.punchlineStart;
+  const splitIntro =
+    activeSplitCp !== null
+      ? detail.content.substring(0, codePointsToUtf16(detail.content, activeSplitCp))
+      : null;
+  const splitEnding =
+    activeSplitCp !== null
+      ? detail.content.substring(codePointsToUtf16(detail.content, activeSplitCp))
+      : null;
 
   return (
     <section className="joke-details">
@@ -423,6 +511,11 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
           <br />
           Zaktualizowano: {new Date(detail.updatedAt).toLocaleString("pl-PL")}
         </p>
+        {detail.punchlineStart !== null && (
+          <p className="split-clear-warning">
+            Uwaga: zapisanie zmian treści usunie istniejący podział.
+          </p>
+        )}
         <div className="joke-actions">
           <button type="submit" disabled={anyBusy}>
             {busy === "saving" ? "Zapisywanie…" : "Zapisz"}
@@ -440,6 +533,121 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
           </button>
         </div>
       </form>
+
+      <section className="joke-split" aria-label="Podział żartu">
+        <h3>Podział na wstęp i puentę</h3>
+        {!splitMode && (
+          <>
+            {detail.punchlineStart === null ? (
+              draftMatchesContent ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSplitMode(true);
+                    setSplitSelectionStart(null);
+                  }}
+                  disabled={anyBusy}
+                >
+                  Ustaw podział
+                </button>
+              ) : (
+                <p className="split-guard">Zapisz zmiany treści, aby ustawić podział.</p>
+              )
+            ) : (
+              <>
+                <div className="split-preview" aria-label="Podgląd podziału">
+                  <p>
+                    <strong>Wstęp:</strong> {splitIntro}
+                  </p>
+                  {selectedAlt !== null ? (
+                    <p>
+                      <strong>Podgląd z wybraną puentą:</strong> {splitIntro}
+                      {selectedAlt.content}
+                    </p>
+                  ) : (
+                    <p className="split-hint">Brak wybranej puenty alternatywnej.</p>
+                  )}
+                </div>
+                <div className="split-actions">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSplitMode(true);
+                      setSplitSelectionStart(detail.punchlineStart);
+                    }}
+                    disabled={anyBusy || !draftMatchesContent}
+                  >
+                    Zmień podział
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleClearSplit()}
+                    disabled={anyBusy}
+                  >
+                    {busySplit === "clearing" ? "Usuwanie podziału…" : "Usuń podział"}
+                  </button>
+                </div>
+              </>
+            )}
+          </>
+        )}
+
+        {splitMode && (
+          <div className="split-picker" aria-label="Wybór granicy podziału">
+            <p>Kliknij w obszarze treści, aby zaznaczyć granicę między wstępem a puentą.</p>
+            <textarea
+              aria-label="Treść żartu (wybór podziału)"
+              rows={6}
+              readOnly
+              value={detail.content}
+              onSelect={(e) => {
+                const utf16Pos = e.currentTarget.selectionStart;
+                const cp = utf16ToCodePoints(detail.content, utf16Pos);
+                if (cp >= 1 && cp < contentCodePoints) {
+                  setSplitSelectionStart(cp);
+                } else {
+                  setSplitSelectionStart(null);
+                }
+              }}
+            />
+            {splitSelectionStart !== null && splitIntro !== null && splitEnding !== null && (
+              <div className="split-preview" aria-label="Podgląd podziału">
+                <p>
+                  <strong>Wstęp:</strong> {splitIntro}
+                </p>
+                <p>
+                  <strong>Puenta:</strong> {splitEnding}
+                </p>
+                {selectedAlt !== null && (
+                  <p>
+                    <strong>Podgląd z wybraną puentą:</strong> {splitIntro}
+                    {selectedAlt.content}
+                  </p>
+                )}
+              </div>
+            )}
+            <div className="split-picker-actions">
+              <button
+                type="button"
+                onClick={() => void handleConfirmSplit()}
+                disabled={splitSelectionStart === null || busySplit === "setting"}
+              >
+                {busySplit === "setting" ? "Ustawianie…" : "Potwierdź podział"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSplitMode(false);
+                  setSplitSelectionStart(null);
+                }}
+                disabled={busySplit === "setting"}
+              >
+                Anuluj
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
 
       <section className="punchline-list" aria-label="Puenty alternatywne">
         <h3>Puenty alternatywne</h3>
@@ -483,6 +691,13 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
             DEMO
           </span>
         </h3>
+
+        {detail.punchlineStart === null && (
+          <p className="split-nudge">
+            Wskazówka: oznacz granicę żartu w sekcji podziału, aby AI lepiej dostosowało
+            propozycje.
+          </p>
+        )}
 
         {streamStatus !== "streaming" && (
           <button type="button" onClick={() => void handleStartStream()}>

@@ -95,4 +95,44 @@ public class JokeService {
         }
         repository.delete(joke);
     }
+
+    /**
+     * Sets or updates the split boundary for a joke. The offset is in Unicode code
+     * points (D-27-3) and must satisfy {@code 1 ≤ punchlineStart < codePointCount(content)}
+     * so both intro and original ending are non-empty.
+     *
+     * @throws JokeNotFoundException if no joke with this id exists
+     * @throws JokeVersionConflictException if {@code expectedVersion} is stale
+     * @throws InvalidSplitOffsetException if the offset is out of range
+     */
+    @Transactional
+    public Joke setSplit(long id, int punchlineStart, long expectedVersion) {
+        Joke joke = repository.findById(id).orElseThrow(() -> new JokeNotFoundException(id));
+        if (joke.getVersion() != expectedVersion) {
+            throw new JokeVersionConflictException(id, expectedVersion, joke.getVersion());
+        }
+        String content = joke.getContent();
+        int codePointLength = content.codePointCount(0, content.length());
+        if (punchlineStart < 1 || punchlineStart >= codePointLength) {
+            throw new InvalidSplitOffsetException(punchlineStart, codePointLength);
+        }
+        joke.setPunchlineStart(punchlineStart, Instant.now());
+        return joke;
+    }
+
+    /**
+     * Removes the split boundary. Returns the updated joke with a bumped version.
+     *
+     * @throws JokeNotFoundException if no joke with this id exists
+     * @throws JokeVersionConflictException if {@code expectedVersion} is stale
+     */
+    @Transactional
+    public Joke clearSplit(long id, long expectedVersion) {
+        Joke joke = repository.findById(id).orElseThrow(() -> new JokeNotFoundException(id));
+        if (joke.getVersion() != expectedVersion) {
+            throw new JokeVersionConflictException(id, expectedVersion, joke.getVersion());
+        }
+        joke.clearPunchlineStart(Instant.now());
+        return joke;
+    }
 }

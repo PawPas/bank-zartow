@@ -58,8 +58,7 @@ public class AlternateEndingSseController {
                 produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@PathVariable long id) {
         Joke joke = jokeService.get(id);
-        AlternateEndingsRequest request = new AlternateEndingsRequest(
-                joke.getContent(), joke.getContent());
+        AlternateEndingsRequest request = buildRequest(joke);
 
         SseEmitter emitter = new SseEmitter(0L); // timeout managed by AlternateEndingsService
 
@@ -78,6 +77,24 @@ public class AlternateEndingSseController {
         emitter.onError(ignored -> subscription.dispose());
 
         return emitter;
+    }
+
+    /**
+     * Builds the generation request from the joke's current state.
+     * When split is set: extracts actual intro and original ending (D-27-3: code points).
+     * When split is not set: uses full content as intro and empty string as originalEnding
+     * (D-27-2 option a — generation remains available; UI shows a soft nudge).
+     */
+    private static AlternateEndingsRequest buildRequest(Joke joke) {
+        String content = joke.getContent();
+        Integer splitStart = joke.getPunchlineStart();
+        if (splitStart == null) {
+            return new AlternateEndingsRequest(content, "");
+        }
+        int utf16Offset = content.offsetByCodePoints(0, splitStart);
+        String intro = content.substring(0, utf16Offset);
+        String originalEnding = content.substring(utf16Offset);
+        return new AlternateEndingsRequest(intro, originalEnding);
     }
 
     private static void sendProposal(SseEmitter emitter, AlternateEnding ending) {

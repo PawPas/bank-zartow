@@ -54,12 +54,18 @@ Zakres:
 - statusy: pomysł, do poprawy, gotowy, opublikowany
 - zapis alternatywnych puent do jednego żartu, z oznaczeniem wybranej
 - lista z filtrowaniem po tagu i statusie, edycja i usuwanie
+- opcjonalne ręczne oznaczenie granicy między wstępem a oryginalną puentą przez
+  zaznaczenie końcowego fragmentu w widoku szczegółów żartu (JokeDetails);
+  bez automatycznego cięcia i bez AI; szybkie dodawanie pozostaje ważne bez podziału
 
 Kryteria akceptacji:
 - dodanie żartu z telefonu wymaga najwyżej dwóch dotknięć poza wpisaniem treści
 - żart może mieć wiele tagów i wiele puent, dokładnie jedna puenta jest wybrana
 - filtry po tagu i statusie działają łącznie
 - dane przetrwają restart aplikacji
+- gdy podział jest ustawiony, widok szczegółów żartu pokazuje podgląd wstępu z
+  wybraną alternatywną puentą; `joke.content` nie jest modyfikowany; brak podziału
+  nie blokuje żadnej dotychczasowej funkcji
 
 Doprecyzowanie (zatwierdzone przez właściciela 2026-11-02; nie zmienia powyższych kryteriów, tylko je uszczegóławia):
 - Treść żartu to kompletny oryginał. Puenty alternatywne są opcjonalne i nigdy nie nadpisują oryginału.
