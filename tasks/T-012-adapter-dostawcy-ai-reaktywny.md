@@ -39,5 +39,10 @@ Task jest zablokowany do czasu: (1) rekomendacji `go` w `docs/RX-SPIKE.md` z T-0
 Decyzja D3 (właściciel, 2026-12-07): Anthropic Messages API, klucz API Console
 finansowany kredytami planu Max ($100/miesiąc), limit obszaru roboczego
 $10/miesiąc, bez auto-reloadu, bez fallbacku. Model: `claude-haiku-5-5`.
-Dowód go: `docs/RX-SPIKE.md` v2 (ten PR). Bramka repozytorium: T-008 merged
-do `main`. Bramka właściciela: lista kontrolna aktywacji w sekcji 7 spika.
+Dowód go: `docs/RX-SPIKE.md` v2.1 (PR#33).
+
+Implementacja (zaślepka HTTP, bez realnego dostawcy) może startować po merge
+PR#33 do `main` (T-008 done) i T-009 done na main (już spełnione: PR#14).
+Aktywacja produkcyjna (klucz Railway, limit workspace, dostępność modelu)
+wymagana przed deployment z realnym dostawcą; nie blokuje implementacji na
+zaślepce. Szczegóły: `docs/RX-SPIKE.md`, sekcja 7.
