@@ -16,7 +16,7 @@ import {
   streamAlternateEndings,
   TooManyRequestsError,
   UnauthorizedError,
-  updateJoke,
+  updateEditorFields,
   VersionConflictError,
   type SseCallbacks,
 } from "./client.ts";
@@ -166,39 +166,39 @@ describe("fetchJokeDetail", () => {
   });
 });
 
-describe("updateJoke", () => {
-  it("PUTs the content and version as JSON with the CSRF header", async () => {
+describe("updateEditorFields", () => {
+  it("PUTs intro, ending and version as JSON with the CSRF header", async () => {
     document.cookie = "XSRF-TOKEN=tok-abc";
-    const updated = { ...detail, content: "Nowa treść", version: 3 };
+    const updated = { ...detail, content: "WstepPuenta", punchlineStart: 5, version: 3 };
     mockFetchResponse({ ok: true, status: 200, json: async () => updated });
 
-    const result = await updateJoke(7, "Nowa treść", 2);
+    const result = await updateEditorFields(7, "Wstep", "Puenta", 2);
 
     expect(result).toEqual(updated);
     const [url, init] = vi.mocked(fetch).mock.calls[0];
-    expect(url).toBe("/api/jokes/7");
+    expect(url).toBe("/api/jokes/7/editor");
     expect(init?.method).toBe("PUT");
     expect((init?.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
     expect((init?.headers as Record<string, string>)["X-XSRF-TOKEN"]).toBe("tok-abc");
-    expect(init?.body).toBe(JSON.stringify({ content: "Nowa treść", version: 2 }));
+    expect(init?.body).toBe(JSON.stringify({ intro: "Wstep", ending: "Puenta", version: 2 }));
   });
 
   it("throws VersionConflictError on a 409", async () => {
     mockFetchResponse({ ok: false, status: 409 });
 
-    await expect(updateJoke(7, "x", 0)).rejects.toBeInstanceOf(VersionConflictError);
+    await expect(updateEditorFields(7, "x", "", 0)).rejects.toBeInstanceOf(VersionConflictError);
   });
 
   it("throws NotFoundError on a 404", async () => {
     mockFetchResponse({ ok: false, status: 404 });
 
-    await expect(updateJoke(7, "x", 0)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(updateEditorFields(7, "x", "", 0)).rejects.toBeInstanceOf(NotFoundError);
   });
 
   it("throws UnauthorizedError on a 401", async () => {
     mockFetchResponse({ ok: false, status: 401 });
 
-    await expect(updateJoke(7, "x", 0)).rejects.toBeInstanceOf(UnauthorizedError);
+    await expect(updateEditorFields(7, "x", "", 0)).rejects.toBeInstanceOf(UnauthorizedError);
   });
 });
 

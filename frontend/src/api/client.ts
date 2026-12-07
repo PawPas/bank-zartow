@@ -184,22 +184,25 @@ export async function fetchJokeDetail(id: number): Promise<JokeDetail> {
 }
 
 /**
- * Replaces a joke's content. `version` is the optimistic-lock version the UI
- * last saw; a stale one surfaces as {@link VersionConflictError}.
+ * Atomically saves the two editor fields (intro and ending). The backend
+ * derives {@code content = intro + ending} and sets {@code punchlineStart}
+ * from {@code codePointCount(intro)} when ending is non-empty, or clears it
+ * when ending is empty. Returns the updated {@link JokeDetail}.
  */
-export async function updateJoke(
-  id: number,
-  content: string,
-  version: number,
+export async function updateEditorFields(
+  jokeId: number,
+  intro: string,
+  ending: string,
+  jokeVersion: number,
 ): Promise<JokeDetail> {
-  const response = await fetch(`${baseUrl}/api/jokes/${id}`, {
+  const response = await fetch(`${baseUrl}/api/jokes/${jokeId}/editor`, {
     method: "PUT",
     credentials: "include",
     headers: {
       "Content-Type": "application/json",
       ...csrfHeaders(),
     },
-    body: JSON.stringify({ content, version }),
+    body: JSON.stringify({ intro, ending, version: jokeVersion }),
   });
   if (!response.ok) {
     throwForJokeStatus(response.status);
@@ -255,54 +258,6 @@ export async function selectPunchline(
       body: JSON.stringify({ version: jokeVersion }),
     },
   );
-  if (!response.ok) {
-    throwForJokeStatus(response.status);
-  }
-  return (await response.json()) as JokeDetail;
-}
-
-/**
- * Sets the split boundary (Unicode code-point offset) for a joke.
- * `punchlineStart` must satisfy 1 ≤ value < codePointCount(content).
- * Returns the updated {@link JokeDetail} with the bumped version.
- */
-export async function setSplit(
-  jokeId: number,
-  punchlineStart: number,
-  jokeVersion: number,
-): Promise<JokeDetail> {
-  const response = await fetch(`${baseUrl}/api/jokes/${jokeId}/split`, {
-    method: "PATCH",
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      ...csrfHeaders(),
-    },
-    body: JSON.stringify({ punchlineStart, version: jokeVersion }),
-  });
-  if (!response.ok) {
-    throwForJokeStatus(response.status);
-  }
-  return (await response.json()) as JokeDetail;
-}
-
-/**
- * Clears the split boundary atomically. Returns the updated {@link JokeDetail}
- * with {@code punchlineStart: null} and a bumped version.
- */
-export async function clearSplit(
-  jokeId: number,
-  jokeVersion: number,
-): Promise<JokeDetail> {
-  const response = await fetch(`${baseUrl}/api/jokes/${jokeId}/split`, {
-    method: "DELETE",
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      ...csrfHeaders(),
-    },
-    body: JSON.stringify({ version: jokeVersion }),
-  });
   if (!response.ok) {
     throwForJokeStatus(response.status);
   }
