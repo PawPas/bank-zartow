@@ -2,7 +2,7 @@
 id: T-012
 epic: E-RX
 title: Reaktywny adapter realnego dostawcy AI (za bramką go/no-go)
-status: blocked
+status: done
 depends_on: [T-008, T-009]
 manual_review: true
 ---
@@ -22,11 +22,11 @@ Podłączyć realnego dostawcę AI pod port z T-009 przy użyciu reaktywnego `We
 - jakiekolwiek obejście braku decyzji go lub braku zgody właściciela
 
 ## Kryteria akceptacji
-- [ ] adapter woła dostawcę przez `WebClient` i mapuje jego strumień na `Flux` propozycji
-- [ ] konfiguracja dostawcy pochodzi tylko ze zmiennych środowiskowych; repo nie zawiera sekretów
-- [ ] błąd/limit/niedostępność dostawcy kończy strumień błędem bez automatycznego fallbacku
-- [ ] reguły timeoutu i anulowania działają tak samo jak dla implementacji mock
-- [ ] testy nie wymagają realnego dostawcy — ścieżka testowa używa mocka/zaślepki HTTP
+- [x] adapter woła dostawcę przez `WebClient` i mapuje jego strumień na `Flux` propozycji
+- [x] konfiguracja dostawcy pochodzi tylko ze zmiennych środowiskowych; repo nie zawiera sekretów
+- [x] błąd/limit/niedostępność dostawcy kończy strumień błędem bez automatycznego fallbacku
+- [x] reguły timeoutu i anulowania działają tak samo jak dla implementacji mock
+- [x] testy nie wymagają realnego dostawcy — ścieżka testowa używa mocka/zaślepki HTTP
 
 ## Testy
 - test jednostkowy/integracyjny z zaślepką HTTP (bez realnego dostawcy): mapowanie strumienia na `Flux`

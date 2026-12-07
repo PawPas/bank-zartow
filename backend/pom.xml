@@ -74,10 +74,31 @@
             <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- WebClient (reactive HTTP client) for the Anthropic adapter (T-012). The application
+             stays on Spring MVC; only the outgoing HTTP connection to Anthropic uses Reactor/Netty.
+             spring-webflux provides WebClient and the SSE codec; reactor-netty-http provides the
+             HTTP connector with the best SSE streaming support. -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-webflux</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.projectreactor.netty</groupId>
+            <artifactId>reactor-netty-http</artifactId>
+        </dependency>
+
         <!-- StepVerifier (incl. virtual-time support) for the reactive core tests. -->
         <dependency>
             <groupId>io.projectreactor</groupId>
             <artifactId>reactor-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- MockWebServer: lightweight HTTP stub server for testing WebClient without a real
+             Anthropic API call. Version is managed by the Spring Boot BOM (OkHttp3). -->
+        <dependency>
+            <groupId>com.squareup.okhttp3</groupId>
+            <artifactId>mockwebserver</artifactId>
+            <version>4.12.0</version>
             <scope>test</scope>
         </dependency>
         <dependency>

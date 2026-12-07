@@ -1,20 +1,52 @@
 package pl.bankzartow.post;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.web.reactive.function.client.WebClient;
 
 /**
- * Wires the alternate-endings core. The mock is registered as the default
- * {@link AlternateEndingsGenerator} via {@link ConditionalOnMissingBean}, so it
- * is the source in every profile today (tests and local included) while a future
- * real adapter (T-012) can override it by contributing its own bean. No provider
- * is switched automatically at runtime.
+ * Wires the alternate-endings core.
+ *
+ * <p>Provider selection is configuration-driven:
+ * <ul>
+ *   <li>Default (no config / {@code app.post.anthropic.enabled=false}): the mock generator is
+ *       used — no API key and no network access are required. Tests and local development always
+ *       land here.</li>
+ *   <li>{@code app.post.anthropic.enabled=true}: the Anthropic adapter is registered. The
+ *       environment variable {@code ANTHROPIC_API_KEY} must be set; the application refuses to
+ *       start without it (fail-closed). The mock is not registered in this case.</li>
+ * </ul>
+ *
+ * <p>No provider is switched automatically at runtime: a failure ends the stream, it never
+ * falls back to another source.
  */
 @Configuration
-@EnableConfigurationProperties(AlternateEndingsProperties.class)
+@EnableConfigurationProperties({AlternateEndingsProperties.class, AnthropicProperties.class})
 public class PostConfiguration {
+
+    /**
+     * Anthropic adapter — registered only when explicitly enabled. Declared before the mock so
+     * that {@link ConditionalOnMissingBean} on the mock correctly sees it and skips the mock.
+     */
+    @Bean
+    @ConditionalOnProperty(prefix = "app.post.anthropic", name = "enabled", havingValue = "true")
+    AlternateEndingsGenerator anthropicAlternateEndingsGenerator(
+            AnthropicProperties properties,
+            @Value("${ANTHROPIC_API_KEY:#{null}}") String apiKey) {
+        if (apiKey == null || apiKey.isBlank()) {
+            throw new IllegalStateException(
+                    "app.post.anthropic.enabled=true but ANTHROPIC_API_KEY is not set; "
+                            + "provide the secret or set app.post.anthropic.enabled=false");
+        }
+        WebClient webClient = WebClient.builder()
+                .baseUrl(properties.baseUrl())
+                .build();
+        return new AnthropicAlternateEndingsGenerator(webClient, apiKey, properties);
+    }
 
     @Bean
     @ConditionalOnMissingBean(AlternateEndingsGenerator.class)
