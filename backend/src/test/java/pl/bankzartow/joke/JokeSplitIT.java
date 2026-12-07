@@ -141,19 +141,52 @@ class JokeSplitIT {
 
     @Test
     void rejectsSplitWithVersionConflict() throws Exception {
+        // Start with an already-set split so the 409 also proves the existing offset
+        // is preserved (not null→null, but 5→still 5).
         JokeHttpClient http = authenticatedClient();
         long id = createJoke(http, "WstepPuenta");
         long v0 = getVersion(http, id);
-        // Bump version via edit
-        http.putJson("/api/jokes/" + id, "{\"content\":\"WstepPuenta\",\"version\":" + v0 + "}");
-
-        // Now try to set split with the stale version
-        HttpResponse<String> resp = http.patchJson("/api/jokes/" + id + "/split",
+        // Set split to punchlineStart=5 → v1
+        http.patchJson("/api/jokes/" + id + "/split",
                 "{\"punchlineStart\":5,\"version\":" + v0 + "}");
+        long v1 = getVersion(http, id);
+
+        // Try to change split with stale v0
+        HttpResponse<String> resp = http.patchJson("/api/jokes/" + id + "/split",
+                "{\"punchlineStart\":3,\"version\":" + v0 + "}");
 
         assertProblemDetail(resp, 409);
-        Object punchlineStart = JsonPath.read(http.get("/api/jokes/" + id).body(), "$.punchlineStart");
-        assertThat(punchlineStart).isNull();
+        // Existing offset and version must be unchanged by the rejected request
+        HttpResponse<String> get = http.get("/api/jokes/" + id);
+        assertThat(((Number) JsonPath.read(get.body(), "$.punchlineStart")).intValue())
+                .as("stale PATCH must not change punchlineStart").isEqualTo(5);
+        assertThat(((Number) JsonPath.read(get.body(), "$.version")).longValue())
+                .as("stale PATCH must not change version").isEqualTo(v1);
+    }
+
+    @Test
+    void rejectsClearSplitWithVersionConflict() throws Exception {
+        // Start with an already-set split so the 409 also proves the existing offset
+        // is preserved on a stale DELETE (not null→null, but 5→still 5).
+        JokeHttpClient http = authenticatedClient();
+        long id = createJoke(http, "WstepPuenta");
+        long v0 = getVersion(http, id);
+        // Set split to punchlineStart=5 → v1
+        http.patchJson("/api/jokes/" + id + "/split",
+                "{\"punchlineStart\":5,\"version\":" + v0 + "}");
+        long v1 = getVersion(http, id);
+
+        // Try to clear split with stale v0
+        HttpResponse<String> resp = http.deleteJson("/api/jokes/" + id + "/split",
+                "{\"version\":" + v0 + "}");
+
+        assertProblemDetail(resp, 409);
+        // Existing offset and version must be unchanged by the rejected request
+        HttpResponse<String> get = http.get("/api/jokes/" + id);
+        assertThat(((Number) JsonPath.read(get.body(), "$.punchlineStart")).intValue())
+                .as("stale DELETE must not clear punchlineStart").isEqualTo(5);
+        assertThat(((Number) JsonPath.read(get.body(), "$.version")).longValue())
+                .as("stale DELETE must not change version").isEqualTo(v1);
     }
 
     @Test
@@ -231,5 +264,58 @@ class JokeSplitIT {
         assertThat(put.statusCode()).isEqualTo(200);
         Object punchlineStartPut = JsonPath.read(put.body(), "$.punchlineStart");
         assertThat(punchlineStartPut).isNull();
+    }
+
+    @Test
+    void setSplitRequiresCsrf() throws Exception {
+        JokeHttpClient http = authenticatedClient();
+        long id = createJoke(http, "WstepPuenta");
+        long v0 = getVersion(http, id);
+
+        HttpResponse<String> resp = http.patchJsonWithoutCsrf("/api/jokes/" + id + "/split",
+                "{\"punchlineStart\":5,\"version\":" + v0 + "}");
+
+        assertThat(resp.statusCode()).isEqualTo(403);
+        // State unchanged
+        Object punchlineStart = JsonPath.read(http.get("/api/jokes/" + id).body(), "$.punchlineStart");
+        assertThat(punchlineStart).isNull();
+    }
+
+    @Test
+    void clearSplitRequiresCsrf() throws Exception {
+        JokeHttpClient http = authenticatedClient();
+        long id = createJoke(http, "WstepPuenta");
+        long v0 = getVersion(http, id);
+        http.patchJson("/api/jokes/" + id + "/split",
+                "{\"punchlineStart\":5,\"version\":" + v0 + "}");
+        long v1 = getVersion(http, id);
+
+        HttpResponse<String> resp = http.deleteJsonWithoutCsrf("/api/jokes/" + id + "/split",
+                "{\"version\":" + v1 + "}");
+
+        assertThat(resp.statusCode()).isEqualTo(403);
+        // Split is still set
+        assertThat(((Number) JsonPath.read(http.get("/api/jokes/" + id).body(), "$.punchlineStart"))
+                .intValue()).isEqualTo(5);
+    }
+
+    @Test
+    void setSplitReturns404ForUnknownJoke() throws Exception {
+        JokeHttpClient http = authenticatedClient();
+
+        HttpResponse<String> resp = http.patchJson("/api/jokes/999999/split",
+                "{\"punchlineStart\":5,\"version\":0}");
+
+        assertProblemDetail(resp, 404);
+    }
+
+    @Test
+    void clearSplitReturns404ForUnknownJoke() throws Exception {
+        JokeHttpClient http = authenticatedClient();
+
+        HttpResponse<String> resp = http.deleteJson("/api/jokes/999999/split",
+                "{\"version\":0}");
+
+        assertProblemDetail(resp, 404);
     }
 }
