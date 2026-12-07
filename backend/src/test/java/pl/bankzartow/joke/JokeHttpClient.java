@@ -74,6 +74,26 @@ final class JokeHttpClient {
         return sendJson("PUT", path, json, null);
     }
 
+    /** PATCHes a JSON body echoing the CSRF token, like the SPA does. */
+    HttpResponse<String> patchJson(String path, String json) throws Exception {
+        return sendJson("PATCH", path, json, csrfToken());
+    }
+
+    /** PATCHes a JSON body deliberately omitting the CSRF token. */
+    HttpResponse<String> patchJsonWithoutCsrf(String path, String json) throws Exception {
+        return sendJson("PATCH", path, json, null);
+    }
+
+    /** DELETEs with a JSON body echoing the CSRF token (for endpoints that use body-based version). */
+    HttpResponse<String> deleteJson(String path, String json) throws Exception {
+        return sendDeleteJson(path, json, csrfToken());
+    }
+
+    /** DELETEs with a JSON body deliberately omitting the CSRF token. */
+    HttpResponse<String> deleteJsonWithoutCsrf(String path, String json) throws Exception {
+        return sendDeleteJson(path, json, null);
+    }
+
     /** DELETEs with the expected version in {@code If-Match}, echoing the CSRF token. */
     HttpResponse<String> delete(String path, String ifMatch) throws Exception {
         return sendDelete(path, ifMatch, csrfToken());
@@ -107,6 +127,17 @@ final class JokeHttpClient {
         if (ifMatch != null) {
             builder.header("If-Match", ifMatch);
         }
+        if (csrfToken != null) {
+            builder.header("X-XSRF-TOKEN", csrfToken);
+        }
+        return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> sendDeleteJson(String path, String json, String csrfToken)
+            throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + path))
+                .header("Content-Type", "application/json")
+                .method("DELETE", HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8));
         if (csrfToken != null) {
             builder.header("X-XSRF-TOKEN", csrfToken);
         }

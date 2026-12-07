@@ -189,6 +189,7 @@ describe("App", () => {
       createdAt: "2026-11-20T10:00:00Z",
       updatedAt: "2026-11-20T10:00:00Z",
       version: 0,
+      punchlineStart: null,
       punchlines: [],
     });
 
@@ -220,6 +221,7 @@ describe("App", () => {
       createdAt: "2026-11-20T10:00:00Z",
       updatedAt: "2026-11-20T10:00:00Z",
       version: 0,
+      punchlineStart: null,
       punchlines: [],
     });
     deleteJokeMock.mockResolvedValue();

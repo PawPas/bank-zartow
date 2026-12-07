@@ -3,10 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import JokeDetails from "./JokeDetails.tsx";
 import {
   addPunchline,
+  clearSplit,
   deleteJoke,
   fetchJokeDetail,
   NotFoundError,
   selectPunchline,
+  setSplit,
   streamAlternateEndings,
   UnauthorizedError,
   updateJoke,
@@ -22,6 +24,8 @@ vi.mock("../api/client.ts", () => ({
   deleteJoke: vi.fn(),
   addPunchline: vi.fn(),
   selectPunchline: vi.fn(),
+  setSplit: vi.fn(),
+  clearSplit: vi.fn(),
   streamAlternateEndings: vi.fn(),
   UnauthorizedError: class UnauthorizedError extends Error {},
   VersionConflictError: class VersionConflictError extends Error {},
@@ -33,6 +37,8 @@ const updateJokeMock = vi.mocked(updateJoke);
 const deleteJokeMock = vi.mocked(deleteJoke);
 const addPunchlineMock = vi.mocked(addPunchline);
 const selectPunchlineMock = vi.mocked(selectPunchline);
+const setSplitMock = vi.mocked(setSplit);
+const clearSplitMock = vi.mocked(clearSplit);
 const streamAlternateEndingsMock = vi.mocked(streamAlternateEndings);
 
 const CONFLICT_MESSAGE =
@@ -56,6 +62,7 @@ function detail(overrides: Partial<JokeDetail> = {}): JokeDetail {
     createdAt: "2026-11-20T10:00:00Z",
     updatedAt: "2026-11-21T11:00:00Z",
     version: 2,
+    punchlineStart: null,
     punchlines: [],
     ...overrides,
   };
@@ -1013,5 +1020,172 @@ describe("JokeDetails", () => {
     fireEvent.change(punchlineField, { target: { value: "Ręczna puenta" } });
     fireEvent.click(screen.getByRole("button", { name: "Dodaj puentę" }));
     await waitFor(() => expect(addPunchlineMock).toHaveBeenLastCalledWith(7, "Ręczna puenta", 5));
+  });
+
+  // ─── Split tests (T-027) ──────────────────────────────────────────────────
+
+  it("shows Ustaw podział button when no split is set and draft matches content", async () => {
+    renderDetails(); // default: punchlineStart: null
+    await screen.findByLabelText("Treść żartu");
+
+    expect(screen.getByRole("button", { name: "Ustaw podział" })).toBeInTheDocument();
+  });
+
+  it("shows guard message instead of Ustaw podział when draft differs from content", async () => {
+    renderDetails();
+    const field = await screen.findByLabelText("Treść żartu");
+
+    fireEvent.change(field, { target: { value: "Zmieniona treść" } });
+
+    expect(screen.queryByRole("button", { name: "Ustaw podział" })).not.toBeInTheDocument();
+    expect(screen.getByText("Zapisz zmiany treści, aby ustawić podział.")).toBeInTheDocument();
+  });
+
+  it("enters split picker mode on Ustaw podział click", async () => {
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    fireEvent.click(screen.getByRole("button", { name: "Ustaw podział" }));
+
+    expect(screen.getByLabelText("Treść żartu (wybór podziału)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Potwierdź podział" })).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("button").find((b) => b.textContent === "Anuluj"),
+    ).toBeInTheDocument();
+    // Main edit textarea still accessible
+    expect(screen.getByLabelText("Treść żartu")).toBeInTheDocument();
+  });
+
+  it("cancel exits split picker mode without calling the API", async () => {
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    fireEvent.click(screen.getByRole("button", { name: "Ustaw podział" }));
+    expect(screen.getByLabelText("Treść żartu (wybór podziału)")).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole("button").find((b) => b.textContent === "Anuluj")!);
+
+    expect(screen.queryByLabelText("Treść żartu (wybór podziału)")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ustaw podział" })).toBeInTheDocument();
+    expect(setSplitMock).not.toHaveBeenCalled();
+  });
+
+  it("confirms split with correct code-point offset and updates the detail", async () => {
+    // content "WstepPuenta" — 11 ASCII chars = 11 code points; selectionStart=5 → cp=5
+    setSplitMock.mockResolvedValue(detail({ punchlineStart: 5, version: 3 }));
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    fireEvent.click(screen.getByRole("button", { name: "Ustaw podział" }));
+
+    const splitTextarea = screen.getByLabelText(
+      "Treść żartu (wybór podziału)",
+    ) as HTMLTextAreaElement;
+    // Simulate user clicking at position 5
+    Object.defineProperty(splitTextarea, "selectionStart", { configurable: true, get: () => 5 });
+    fireEvent.select(splitTextarea);
+
+    fireEvent.click(screen.getByRole("button", { name: "Potwierdź podział" }));
+
+    await waitFor(() => expect(setSplitMock).toHaveBeenCalledWith(7, 5, 2));
+    // After confirmation: picker exits, split summary shows
+    await waitFor(() => expect(screen.queryByLabelText("Treść żartu (wybór podziału)")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Usuń podział" })).toBeInTheDocument();
+  });
+
+  it("converts surrogate-pair emoji selectionStart to code points (D-27-3)", async () => {
+    // "🎉abc" — 🎉 is U+1F389, 2 UTF-16 units, 1 code point.
+    // selectionStart=2 (right after the emoji) → code-point offset = 1.
+    fetchJokeDetailMock.mockResolvedValue(detail({ content: "🎉abc", punchlineStart: null }));
+    setSplitMock.mockResolvedValue(detail({ content: "🎉abc", punchlineStart: 1, version: 3 }));
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    fireEvent.click(screen.getByRole("button", { name: "Ustaw podział" }));
+
+    const splitTextarea = screen.getByLabelText(
+      "Treść żartu (wybór podziału)",
+    ) as HTMLTextAreaElement;
+    Object.defineProperty(splitTextarea, "selectionStart", { configurable: true, get: () => 2 });
+    fireEvent.select(splitTextarea);
+
+    fireEvent.click(screen.getByRole("button", { name: "Potwierdź podział" }));
+
+    await waitFor(() => expect(setSplitMock).toHaveBeenCalledWith(7, 1, 2));
+  });
+
+  it("clears split through API and removes preview and warning", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({ content: "WstepPuenta", punchlineStart: 5, version: 2 }),
+    );
+    clearSplitMock.mockResolvedValue(detail({ content: "WstepPuenta", punchlineStart: null, version: 3 }));
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    expect(screen.getByRole("button", { name: "Usuń podział" })).toBeInTheDocument();
+    // D-27-1 warning visible when split is set
+    expect(
+      screen.getByText("Uwaga: zapisanie zmian treści usunie istniejący podział."),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Usuń podział" }));
+
+    await waitFor(() => expect(clearSplitMock).toHaveBeenCalledWith(7, 2));
+    // After clear: "Ustaw podział" button appears again
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Ustaw podział" })).toBeInTheDocument(),
+    );
+    // Warning gone
+    expect(
+      screen.queryByText("Uwaga: zapisanie zmian treści usunie istniejący podział."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows D-27-1 warning near save when split is set", async () => {
+    fetchJokeDetailMock.mockResolvedValue(detail({ punchlineStart: 5 }));
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    expect(
+      screen.getByText("Uwaga: zapisanie zmian treści usunie istniejący podział."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows split preview with selected alt when split is set (KA)", async () => {
+    // content "WstepPuenta" with punchlineStart: 5 → intro="Wstep", ending="Puenta"
+    // selected punchline: "Alt puenta"
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        content: "WstepPuenta",
+        punchlineStart: 5,
+        punchlines: [punchline({ id: 101, content: "Alt puenta", selected: true })],
+      }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    // Preview section shows the intro part
+    expect(screen.getByLabelText("Podgląd podziału")).toBeInTheDocument();
+    // And the composed view: intro + selected alt content
+    expect(screen.getByText(/Podgląd z wybraną puentą:/)).toBeInTheDocument();
+  });
+
+  it("shows D-27-2 nudge in AI section when no split is set", async () => {
+    renderDetails(); // default: punchlineStart: null
+    await screen.findByLabelText("Treść żartu");
+
+    expect(
+      screen.getByText(/Wskazówka: oznacz granicę żartu/),
+    ).toBeInTheDocument();
+  });
+
+  it("hides D-27-2 nudge in AI section when split is set", async () => {
+    fetchJokeDetailMock.mockResolvedValue(detail({ punchlineStart: 5 }));
+    renderDetails();
+    await screen.findByLabelText("Treść żartu");
+
+    expect(
+      screen.queryByText(/Wskazówka: oznacz granicę żartu/),
+    ).not.toBeInTheDocument();
   });
 });

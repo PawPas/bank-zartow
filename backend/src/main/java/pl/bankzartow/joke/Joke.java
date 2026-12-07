@@ -39,6 +39,9 @@ public class Joke {
     @Column(nullable = false)
     private Long version;
 
+    @Column(name = "punchline_start")
+    private Integer punchlineStart;
+
     protected Joke() {
     }
 
@@ -53,12 +56,26 @@ public class Joke {
     }
 
     /**
-     * Replaces the content and refreshes the modification timestamp. Nothing else
-     * changes; the optimistic-lock version is bumped by Hibernate at flush.
+     * Replaces the content and refreshes the modification timestamp.
+     * [D-27-1] Always clears punchlineStart atomically: a stale offset after content
+     * change is never valid, so it is removed without guessing.
      * {@code content} must already be normalized and non-blank (see {@link JokeService}).
      */
     void updateContent(String content, Instant now) {
         this.content = content;
+        this.punchlineStart = null;
+        this.updatedAt = now;
+    }
+
+    /** Sets or updates the split boundary (Unicode code-point offset). */
+    void setPunchlineStart(int offset, Instant now) {
+        this.punchlineStart = offset;
+        this.updatedAt = now;
+    }
+
+    /** Removes the split boundary. */
+    void clearPunchlineStart(Instant now) {
+        this.punchlineStart = null;
         this.updatedAt = now;
     }
 
@@ -89,5 +106,9 @@ public class Joke {
 
     public Long getVersion() {
         return version;
+    }
+
+    public Integer getPunchlineStart() {
+        return punchlineStart;
     }
 }

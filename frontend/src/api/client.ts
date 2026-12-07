@@ -34,6 +34,8 @@ export interface JokeDetail {
   createdAt: string;
   updatedAt: string;
   version: number;
+  /** Unicode code-point offset where the punchline starts, or null when no split is set. */
+  punchlineStart: number | null;
   punchlines: PunchlineInfo[];
 }
 
@@ -253,6 +255,54 @@ export async function selectPunchline(
       body: JSON.stringify({ version: jokeVersion }),
     },
   );
+  if (!response.ok) {
+    throwForJokeStatus(response.status);
+  }
+  return (await response.json()) as JokeDetail;
+}
+
+/**
+ * Sets the split boundary (Unicode code-point offset) for a joke.
+ * `punchlineStart` must satisfy 1 ≤ value < codePointCount(content).
+ * Returns the updated {@link JokeDetail} with the bumped version.
+ */
+export async function setSplit(
+  jokeId: number,
+  punchlineStart: number,
+  jokeVersion: number,
+): Promise<JokeDetail> {
+  const response = await fetch(`${baseUrl}/api/jokes/${jokeId}/split`, {
+    method: "PATCH",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...csrfHeaders(),
+    },
+    body: JSON.stringify({ punchlineStart, version: jokeVersion }),
+  });
+  if (!response.ok) {
+    throwForJokeStatus(response.status);
+  }
+  return (await response.json()) as JokeDetail;
+}
+
+/**
+ * Clears the split boundary atomically. Returns the updated {@link JokeDetail}
+ * with {@code punchlineStart: null} and a bumped version.
+ */
+export async function clearSplit(
+  jokeId: number,
+  jokeVersion: number,
+): Promise<JokeDetail> {
+  const response = await fetch(`${baseUrl}/api/jokes/${jokeId}/split`, {
+    method: "DELETE",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...csrfHeaders(),
+    },
+    body: JSON.stringify({ version: jokeVersion }),
+  });
   if (!response.ok) {
     throwForJokeStatus(response.status);
   }

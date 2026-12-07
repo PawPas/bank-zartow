@@ -5,8 +5,9 @@ import java.util.List;
 
 /**
  * Details of a single joke for {@code GET /api/jokes/{id}}, {@code PUT /api/jokes/{id}},
- * and both punchline mutation endpoints. Includes the full list of alternate punchlines
- * with their selected flags (task T-018).
+ * punchline mutation endpoints, and split endpoints. Includes the full list of alternate
+ * punchlines with their selected flags (task T-018) and the optional split boundary
+ * in Unicode code points (task T-027, D-27-3).
  */
 public record JokeDetail(
         Long id,
@@ -14,6 +15,7 @@ public record JokeDetail(
         Instant createdAt,
         Instant updatedAt,
         Long version,
+        Integer punchlineStart,
         List<PunchlineInfo> punchlines) {
 
     static JokeDetail from(Joke joke, List<Punchline> punchlines) {
@@ -23,6 +25,7 @@ public record JokeDetail(
                 joke.getCreatedAt(),
                 joke.getUpdatedAt(),
                 joke.getVersion(),
+                joke.getPunchlineStart(),
                 punchlines.stream().map(PunchlineInfo::from).toList());
     }
 }

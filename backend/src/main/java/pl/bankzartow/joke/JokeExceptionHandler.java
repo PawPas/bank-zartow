@@ -82,4 +82,12 @@ class JokeExceptionHandler {
         problem.setTitle("Nieprawidłowa wersja");
         return problem;
     }
+
+    @ExceptionHandler(InvalidSplitOffsetException.class)
+    ProblemDetail handleInvalidSplitOffset(InvalidSplitOffsetException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
+                "Pozycja podziału jest poza zakresem treści żartu.");
+        problem.setTitle("Nieprawidłowy podział");
+        return problem;
+    }
 }
