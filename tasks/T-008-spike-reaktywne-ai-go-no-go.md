@@ -2,7 +2,7 @@
 id: T-008
 epic: E-RX
 title: Spike reaktywnego AI — decyzja go/no-go (techniczna i prawna)
-status: todo
+status: done
 depends_on: []
 manual_review: true
 ---
@@ -23,10 +23,10 @@ Zanim powstanie jakikolwiek adapter realnego dostawcy AI, rozstrzygnąć na pods
 - implementacja rdzenia reaktywnego (to jest T-009)
 
 ## Kryteria akceptacji
-- [ ] `docs/RX-SPIKE.md` zawiera oddzielnie ustalenia techniczne i prawne, każde z odwołaniem do oficjalnego źródła i datą sprawdzenia
-- [ ] dokument kończy się jednoznaczną rekomendacją `go` albo `no-go`; przy jakimkolwiek niepotwierdzonym punkcie rekomendacja to `no-go` (fail-closed)
-- [ ] dokument nie zawiera sekretów ani nie zakłada bez dowodu, że dana ścieżka dostępu jest dozwolona
-- [ ] dokument wymienia warunki, których spełnienie i zatwierdzenie przez właściciela jest wymagane przed T-012
+- [x] `docs/RX-SPIKE.md` zawiera oddzielnie ustalenia techniczne i prawne, każde z odwołaniem do oficjalnego źródła i datą sprawdzenia
+- [x] dokument kończy się jednoznaczną rekomendacją `go` albo `no-go`; przy jakimkolwiek niepotwierdzonym punkcie rekomendacja to `no-go` (fail-closed)
+- [x] dokument nie zawiera sekretów ani nie zakłada bez dowodu, że dana ścieżka dostępu jest dozwolona
+- [x] dokument wymienia warunki, których spełnienie i zatwierdzenie przez właściciela jest wymagane przed T-012
 
 ## Testy
 - brak nowych testów aplikacji; task jest dokumentacyjny, weryfikacją jest przegląd `docs/RX-SPIKE.md` przez właściciela

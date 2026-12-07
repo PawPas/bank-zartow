@@ -35,3 +35,14 @@ Podłączyć realnego dostawcę AI pod port z T-009 przy użyciu reaktywnego `We
 
 ## Blokada
 Task jest zablokowany do czasu: (1) rekomendacji `go` w `docs/RX-SPIKE.md` z T-008 oraz (2) osobnego, jawnego zatwierdzenia przez właściciela warunków z tego spike'u, w tym miesięcznego limitu kosztu i dopuszczalnej ścieżki dostępu (D3). Domyślny stan jest fail-closed: bez obu powyższych task pozostaje `blocked`. `depends_on` obejmuje realne taski T-008 i T-009; decyzja właściciela nie jest taskiem, więc jest tu, a nie jako zależność. Nie wolno zakładać, że subskrypcja, SDK ani hostowany dostęp dowolnego dostawcy są dozwolone, zanim potwierdzi to T-008 i zaakceptuje właściciel.
+
+Decyzja D3 (właściciel, 2026-12-07): Anthropic Messages API, klucz API Console
+finansowany kredytami planu Max ($100/miesiąc), limit obszaru roboczego
+$10/miesiąc, bez auto-reloadu, bez fallbacku. Model: `claude-haiku-5-5`.
+Dowód go: `docs/RX-SPIKE.md` v2.1 (PR#33).
+
+Implementacja (zaślepka HTTP, bez realnego dostawcy) może startować po merge
+PR#33 do `main` (T-008 done) i T-009 done na main (już spełnione: PR#14).
+Aktywacja produkcyjna (klucz Railway, limit workspace, dostępność modelu)
+wymagana przed deployment z realnym dostawcą; nie blokuje implementacji na
+zaślepce. Szczegóły: `docs/RX-SPIKE.md`, sekcja 7.
