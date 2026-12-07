@@ -299,6 +299,9 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
       const newEnding = endingFromDetail(updated);
       setIntroDraft((current) => (current === sentIntro ? newIntro : current));
       setEndingDraft((current) => (current === sentEnding ? newEnding : current));
+      // Cancel any stream that started while the PUT was in-flight; its proposals
+      // were generated from the old content and must not remain visible.
+      invalidateStream();
     } catch (cause) {
       if (!mounted.current) {
         return;

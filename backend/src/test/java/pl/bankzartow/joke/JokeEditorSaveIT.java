@@ -273,4 +273,42 @@ class JokeEditorSaveIT {
         Object punchlineStart = JsonPath.read(resp.body(), "$.punchlineStart");
         assertThat(punchlineStart).isNull();
     }
+
+    @Test
+    void crlfAndWhitespaceLosslessRoundtrip() throws Exception {
+        // intro: 2 leading spaces + "Wiersz1" + CRLF + "Wiersz2" + 2 trailing spaces = 20 code points
+        // ending: 2 leading spaces + "Puenta" + CRLF + 2 trailing spaces = 12 code points
+        // Backend must store and return content with exact bytes — no normalization, no trim.
+        JokeHttpClient http = authenticatedClient();
+        long id = createJoke(http, "Tresc");
+        long v0 = getVersion(http, id);
+
+        // \r and \n in JSON escape sequences (\\r and \\n in Java string literal).
+        String introJson = "  Wiersz1\\r\\nWiersz2  ";
+        String endingJson = "  Puenta\\r\\n  ";
+        String saveBody = "{\"intro\":\"" + introJson + "\",\"ending\":\"" + endingJson + "\",\"version\":" + v0 + "}";
+        HttpResponse<String> saveResp = http.putJson("/api/jokes/" + id + "/editor", saveBody);
+        assertThat(saveResp.statusCode()).isEqualTo(200);
+
+        // Expected values with actual CR+LF characters (Java \r = CR, \n = LF).
+        String expectedIntro = "  Wiersz1\r\nWiersz2  ";   // 20 chars = 20 code points (all ASCII)
+        String expectedEnding = "  Puenta\r\n  ";           // 12 chars
+        String expectedContent = expectedIntro + expectedEnding;
+        int expectedPunchlineStart = 20;
+
+        // Verify via GET that content and boundary are stored exactly.
+        HttpResponse<String> getResp = http.get("/api/jokes/" + id);
+        assertThat((String) JsonPath.read(getResp.body(), "$.content")).isEqualTo(expectedContent);
+        assertThat(((Number) JsonPath.read(getResp.body(), "$.punchlineStart")).intValue())
+                .isEqualTo(expectedPunchlineStart);
+
+        // No-edit round-trip: same body, bumped version — exact content and boundary preserved.
+        long v1 = ((Number) JsonPath.read(saveResp.body(), "$.version")).longValue();
+        String noEditBody = "{\"intro\":\"" + introJson + "\",\"ending\":\"" + endingJson + "\",\"version\":" + v1 + "}";
+        HttpResponse<String> noEditResp = http.putJson("/api/jokes/" + id + "/editor", noEditBody);
+        assertThat(noEditResp.statusCode()).isEqualTo(200);
+        assertThat((String) JsonPath.read(noEditResp.body(), "$.content")).isEqualTo(expectedContent);
+        assertThat(((Number) JsonPath.read(noEditResp.body(), "$.punchlineStart")).intValue())
+                .isEqualTo(expectedPunchlineStart);
+    }
 }

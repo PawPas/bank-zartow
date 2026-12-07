@@ -235,6 +235,40 @@ describe("JokeDetails", () => {
     );
   });
 
+  it("no-edit save preserves CRLF and whitespace from server (not normalized by textarea)", async () => {
+    // The server may store content with CRLF and leading/trailing/multiple spaces.
+    // jsdom normalizes \r\n → \n in textarea.value, but React state (introDraft /
+    // endingDraft) is set once from the server and never re-read from the DOM.
+    // A no-edit save MUST send the original CRLF value from the server, not the
+    // DOM-normalized one — this is the lossless round-trip KA.
+    const introWithCrlf = "  Wiersz1\r\nWiersz2  ";  // 20 code points (all ASCII)
+    const endingWithCrlf = "  Puenta\r\n  ";          // 12 code points
+    const punchlineStart = 20;
+
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({ content: introWithCrlf + endingWithCrlf, punchlineStart }),
+    );
+    updateEditorFieldsMock.mockResolvedValue(
+      detail({ content: introWithCrlf + endingWithCrlf, punchlineStart, version: 3 }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    // jsdom normalizes \r\n → \n in textarea.value; this is expected browser behavior.
+    expect(screen.getByLabelText("Wstęp")).toHaveValue("  Wiersz1\nWiersz2  ");
+    expect(screen.getByLabelText("Oryginalna puenta")).toHaveValue("  Puenta\n  ");
+
+    // No-edit save: React state holds the original CRLF value from the server.
+    // The API call must use the original, not the DOM-normalized value.
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+
+    await waitFor(() =>
+      expect(updateEditorFieldsMock).toHaveBeenCalledWith(
+        7, introWithCrlf, endingWithCrlf, 2,
+      ),
+    );
+  });
+
   it("does not call the API when the intro is blank", async () => {
     renderDetails();
     const introField = await screen.findByLabelText("Wstęp");
@@ -1192,6 +1226,61 @@ describe("JokeDetails", () => {
       await Promise.resolve();
     });
     expect(screen.queryByText("Spóźniona po zapisie")).not.toBeInTheDocument();
+  });
+
+  it("SSE started during a pending PUT is cancelled when save succeeds", async () => {
+    // The invalidateStream before PUT aborts any running stream. But the button
+    // stays enabled, so the user can start a NEW stream while the PUT is in-flight.
+    // That new stream's proposals are based on old content; they must be cleared
+    // when the PUT completes (invalidateStream is called again on success).
+    let resolveSave!: (value: JokeDetail) => void;
+    updateEditorFieldsMock.mockReturnValueOnce(
+      new Promise<JokeDetail>((resolve) => {
+        resolveSave = resolve;
+      }),
+    );
+
+    let capturedCallbacks!: SseCallbacks;
+    streamAlternateEndingsMock.mockImplementationOnce((_id, callbacks) => {
+      capturedCallbacks = callbacks;
+      return new Promise<void>(() => {}); // never resolves naturally
+    });
+
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    // Start the save (PUT in-flight; invalidateStream fires before the await).
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+
+    // Start a NEW stream while the PUT is pending.
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    expect(await screen.findByRole("button", { name: "Anuluj" })).toBeInTheDocument();
+
+    // Stream receives a proposal for the old content.
+    await act(async () => {
+      capturedCallbacks.onProposal("Propozycja dla starej treści");
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Propozycja dla starej treści")).toBeInTheDocument();
+
+    // PUT resolves successfully.
+    await act(async () => {
+      resolveSave(detail({ version: 3 }));
+      await Promise.resolve();
+    });
+
+    // Success invalidates the stream — old proposals must be gone.
+    await waitFor(() =>
+      expect(screen.queryByText("Propozycja dla starej treści")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole("button", { name: "Zaproponuj 3 puenty" })).toBeInTheDocument();
+
+    // Late events from the cancelled stream are ignored.
+    await act(async () => {
+      capturedCallbacks.onProposal("Spóźniona po sukcesie");
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("Spóźniona po sukcesie")).not.toBeInTheDocument();
   });
 
   it("shows D-27-2 nudge in AI section when ending is empty", async () => {
