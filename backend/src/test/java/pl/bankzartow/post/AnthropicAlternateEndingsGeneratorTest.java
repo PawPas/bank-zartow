@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.concurrent.TimeUnit;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
@@ -11,6 +13,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientRequestException;
 import reactor.test.StepVerifier;
 
 /**
@@ -18,11 +21,10 @@ import reactor.test.StepVerifier;
  * ({@link MockWebServer}). No real Anthropic API is called; no secrets are read from the
  * environment.
  *
- * <p>Coverage: SSE event types (content_block_delta, ping, message_start, message_stop,
- * content_block_start/stop), arbitrary chunk boundaries including mid-UTF-8 splits,
- * proposal assembly across multiple tokens, numbered-list stripping, error events,
- * non-2xx responses, max_tokens truncation, malformed event data, and cancellation
- * propagation to the upstream HTTP connection.
+ * <p>Coverage: SSE event types, arbitrary chunk boundaries, proposal assembly, numbered-list
+ * stripping, terminal state machine (message_stop + accepted stop_reason required for success),
+ * bounded line buffer, transport error sanitization, error events, non-2xx responses,
+ * max_tokens/refusal truncation, malformed event data, cancellation and timeout via service.
  */
 class AnthropicAlternateEndingsGeneratorTest {
 
@@ -44,12 +46,14 @@ class AnthropicAlternateEndingsGeneratorTest {
         WebClient webClient = WebClient.builder()
                 .baseUrl("http://localhost:" + port)
                 .build();
-        generator = new AnthropicAlternateEndingsGenerator(webClient, "test-api-key", props);
+        generator = new AnthropicAlternateEndingsGenerator(webClient, "test-api-key", props, 280);
     }
 
     @AfterEach
     void tearDown() throws IOException {
-        server.shutdown();
+        if (server != null) {
+            server.shutdown();
+        }
     }
 
     // ---- Normal flow ----
@@ -83,7 +87,10 @@ class AnthropicAlternateEndingsGeneratorTest {
                 sseEvent("content_block_delta", deltaJson("po")),
                 sseEvent("content_block_delta", deltaJson("zycja\n")),
                 sseEvent("content_block_delta", deltaJson("Dru")),
-                sseEvent("content_block_delta", deltaJson("ga"))));
+                sseEvent("content_block_delta", deltaJson("ga")),
+                sseEvent("message_delta",
+                        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}"),
+                sseEvent("message_stop", "{\"type\":\"message_stop\"}")));
 
         StepVerifier.create(generator.generate(REQUEST))
                 .expectNext(new AlternateEnding("Propozycja"))
@@ -95,7 +102,10 @@ class AnthropicAlternateEndingsGeneratorTest {
     void emitsLastProposalWithoutTrailingNewlineOnFlush() {
         server.enqueue(sseResponse(
                 sseEvent("content_block_delta", deltaJson("Pierwsza\n")),
-                sseEvent("content_block_delta", deltaJson("Ostatnia bez nowej linii"))));
+                sseEvent("content_block_delta", deltaJson("Ostatnia bez nowej linii")),
+                sseEvent("message_delta",
+                        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}"),
+                sseEvent("message_stop", "{\"type\":\"message_stop\"}")));
 
         StepVerifier.create(generator.generate(REQUEST))
                 .expectNext(new AlternateEnding("Pierwsza"))
@@ -108,7 +118,10 @@ class AnthropicAlternateEndingsGeneratorTest {
         server.enqueue(sseResponse(
                 sseEvent("content_block_delta", deltaJson("1. Puenta pierwsza\n")),
                 sseEvent("content_block_delta", deltaJson("2) Puenta druga\n")),
-                sseEvent("content_block_delta", deltaJson("3 Puenta trzecia"))));
+                sseEvent("content_block_delta", deltaJson("3. Puenta trzecia")),
+                sseEvent("message_delta",
+                        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}"),
+                sseEvent("message_stop", "{\"type\":\"message_stop\"}")));
 
         StepVerifier.create(generator.generate(REQUEST))
                 .expectNext(new AlternateEnding("Puenta pierwsza"))
@@ -126,6 +139,8 @@ class AnthropicAlternateEndingsGeneratorTest {
                         "{\"type\":\"content_block_start\",\"index\":0}"),
                 sseEvent("content_block_delta", deltaJson("Jedyna puenta")),
                 sseEvent("content_block_stop", "{\"type\":\"content_block_stop\",\"index\":0}"),
+                sseEvent("message_delta",
+                        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}"),
                 sseEvent("message_stop", "{\"type\":\"message_stop\"}")));
 
         StepVerifier.create(generator.generate(REQUEST))
@@ -138,7 +153,10 @@ class AnthropicAlternateEndingsGeneratorTest {
         // Build SSE body with Polish UTF-8 characters then deliver in 20-byte chunks to verify
         // that the codec correctly reassembles SSE events that span multiple network chunks.
         String body = sseEvent("content_block_delta", deltaJson("Żółw się śpieszy\n"))
-                + sseEvent("content_block_delta", deltaJson("Na nic to"));
+                + sseEvent("content_block_delta", deltaJson("Na nic to"))
+                + sseEvent("message_delta",
+                        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}")
+                + sseEvent("message_stop", "{\"type\":\"message_stop\"}");
         server.enqueue(new MockResponse()
                 .setHeader("Content-Type", "text/event-stream")
                 .setChunkedBody(body, 20));
@@ -149,14 +167,69 @@ class AnthropicAlternateEndingsGeneratorTest {
                 .verifyComplete();
     }
 
+    // ---- Terminal state machine (Finding 1) ----
+
     @Test
-    void emptyStreamCompletesWithoutProposals() {
+    void emptyStreamSignalsError() {
         server.enqueue(new MockResponse().setResponseCode(200)
                 .setHeader("Content-Type", "text/event-stream")
                 .setBody(""));
 
         StepVerifier.create(generator.generate(REQUEST))
-                .verifyComplete();
+                .expectError(RuntimeException.class)
+                .verify();
+    }
+
+    @Test
+    void eofAfterContentWithoutMessageStopSignalsError() {
+        server.enqueue(sseResponse(
+                sseEvent("content_block_delta", deltaJson("Częściowa\n"))));
+        // no message_delta(end_turn), no message_stop
+
+        StepVerifier.create(generator.generate(REQUEST))
+                .expectNext(new AlternateEnding("Częściowa"))
+                .expectError(RuntimeException.class)
+                .verify();
+    }
+
+    @Test
+    void eofWithEndTurnButNoMessageStopSignalsError() {
+        server.enqueue(sseResponse(
+                sseEvent("content_block_delta", deltaJson("Puenta\n")),
+                sseEvent("message_delta",
+                        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}")));
+        // message_delta(end_turn) present but no message_stop
+
+        StepVerifier.create(generator.generate(REQUEST))
+                .expectNext(new AlternateEnding("Puenta"))
+                .expectError(RuntimeException.class)
+                .verify();
+    }
+
+    @Test
+    void refusalStopReasonSignalsError() {
+        server.enqueue(sseResponse(
+                sseEvent("content_block_delta", deltaJson("Puenta\n")),
+                sseEvent("message_delta",
+                        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"refusal\"}}")));
+
+        StepVerifier.create(generator.generate(REQUEST))
+                .expectNext(new AlternateEnding("Puenta"))
+                .expectError(RuntimeException.class)
+                .verify();
+    }
+
+    @Test
+    void modelContextWindowExceededSignalsError() {
+        server.enqueue(sseResponse(
+                sseEvent("content_block_delta", deltaJson("Puenta\n")),
+                sseEvent("message_delta",
+                        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"model_context_window_exceeded\"}}")));
+
+        StepVerifier.create(generator.generate(REQUEST))
+                .expectNext(new AlternateEnding("Puenta"))
+                .expectError(RuntimeException.class)
+                .verify();
     }
 
     // ---- Error handling ----
@@ -220,6 +293,51 @@ class AnthropicAlternateEndingsGeneratorTest {
                 .verify();
     }
 
+    // ---- Bounded buffer (Finding 3) ----
+
+    @Test
+    void bufferAccumulationBeyondMaxLengthSignalsError() {
+        // 29 tokens of 10 ASCII chars = 290 code points with no newline — exceeds maxLineLength=280
+        StringBuilder events = new StringBuilder();
+        for (int i = 0; i < 29; i++) {
+            events.append(sseEvent("content_block_delta", deltaJson("abcdefghij")));
+        }
+        server.enqueue(new MockResponse()
+                .setHeader("Content-Type", "text/event-stream")
+                .setBody(events.toString()));
+
+        StepVerifier.create(generator.generate(REQUEST))
+                .expectError(RuntimeException.class)
+                .verify();
+    }
+
+    // ---- Transport exception sanitization (Finding 4) ----
+
+    @Test
+    void connectionFailureIsSanitizedWithoutApiKey() throws IOException {
+        // Start and immediately shut down a local server so the WebClient cannot connect
+        MockWebServer localServer = new MockWebServer();
+        localServer.start();
+        int port = localServer.getPort();
+        localServer.shutdown();
+
+        WebClient client = WebClient.builder()
+                .baseUrl("http://localhost:" + port)
+                .build();
+        AnthropicAlternateEndingsGenerator failingGenerator =
+                new AnthropicAlternateEndingsGenerator(client, "SECRET_KEY",
+                        new AnthropicProperties(true, "claude-haiku-5-5",
+                                "http://localhost:" + port, "2023-06-01", 512),
+                        280);
+
+        StepVerifier.create(failingGenerator.generate(REQUEST))
+                .consumeErrorWith(error -> {
+                    assertThat(error).isNotInstanceOf(WebClientRequestException.class);
+                    assertExceptionChainFreeOf(error, "SECRET_KEY");
+                })
+                .verify();
+    }
+
     // ---- Cancellation ----
 
     @Test
@@ -241,15 +359,69 @@ class AnthropicAlternateEndingsGeneratorTest {
 
         RecordedRequest recorded = server.takeRequest();
         assertThat(recorded.getPath()).isEqualTo("/v1/messages");
-        // Only one request was made — no retry after cancellation
         assertThat(server.getRequestCount()).isEqualTo(1);
+    }
+
+    @Test
+    void cancellationThroughServiceReleasesUpstreamConnection() {
+        // Large throttled body — server is still sending when take(1) fires cancellation
+        StringBuilder body = new StringBuilder();
+        for (int i = 0; i < 200; i++) {
+            body.append(sseEvent("content_block_delta", deltaJson("Propozycja " + i + "\n")));
+        }
+        body.append(sseEvent("message_delta",
+                "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}"));
+        body.append(sseEvent("message_stop", "{\"type\":\"message_stop\"}"));
+        server.enqueue(new MockResponse()
+                .setHeader("Content-Type", "text/event-stream")
+                .throttleBody(4096, 100, TimeUnit.MILLISECONDS)
+                .setBody(body.toString()));
+
+        AlternateEndingsService service = new AlternateEndingsService(
+                generator, 100, 280, Duration.ofSeconds(30));
+
+        StepVerifier.create(service.generate(REQUEST).take(1))
+                .expectNextCount(1)
+                .verifyComplete();
+
+        // Only one HTTP request — no retry after cancellation
+        assertThat(server.getRequestCount()).isEqualTo(1);
+    }
+
+    @Test
+    void totalDeadlineThroughServiceFiresWithRegularData() {
+        // Server throttled to 1 byte/100ms — first SSE event takes many seconds to arrive
+        StringBuilder body = new StringBuilder();
+        for (int i = 0; i < 50; i++) {
+            body.append(sseEvent("content_block_delta", deltaJson("Propozycja " + i + "\n")));
+        }
+        body.append(sseEvent("message_delta",
+                "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}"));
+        body.append(sseEvent("message_stop", "{\"type\":\"message_stop\"}"));
+        server.enqueue(new MockResponse()
+                .setHeader("Content-Type", "text/event-stream")
+                .throttleBody(1, 100, TimeUnit.MILLISECONDS)
+                .setBody(body.toString()));
+
+        // 400ms total timeout — fires before first SSE event arrives (~24 bytes at 1 byte/100ms)
+        AlternateEndingsService service = new AlternateEndingsService(
+                generator, 50, 280, Duration.ofMillis(400));
+
+        StepVerifier.create(service.generate(REQUEST))
+                .thenConsumeWhile(ignored -> true)
+                .expectError(AlternateEndingsException.Timeout.class)
+                .verify(Duration.ofSeconds(10));
     }
 
     // ---- Request format ----
 
     @Test
     void requestIncludesRequiredHeadersAndStreamFlag() throws Exception {
-        server.enqueue(sseResponse(sseEvent("content_block_delta", deltaJson("Ok\n"))));
+        server.enqueue(sseResponse(
+                sseEvent("content_block_delta", deltaJson("Ok\n")),
+                sseEvent("message_delta",
+                        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}"),
+                sseEvent("message_stop", "{\"type\":\"message_stop\"}")));
 
         StepVerifier.create(generator.generate(REQUEST)).expectNextCount(1).verifyComplete();
 
@@ -271,8 +443,18 @@ class AnthropicAlternateEndingsGeneratorTest {
     void normalizeStripsLeadingNumberingAndWhitespace() {
         assertThat(AnthropicAlternateEndingsGenerator.normalize("1. Puenta")).isEqualTo("Puenta");
         assertThat(AnthropicAlternateEndingsGenerator.normalize("2) Puenta")).isEqualTo("Puenta");
-        assertThat(AnthropicAlternateEndingsGenerator.normalize("  3 Puenta  ")).isEqualTo("Puenta");
+        // digit + space only (no . or )) — must NOT be stripped
+        assertThat(AnthropicAlternateEndingsGenerator.normalize("  3 Puenta  ")).isEqualTo("3 Puenta");
         assertThat(AnthropicAlternateEndingsGenerator.normalize("Bez numeru")).isEqualTo("Bez numeru");
+    }
+
+    @Test
+    void normalizePreservesNumberStartingContent() {
+        // "100 lat" starts with a number but has no punctuation after the digits — must be preserved
+        assertThat(AnthropicAlternateEndingsGenerator.normalize("100 lat później nadal czekał."))
+                .isEqualTo("100 lat później nadal czekał.");
+        assertThat(AnthropicAlternateEndingsGenerator.normalize("1 Propozycja"))
+                .isEqualTo("1 Propozycja");
     }
 
     // ---- Wire format helpers ----
@@ -299,5 +481,17 @@ class AnthropicAlternateEndingsGeneratorTest {
                 .replace("\r", "\\r");
         return "{\"type\":\"content_block_delta\",\"index\":0,"
                 + "\"delta\":{\"type\":\"text_delta\",\"text\":\"" + escaped + "\"}}";
+    }
+
+    private static void assertExceptionChainFreeOf(Throwable error, String sensitive) {
+        Throwable current = error;
+        while (current != null) {
+            if (current.getMessage() != null) {
+                assertThat(current.getMessage())
+                        .as("exception chain must not expose sensitive string")
+                        .doesNotContain(sensitive);
+            }
+            current = current.getCause();
+        }
     }
 }

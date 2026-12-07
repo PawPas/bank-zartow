@@ -8,11 +8,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientRequestException;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.FluxSink;
 import reactor.core.publisher.Mono;
-import reactor.core.publisher.SynchronousSink;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -25,11 +25,14 @@ import tools.jackson.databind.json.JsonMapper;
  * not at token granularity.
  *
  * <p>Error contract (from SCOPE E-RX and T-012): any failure — non-2xx HTTP status,
- * {@code event: error} mid-stream, malformed event data, {@code max_tokens} truncation, or
- * connection loss — ends the stream with an error. No automatic retry and no fallback to
- * another provider.
+ * {@code event: error} mid-stream, malformed event data, unacceptable {@code stop_reason},
+ * missing {@code message_stop}, buffer overflow, or connection loss — ends the stream with
+ * an error. No automatic retry and no fallback to another provider. Success requires both
+ * {@code stop_reason: end_turn} in {@code message_delta} AND a subsequent {@code message_stop}.
  *
- * <p>Logging is neutral: no API key, no request text, no response content.
+ * <p>Logging is neutral: no API key, no request text, no response content, no URL token.
+ * Transport exceptions are sanitized at the adapter boundary so credential-bearing causes
+ * never escape to callers.
  */
 public class AnthropicAlternateEndingsGenerator implements AlternateEndingsGenerator {
 
@@ -42,20 +45,28 @@ public class AnthropicAlternateEndingsGenerator implements AlternateEndingsGener
             new ParameterizedTypeReference<>() {};
     private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
 
+    // terminal state values (per-subscription int[1])
+    private static final int STATE_PENDING = 0;
+    private static final int STATE_END_TURN_ACCEPTED = 1;
+    private static final int STATE_FULLY_TERMINATED = 2;
+
     private final WebClient webClient;
     private final String apiKey;
     private final String model;
     private final String apiVersion;
     private final int maxOutputTokens;
+    private final int maxLineLength;
 
     AnthropicAlternateEndingsGenerator(WebClient webClient,
                                         String apiKey,
-                                        AnthropicProperties properties) {
+                                        AnthropicProperties properties,
+                                        int maxLineLength) {
         this.webClient = Objects.requireNonNull(webClient, "webClient");
         this.apiKey = Objects.requireNonNull(apiKey, "apiKey");
         this.model = Objects.requireNonNull(properties.model(), "model");
         this.apiVersion = Objects.requireNonNull(properties.apiVersion(), "apiVersion");
         this.maxOutputTokens = properties.maxOutputTokens();
+        this.maxLineLength = maxLineLength;
     }
 
     @Override
@@ -63,7 +74,7 @@ public class AnthropicAlternateEndingsGenerator implements AlternateEndingsGener
         Objects.requireNonNull(request, "request");
         log.debug("Requesting alternate endings from Anthropic");
 
-        Flux<String> textDeltas = webClient.post()
+        Flux<ServerSentEvent<String>> sseEvents = webClient.post()
                 .uri(API_PATH)
                 .header(HEADER_API_KEY, apiKey)
                 .header(HEADER_VERSION, apiVersion)
@@ -72,15 +83,35 @@ public class AnthropicAlternateEndingsGenerator implements AlternateEndingsGener
                 .onStatus(status -> !status.is2xxSuccessful(),
                         resp -> Mono.error(new RuntimeException(
                                 "Anthropic API returned HTTP " + resp.statusCode().value())))
-                .bodyToFlux(SSE_TYPE)
-                .handle(AnthropicAlternateEndingsGenerator::extractTextDelta);
+                .bodyToFlux(SSE_TYPE);
 
-        return assembleProposals(textDeltas)
+        return Flux.<AlternateEnding>create(sink -> {
+            StringBuilder buf = new StringBuilder();
+            int[] state = {STATE_PENDING};
+
+            Disposable sub = sseEvents.subscribe(
+                    event -> handleSseEvent(event, buf, maxLineLength, state, sink),
+                    error -> sink.error(sanitizeTransportError(error)),
+                    () -> {
+                        if (state[0] != STATE_FULLY_TERMINATED) {
+                            sink.error(new RuntimeException(
+                                    "SSE stream ended without valid message_stop"));
+                        } else {
+                            flushRemaining(buf, sink);
+                            sink.complete();
+                        }
+                    });
+            sink.onCancel(sub::dispose);
+            sink.onDispose(sub::dispose);
+        })
                 .doOnComplete(() -> log.debug("Anthropic alternate endings stream completed"))
-                .doOnError(e -> log.debug("Anthropic alternate endings stream ended with error: {}", e.getMessage()));
+                .doOnError(e -> log.debug("Anthropic alternate endings stream error: {}",
+                        e.getClass().getSimpleName()));
     }
 
-    private static void extractTextDelta(ServerSentEvent<String> event, SynchronousSink<String> sink) {
+    private static void handleSseEvent(ServerSentEvent<String> event, StringBuilder buf,
+            int maxLen, int[] state, FluxSink<AlternateEnding> sink) {
+
         String eventName = event.event();
 
         if ("error".equals(eventName)) {
@@ -90,22 +121,37 @@ public class AnthropicAlternateEndingsGenerator implements AlternateEndingsGener
 
         if ("message_delta".equals(eventName)) {
             String data = event.data();
-            if (data != null) {
-                try {
-                    JsonNode root = JSON_MAPPER.readTree(data);
-                    if ("max_tokens".equals(root.path("delta").path("stop_reason").asText(""))) {
+            if (data == null) return;
+            try {
+                JsonNode root = JSON_MAPPER.readTree(data);
+                JsonNode stopReasonNode = root.path("delta").path("stop_reason");
+                if (!stopReasonNode.isMissingNode() && !stopReasonNode.isNull()) {
+                    String stopReason = stopReasonNode.asText();
+                    if ("end_turn".equals(stopReason)) {
+                        state[0] = STATE_END_TURN_ACCEPTED;
+                    } else {
                         sink.error(new RuntimeException(
-                                "Anthropic output truncated: max_tokens stop reason"));
+                                "Anthropic unacceptable stop_reason: " + stopReason));
                     }
-                } catch (Exception e) {
-                    log.debug("Could not parse message_delta data");
                 }
+            } catch (Exception e) {
+                sink.error(new RuntimeException("Failed to parse Anthropic message_delta"));
+            }
+            return;
+        }
+
+        if ("message_stop".equals(eventName)) {
+            if (state[0] == STATE_END_TURN_ACCEPTED) {
+                state[0] = STATE_FULLY_TERMINATED;
+            } else {
+                sink.error(new RuntimeException(
+                        "Anthropic message_stop received without prior end_turn"));
             }
             return;
         }
 
         if (!"content_block_delta".equals(eventName)) {
-            return; // ping, message_start, content_block_start/stop, message_stop — skip
+            return; // ping, message_start, content_block_start/stop — skip
         }
 
         String data = event.data();
@@ -116,7 +162,7 @@ public class AnthropicAlternateEndingsGenerator implements AlternateEndingsGener
             if ("text_delta".equals(delta.path("type").asText())) {
                 String text = delta.path("text").asText();
                 if (!text.isEmpty()) {
-                    sink.next(text);
+                    emitCompleteLines(buf, text, maxLen, sink);
                 }
             }
         } catch (Exception e) {
@@ -124,36 +170,26 @@ public class AnthropicAlternateEndingsGenerator implements AlternateEndingsGener
         }
     }
 
-    /**
-     * Bridges the token delta {@link Flux} into a proposal {@link Flux} by accumulating
-     * tokens into a line buffer and emitting a complete {@link AlternateEnding} each time a
-     * newline is detected. The remaining buffer is flushed as a final proposal on stream
-     * completion. Cancellation of the outer Flux propagates to the inner subscription.
-     */
-    private static Flux<AlternateEnding> assembleProposals(Flux<String> textDeltas) {
-        return Flux.create(sink -> {
-            StringBuilder buf = new StringBuilder();
-            Disposable sub = textDeltas.subscribe(
-                    delta -> emitCompleteLines(buf, delta, sink),
-                    sink::error,
-                    () -> {
-                        flushRemaining(buf, sink);
-                        sink.complete();
-                    });
-            sink.onCancel(sub::dispose);
-            sink.onDispose(sub::dispose);
-        });
-    }
-
-    private static void emitCompleteLines(StringBuilder buf, String delta, FluxSink<AlternateEnding> sink) {
+    private static void emitCompleteLines(StringBuilder buf, String delta, int maxLen,
+            FluxSink<AlternateEnding> sink) {
         buf.append(delta);
         int pos;
         while ((pos = buf.indexOf("\n")) >= 0) {
             String line = normalize(buf.substring(0, pos));
             buf.delete(0, pos + 1);
             if (!line.isBlank()) {
+                int length = line.codePointCount(0, line.length());
+                if (length > maxLen) {
+                    sink.error(new RuntimeException(
+                            "Anthropic response line exceeds maximum length: " + length));
+                    return;
+                }
                 sink.next(new AlternateEnding(line));
             }
+        }
+        if (buf.codePointCount(0, buf.length()) > maxLen) {
+            sink.error(new RuntimeException(
+                    "Anthropic response accumulating line exceeds maximum length"));
         }
     }
 
@@ -164,9 +200,20 @@ public class AnthropicAlternateEndingsGenerator implements AlternateEndingsGener
         }
     }
 
-    /** Strips leading whitespace, optional "1. " / "1) " numbering, and trailing whitespace. */
+    /** Strips leading "1. " / "1) " numbering; requires explicit punctuation after the digit. */
     static String normalize(String line) {
-        return line.strip().replaceFirst("^\\d+[.)\\s]+", "").strip();
+        return line.strip().replaceFirst("^\\d+[.)]+\\s*", "").strip();
+    }
+
+    /**
+     * Sanitizes transport-layer errors so that {@link WebClientRequestException}, which stores
+     * a copy of outgoing request headers including {@code x-api-key}, never escapes as a cause.
+     */
+    private static Throwable sanitizeTransportError(Throwable error) {
+        if (error instanceof WebClientRequestException) {
+            return new RuntimeException("Anthropic connection failed");
+        }
+        return error;
     }
 
     private Map<String, Object> buildRequestBody(AlternateEndingsRequest request) {

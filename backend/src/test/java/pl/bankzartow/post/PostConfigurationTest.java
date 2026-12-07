@@ -1,6 +1,7 @@
 package pl.bankzartow.post;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,34 @@ class PostConfigurationTest {
                 configuration.mockAlternateEndingsGenerator(PROPERTIES);
 
         assertThat(generator).isInstanceOf(MockAlternateEndingsGenerator.class);
+    }
+
+    @Test
+    void anthropicEnabledWithNullKeyThrowsIllegalStateException() {
+        AnthropicProperties anthropicProps = new AnthropicProperties(
+                true, "claude-haiku-5-5", "https://api.anthropic.com", "2023-06-01", 512);
+        assertThatThrownBy(() -> configuration.anthropicAlternateEndingsGenerator(
+                        anthropicProps, PROPERTIES, null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("ANTHROPIC_API_KEY");
+    }
+
+    @Test
+    void anthropicEnabledWithBlankKeyThrowsIllegalStateException() {
+        AnthropicProperties anthropicProps = new AnthropicProperties(
+                true, "claude-haiku-5-5", "https://api.anthropic.com", "2023-06-01", 512);
+        assertThatThrownBy(() -> configuration.anthropicAlternateEndingsGenerator(
+                        anthropicProps, PROPERTIES, "   "))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void anthropicEnabledWithValidKeyRegistersAnthropicGenerator() {
+        AnthropicProperties anthropicProps = new AnthropicProperties(
+                true, "claude-haiku-5-5", "https://api.anthropic.com", "2023-06-01", 512);
+        AlternateEndingsGenerator result = configuration.anthropicAlternateEndingsGenerator(
+                anthropicProps, PROPERTIES, "test-api-key");
+        assertThat(result).isInstanceOf(AnthropicAlternateEndingsGenerator.class);
     }
 
     @Test

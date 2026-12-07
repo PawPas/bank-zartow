@@ -36,6 +36,7 @@ public class PostConfiguration {
     @ConditionalOnProperty(prefix = "app.post.anthropic", name = "enabled", havingValue = "true")
     AlternateEndingsGenerator anthropicAlternateEndingsGenerator(
             AnthropicProperties properties,
+            AlternateEndingsProperties alternateEndingsProperties,
             @Value("${ANTHROPIC_API_KEY:#{null}}") String apiKey) {
         if (apiKey == null || apiKey.isBlank()) {
             throw new IllegalStateException(
@@ -45,7 +46,8 @@ public class PostConfiguration {
         WebClient webClient = WebClient.builder()
                 .baseUrl(properties.baseUrl())
                 .build();
-        return new AnthropicAlternateEndingsGenerator(webClient, apiKey, properties);
+        return new AnthropicAlternateEndingsGenerator(webClient, apiKey, properties,
+                alternateEndingsProperties.maxLength());
     }
 
     @Bean

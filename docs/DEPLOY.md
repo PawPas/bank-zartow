@@ -130,6 +130,10 @@ Wykonaj wszystkie kroki poniżej, zanim ustawisz `ANTHROPIC_API_KEY` na Railway:
    Klucz org-scoped nie kieruje żądań do właściwego workspace — guard nie działa.
 5. **Auto-reload potwierdzony jako WYŁĄCZONY** w Console.
 6. **Model `claude-haiku-5-5` dostępny** w powiązanej organizacji.
+7. **Etykieta DEMO usunięta lub zaktualizowana w UI**: plik `frontend/src/joke/JokeDetails.tsx`
+   (~linia 533) zawiera badge `DEMO — Demonstracja, nie prawdziwe AI`. Przed aktywacją
+   realnego dostawcy zaktualizuj lub usuń tę etykietę, aby UI uczciwie informowało użytkowników
+   o trybie pracy.
 
 ### Aktywacja na Railway
 
