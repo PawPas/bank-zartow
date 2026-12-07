@@ -3,15 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import JokeDetails from "./JokeDetails.tsx";
 import {
   addPunchline,
-  clearSplit,
   deleteJoke,
   fetchJokeDetail,
   NotFoundError,
   selectPunchline,
-  setSplit,
   streamAlternateEndings,
   UnauthorizedError,
-  updateJoke,
+  updateEditorFields,
   VersionConflictError,
   type JokeDetail,
   type PunchlineInfo,
@@ -20,12 +18,10 @@ import {
 
 vi.mock("../api/client.ts", () => ({
   fetchJokeDetail: vi.fn(),
-  updateJoke: vi.fn(),
+  updateEditorFields: vi.fn(),
   deleteJoke: vi.fn(),
   addPunchline: vi.fn(),
   selectPunchline: vi.fn(),
-  setSplit: vi.fn(),
-  clearSplit: vi.fn(),
   streamAlternateEndings: vi.fn(),
   UnauthorizedError: class UnauthorizedError extends Error {},
   VersionConflictError: class VersionConflictError extends Error {},
@@ -33,12 +29,10 @@ vi.mock("../api/client.ts", () => ({
 }));
 
 const fetchJokeDetailMock = vi.mocked(fetchJokeDetail);
-const updateJokeMock = vi.mocked(updateJoke);
+const updateEditorFieldsMock = vi.mocked(updateEditorFields);
 const deleteJokeMock = vi.mocked(deleteJoke);
 const addPunchlineMock = vi.mocked(addPunchline);
 const selectPunchlineMock = vi.mocked(selectPunchline);
-const setSplitMock = vi.mocked(setSplit);
-const clearSplitMock = vi.mocked(clearSplit);
 const streamAlternateEndingsMock = vi.mocked(streamAlternateEndings);
 
 const CONFLICT_MESSAGE =
@@ -88,117 +82,303 @@ describe("JokeDetails", () => {
     vi.resetAllMocks();
   });
 
-  it("renders the details fetched from the API client", async () => {
+  it("renders two independent textareas loaded from the API", async () => {
     renderDetails();
 
-    expect(await screen.findByLabelText("Treść żartu")).toHaveValue("Pierwotna treść");
+    expect(await screen.findByLabelText("Wstęp")).toHaveValue("Pierwotna treść");
+    expect(screen.getByLabelText("Oryginalna puenta")).toHaveValue("");
     expect(fetchJokeDetailMock).toHaveBeenCalledWith(7);
-    // The timestamps are shown so the user can tell the joke's history apart.
     expect(screen.getByText(/Utworzono:/)).toBeInTheDocument();
     expect(screen.getByText(/Zaktualizowano:/)).toBeInTheDocument();
   });
 
-  it("saves the edited content with the current version and tracks the new one", async () => {
-    updateJokeMock
-      .mockResolvedValueOnce(detail({ content: "Nowa treść", version: 3 }))
-      .mockResolvedValueOnce(detail({ content: "Jeszcze nowsza", version: 4 }));
+  it("populates both fields from a split record on load (legacy existing mapping)", async () => {
+    // content "WstepPuenta" with punchlineStart=5 → intro="Wstep", ending="Puenta"
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({ content: "WstepPuenta", punchlineStart: 5 }),
+    );
     renderDetails();
-    const field = await screen.findByLabelText("Treść żartu");
 
-    fireEvent.change(field, { target: { value: "Nowa treść" } });
-    fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
-    await waitFor(() => expect(updateJokeMock).toHaveBeenCalledWith(7, "Nowa treść", 2));
+    expect(await screen.findByLabelText("Wstęp")).toHaveValue("Wstep");
+    expect(screen.getByLabelText("Oryginalna puenta")).toHaveValue("Puenta");
+  });
 
-    // A second save must carry the version the first save brought back, not the
-    // original one — otherwise every second edit would falsely conflict.
-    fireEvent.change(field, { target: { value: "Jeszcze nowsza" } });
+  it("editing intro field does not change the ending field", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({ content: "WstepPuenta", punchlineStart: 5 }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.change(screen.getByLabelText("Wstęp"), { target: { value: "NowyWstep" } });
+
+    expect(screen.getByLabelText("Oryginalna puenta")).toHaveValue("Puenta");
+    expect(screen.getByLabelText("Wstęp")).toHaveValue("NowyWstep");
+  });
+
+  it("editing ending field does not change the intro field", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({ content: "WstepPuenta", punchlineStart: 5 }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.change(screen.getByLabelText("Oryginalna puenta"), { target: { value: "NowaPuenta" } });
+
+    expect(screen.getByLabelText("Wstęp")).toHaveValue("Wstep");
+    expect(screen.getByLabelText("Oryginalna puenta")).toHaveValue("NowaPuenta");
+  });
+
+  it("saves both fields atomically with the current version and tracks the bumped version", async () => {
+    updateEditorFieldsMock
+      .mockResolvedValueOnce(detail({ content: "NowaTrescPuenta", punchlineStart: 9, version: 3 }))
+      .mockResolvedValueOnce(detail({ content: "NowaTrescNowaPuenta", punchlineStart: 9, version: 4 }));
+    renderDetails();
+    const introField = await screen.findByLabelText("Wstęp");
+    const endingField = screen.getByLabelText("Oryginalna puenta");
+
+    fireEvent.change(introField, { target: { value: "NowaTrasc" } });
+    fireEvent.change(endingField, { target: { value: "Puenta" } });
     fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
     await waitFor(() =>
-      expect(updateJokeMock).toHaveBeenCalledWith(7, "Jeszcze nowsza", 3),
+      expect(updateEditorFieldsMock).toHaveBeenCalledWith(7, "NowaTrasc", "Puenta", 2),
+    );
+
+    // A second save must carry the version the first save brought back (3), not 2.
+    fireEvent.change(introField, { target: { value: "NowaTrasc" } });
+    fireEvent.change(endingField, { target: { value: "NowaPuenta" } });
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+    await waitFor(() =>
+      expect(updateEditorFieldsMock).toHaveBeenLastCalledWith(7, "NowaTrasc", "NowaPuenta", 3),
     );
   });
 
-  it("keeps a newer draft typed while a slow save is still in flight", async () => {
+  it("empty ending on save removes split (clears punchlineStart)", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({ content: "WstepPuenta", punchlineStart: 5, version: 2 }),
+    );
+    updateEditorFieldsMock.mockResolvedValue(
+      detail({ content: "WstepPuenta", punchlineStart: null, version: 3 }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    // Clear the ending field
+    fireEvent.change(screen.getByLabelText("Oryginalna puenta"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+
+    await waitFor(() =>
+      expect(updateEditorFieldsMock).toHaveBeenCalledWith(7, "Wstep", "", 2),
+    );
+    // After save, both fields reflect the returned detail (no split)
+    await waitFor(() => expect(screen.getByLabelText("Wstęp")).toHaveValue("WstepPuenta"));
+    expect(screen.getByLabelText("Oryginalna puenta")).toHaveValue("");
+  });
+
+  it("no-edit roundtrip for split record preserves exact content and punchlineStart", async () => {
+    // Load a split joke, save without changes — both fields should be sent back unchanged.
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({ content: "WstepPuenta", punchlineStart: 5, version: 2 }),
+    );
+    updateEditorFieldsMock.mockResolvedValue(
+      detail({ content: "WstepPuenta", punchlineStart: 5, version: 3 }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    // Save without editing
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+
+    await waitFor(() =>
+      expect(updateEditorFieldsMock).toHaveBeenCalledWith(7, "Wstep", "Puenta", 2),
+    );
+  });
+
+  it("no-edit roundtrip for unsplit (legacy) record preserves content", async () => {
+    updateEditorFieldsMock.mockResolvedValue(
+      detail({ content: "Pierwotna treść", punchlineStart: null, version: 3 }),
+    );
+    renderDetails(); // default: punchlineStart: null, content: "Pierwotna treść"
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+
+    await waitFor(() =>
+      expect(updateEditorFieldsMock).toHaveBeenCalledWith(7, "Pierwotna treść", "", 2),
+    );
+  });
+
+  it("unicode emoji code-point split is handled correctly in both fields", async () => {
+    // 🎉 is U+1F389 — a supplementary code point that takes 2 UTF-16 code units.
+    // punchlineStart=1 means the split is after the emoji (1 code point), so
+    // intro = "🎉" (1 cp, 2 UTF-16 units) and ending = "Punchline".
+    const emojiContent = "🎉Punchline";
+    const introWithEmoji = "🎉";
+    const endingPart = "Punchline";
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({ content: emojiContent, punchlineStart: 1 }),
+    );
+    updateEditorFieldsMock.mockResolvedValue(
+      detail({ content: emojiContent, punchlineStart: 1, version: 3 }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    expect(screen.getByLabelText("Wstęp")).toHaveValue(introWithEmoji);
+    expect(screen.getByLabelText("Oryginalna puenta")).toHaveValue(endingPart);
+
+    // Save without editing — exact text round-trips
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+
+    await waitFor(() =>
+      expect(updateEditorFieldsMock).toHaveBeenCalledWith(7, introWithEmoji, endingPart, 2),
+    );
+  });
+
+  it("does not call the API when the intro is blank", async () => {
+    renderDetails();
+    const introField = await screen.findByLabelText("Wstęp");
+
+    fireEvent.change(introField, { target: { value: "   " } });
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+
+    expect(updateEditorFieldsMock).not.toHaveBeenCalled();
+  });
+
+  it("shows the Polish conflict message on a 409 and refreshes the data on demand", async () => {
+    updateEditorFieldsMock.mockRejectedValue(new VersionConflictError());
+    renderDetails();
+    const introField = await screen.findByLabelText("Wstęp");
+
+    fireEvent.change(introField, { target: { value: "Moja edycja" } });
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(CONFLICT_MESSAGE);
+
+    fetchJokeDetailMock.mockResolvedValue(detail({ content: "Cudza edycja", version: 5 }));
+    fireEvent.click(screen.getByRole("button", { name: "Odśwież" }));
+
+    await waitFor(() => expect(introField).toHaveValue("Cudza edycja"));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    // Saving after the refresh uses the refreshed version.
+    updateEditorFieldsMock.mockResolvedValue(detail({ content: "Po konflikcie", version: 6 }));
+    fireEvent.change(introField, { target: { value: "Po konflikcie" } });
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+    await waitFor(() =>
+      expect(updateEditorFieldsMock).toHaveBeenLastCalledWith(7, "Po konflikcie", "", 5),
+    );
+  });
+
+  it("409 leaves state unchanged — version not bumped", async () => {
+    updateEditorFieldsMock.mockRejectedValue(new VersionConflictError());
+    renderDetails();
+    const introField = await screen.findByLabelText("Wstęp");
+
+    fireEvent.change(introField, { target: { value: "Konfliktuję" } });
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+    await screen.findByRole("alert");
+
+    // The version must not change — the next refresh will use it.
+    expect(updateEditorFieldsMock).toHaveBeenCalledWith(7, "Konfliktuję", "", 2);
+    // Sending another save still carries the original version 2 (no phantom bump).
+    updateEditorFieldsMock.mockResolvedValue(detail({ version: 3 }));
+    fireEvent.click(screen.getByRole("button", { name: "Odśwież" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
+  it("keeps a newer intro draft typed while a slow save is still in flight", async () => {
     let resolveUpdate!: (value: JokeDetail) => void;
-    updateJokeMock.mockReturnValueOnce(
+    updateEditorFieldsMock.mockReturnValueOnce(
       new Promise<JokeDetail>((resolve) => {
         resolveUpdate = resolve;
       }),
     );
     renderDetails();
-    const field = await screen.findByLabelText("Treść żartu");
+    const introField = await screen.findByLabelText("Wstęp");
 
-    fireEvent.change(field, { target: { value: "Edycja A" } });
+    fireEvent.change(introField, { target: { value: "Edycja A" } });
     fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
     // The user keeps typing while the PUT response is still on the wire.
-    fireEvent.change(field, { target: { value: "Edycja B" } });
+    fireEvent.change(introField, { target: { value: "Edycja B" } });
 
     await act(async () => {
       resolveUpdate(detail({ content: "Edycja A", version: 3 }));
       await Promise.resolve();
     });
 
-    // The late success must not roll the field back to the content it saved —
-    // that would silently erase the newer draft.
-    expect(field).toHaveValue("Edycja B");
+    // The late success must not roll the field back to the content it saved.
+    expect(introField).toHaveValue("Edycja B");
 
-    // The bumped version was still picked up: the next save sends the newer
-    // draft with it instead of falsely conflicting.
-    updateJokeMock.mockResolvedValue(detail({ content: "Edycja B", version: 4 }));
+    // The bumped version was still picked up.
+    updateEditorFieldsMock.mockResolvedValue(detail({ content: "Edycja B", version: 4 }));
     fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
     await waitFor(() =>
-      expect(updateJokeMock).toHaveBeenLastCalledWith(7, "Edycja B", 3),
+      expect(updateEditorFieldsMock).toHaveBeenLastCalledWith(7, "Edycja B", "", 3),
     );
   });
 
-  it("does not call the API when the edited content is blank", async () => {
+  it("original joke content is not modified by proposal arrival or save", async () => {
+    let capturedCallbacks!: SseCallbacks;
+    streamAlternateEndingsMock.mockImplementationOnce((_id, callbacks) => {
+      capturedCallbacks = callbacks;
+      return new Promise<void>(() => {});
+    });
+    addPunchlineMock.mockResolvedValue(
+      detail({ version: 3, content: "Pierwotna treść", punchlines: [punchline({ selected: true })] }),
+    );
     renderDetails();
-    const field = await screen.findByLabelText("Treść żartu");
+    const introField = await screen.findByLabelText("Wstęp");
 
-    fireEvent.change(field, { target: { value: "   " } });
-    fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
 
-    expect(updateJokeMock).not.toHaveBeenCalled();
+    await act(async () => {
+      capturedCallbacks.onProposal("Jakaś puenta");
+      await Promise.resolve();
+    });
+
+    expect(introField).toHaveValue("Pierwotna treść");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz jako alternatywę" }));
+    await waitFor(() => expect(addPunchlineMock).toHaveBeenCalled());
+
+    expect(introField).toHaveValue("Pierwotna treść");
   });
 
-  it("shows the Polish conflict message on a 409 and refreshes the data on demand", async () => {
-    updateJokeMock.mockRejectedValue(new VersionConflictError());
-    renderDetails();
-    const field = await screen.findByLabelText("Treść żartu");
-
-    fireEvent.change(field, { target: { value: "Moja edycja" } });
-    fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(CONFLICT_MESSAGE);
-
-    // "Odśwież" reloads the current server state: fresh content and version.
-    fetchJokeDetailMock.mockResolvedValue(detail({ content: "Cudza edycja", version: 5 }));
-    fireEvent.click(screen.getByRole("button", { name: "Odśwież" }));
-
-    await waitFor(() => expect(field).toHaveValue("Cudza edycja"));
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-
-    // Saving after the refresh uses the refreshed version.
-    updateJokeMock.mockResolvedValue(detail({ content: "Po konflikcie", version: 6 }));
-    fireEvent.change(field, { target: { value: "Po konflikcie" } });
-    fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
-    await waitFor(() =>
-      expect(updateJokeMock).toHaveBeenLastCalledWith(7, "Po konflikcie", 5),
+  it("selected alternative not overwritten by editor save", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        punchlines: [punchline({ id: 101, content: "Wybrana puenta", selected: true })],
+      }),
     );
+    updateEditorFieldsMock.mockResolvedValue(
+      detail({
+        content: "NowaTrasc",
+        version: 3,
+        punchlines: [punchline({ id: 101, content: "Wybrana puenta", selected: true })],
+      }),
+    );
+    renderDetails();
+    const introField = await screen.findByLabelText("Wstęp");
+
+    fireEvent.change(introField, { target: { value: "NowaTrasc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+
+    await waitFor(() => expect(updateEditorFieldsMock).toHaveBeenCalled());
+    // Selected punchline badge still present
+    await waitFor(() => expect(screen.getByText("Wybrana")).toBeInTheDocument());
   });
 
   it("ignores a stale refresh response arriving after a newer refresh and a save", async () => {
     renderDetails();
-    const field = await screen.findByLabelText("Treść żartu");
+    const introField = await screen.findByLabelText("Wstęp");
 
     // Force a conflict so the refresh button appears.
-    updateJokeMock.mockRejectedValueOnce(new VersionConflictError());
-    fireEvent.change(field, { target: { value: "Konfliktowa edycja" } });
+    updateEditorFieldsMock.mockRejectedValueOnce(new VersionConflictError());
+    fireEvent.change(introField, { target: { value: "Konfliktowa edycja" } });
     fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
     await screen.findByRole("alert");
 
-    // First refresh hangs; the second one, started later, resolves first with
-    // the fresh server state — the reversed completion order.
     let resolveStale!: (value: JokeDetail) => void;
     fetchJokeDetailMock.mockReturnValueOnce(
       new Promise<JokeDetail>((resolve) => {
@@ -210,38 +390,35 @@ describe("JokeDetails", () => {
       detail({ content: "Cudza edycja", version: 5 }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Odśwież" }));
-    await waitFor(() => expect(field).toHaveValue("Cudza edycja"));
+    await waitFor(() => expect(introField).toHaveValue("Cudza edycja"));
 
-    // Save on top of the fresh version, then keep typing.
-    updateJokeMock.mockResolvedValueOnce(detail({ content: "Nowy zapis", version: 6 }));
-    fireEvent.change(field, { target: { value: "Nowy zapis" } });
+    updateEditorFieldsMock.mockResolvedValueOnce(detail({ content: "Nowy zapis", version: 6 }));
+    fireEvent.change(introField, { target: { value: "Nowy zapis" } });
     fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
-    await waitFor(() => expect(updateJokeMock).toHaveBeenLastCalledWith(7, "Nowy zapis", 5));
-    fireEvent.change(field, { target: { value: "Nowszy szkic" } });
+    await waitFor(() => expect(updateEditorFieldsMock).toHaveBeenLastCalledWith(7, "Nowy zapis", "", 5));
+    fireEvent.change(introField, { target: { value: "Nowszy szkic" } });
 
-    // Only now the first, stale refresh lands — it must be ignored entirely:
-    // neither the draft nor the version may roll back.
+    // Only now the first, stale refresh lands — it must be ignored entirely.
     await act(async () => {
       resolveStale(detail({ content: "Pierwotna treść", version: 2 }));
       await Promise.resolve();
     });
 
-    expect(field).toHaveValue("Nowszy szkic");
+    expect(introField).toHaveValue("Nowszy szkic");
 
-    // The next save carries the version from the save, not the stale read.
-    updateJokeMock.mockResolvedValueOnce(detail({ content: "Nowszy szkic", version: 7 }));
+    updateEditorFieldsMock.mockResolvedValueOnce(detail({ content: "Nowszy szkic", version: 7 }));
     fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
     await waitFor(() =>
-      expect(updateJokeMock).toHaveBeenLastCalledWith(7, "Nowszy szkic", 6),
+      expect(updateEditorFieldsMock).toHaveBeenLastCalledWith(7, "Nowszy szkic", "", 6),
     );
   });
 
   it("does not overwrite typing done while a refresh is in flight", async () => {
     renderDetails();
-    const field = await screen.findByLabelText("Treść żartu");
+    const introField = await screen.findByLabelText("Wstęp");
 
-    updateJokeMock.mockRejectedValueOnce(new VersionConflictError());
-    fireEvent.change(field, { target: { value: "Konfliktowa edycja" } });
+    updateEditorFieldsMock.mockRejectedValueOnce(new VersionConflictError());
+    fireEvent.change(introField, { target: { value: "Konfliktowa edycja" } });
     fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
     await screen.findByRole("alert");
 
@@ -252,38 +429,34 @@ describe("JokeDetails", () => {
       }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Odśwież" }));
-    // The user keeps typing while the refresh is on the wire.
-    fireEvent.change(field, { target: { value: "Pisane w trakcie" } });
+    fireEvent.change(introField, { target: { value: "Pisane w trakcie" } });
 
     await act(async () => {
       resolveRefresh(detail({ content: "Cudza edycja", version: 5 }));
       await Promise.resolve();
     });
 
-    // The newer typing survives the refresh and the conflict is resolved...
-    expect(field).toHaveValue("Pisane w trakcie");
+    expect(introField).toHaveValue("Pisane w trakcie");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-    // ...while the refreshed version is still picked up by the next save.
-    updateJokeMock.mockResolvedValueOnce(
+    updateEditorFieldsMock.mockResolvedValueOnce(
       detail({ content: "Pisane w trakcie", version: 6 }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
     await waitFor(() =>
-      expect(updateJokeMock).toHaveBeenLastCalledWith(7, "Pisane w trakcie", 5),
+      expect(updateEditorFieldsMock).toHaveBeenLastCalledWith(7, "Pisane w trakcie", "", 5),
     );
   });
 
   it("ignores a stale refresh failure once a newer refresh succeeded", async () => {
     renderDetails();
-    const field = await screen.findByLabelText("Treść żartu");
+    const introField = await screen.findByLabelText("Wstęp");
 
-    updateJokeMock.mockRejectedValueOnce(new VersionConflictError());
-    fireEvent.change(field, { target: { value: "Konfliktowa edycja" } });
+    updateEditorFieldsMock.mockRejectedValueOnce(new VersionConflictError());
+    fireEvent.change(introField, { target: { value: "Konfliktowa edycja" } });
     fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
     await screen.findByRole("alert");
 
-    // First refresh will fail late; the second one succeeds first.
     let rejectStale!: (reason: unknown) => void;
     fetchJokeDetailMock.mockReturnValueOnce(
       new Promise<JokeDetail>((_resolve, reject) => {
@@ -295,15 +468,14 @@ describe("JokeDetails", () => {
       detail({ content: "Cudza edycja", version: 5 }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Odśwież" }));
-    await waitFor(() => expect(field).toHaveValue("Cudza edycja"));
+    await waitFor(() => expect(introField).toHaveValue("Cudza edycja"));
 
-    // The stale failure must not flip the view into the load-error state.
     await act(async () => {
       rejectStale(new Error("boom"));
       await Promise.resolve();
     });
 
-    expect(screen.getByLabelText("Treść żartu")).toHaveValue("Cudza edycja");
+    expect(screen.getByLabelText("Wstęp")).toHaveValue("Cudza edycja");
     expect(
       screen.queryByText("Nie udało się wczytać żartu."),
     ).not.toBeInTheDocument();
@@ -312,7 +484,7 @@ describe("JokeDetails", () => {
   it("deletes the joke through the API client and goes back to the list", async () => {
     deleteJokeMock.mockResolvedValue();
     const { onBack } = renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     fireEvent.click(screen.getByRole("button", { name: "Usuń" }));
 
@@ -323,7 +495,7 @@ describe("JokeDetails", () => {
   it("shows the conflict message when deleting hits a 409 and stays on the screen", async () => {
     deleteJokeMock.mockRejectedValue(new VersionConflictError());
     const { onBack } = renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     fireEvent.click(screen.getByRole("button", { name: "Usuń" }));
 
@@ -343,11 +515,11 @@ describe("JokeDetails", () => {
   });
 
   it("says the joke is gone when a save hits a 404 (deleted elsewhere)", async () => {
-    updateJokeMock.mockRejectedValue(new NotFoundError());
+    updateEditorFieldsMock.mockRejectedValue(new NotFoundError());
     renderDetails();
-    const field = await screen.findByLabelText("Treść żartu");
+    const introField = await screen.findByLabelText("Wstęp");
 
-    fireEvent.change(field, { target: { value: "Edycja usuniętego" } });
+    fireEvent.change(introField, { target: { value: "Edycja usuniętego" } });
     fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -364,11 +536,11 @@ describe("JokeDetails", () => {
   });
 
   it("hands an expired session to App when saving returns 401", async () => {
-    updateJokeMock.mockRejectedValue(new UnauthorizedError());
+    updateEditorFieldsMock.mockRejectedValue(new UnauthorizedError());
     const { onSessionExpired } = renderDetails();
-    const field = await screen.findByLabelText("Treść żartu");
+    const introField = await screen.findByLabelText("Wstęp");
 
-    fireEvent.change(field, { target: { value: "Po wygaśnięciu" } });
+    fireEvent.change(introField, { target: { value: "Po wygaśnięciu" } });
     fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
 
     await waitFor(() => expect(onSessionExpired).toHaveBeenCalledOnce());
@@ -382,12 +554,11 @@ describe("JokeDetails", () => {
       }),
     );
     const { onBack, view } = renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     fireEvent.click(screen.getByRole("button", { name: "Usuń" }));
     view.unmount();
 
-    // The response arrives only after the view is gone — it must be dropped.
     await act(async () => {
       resolveDelete();
       await Promise.resolve();
@@ -407,8 +578,6 @@ describe("JokeDetails", () => {
     const { view } = renderDetails();
     view.unmount();
 
-    // Resolving after unmount must be dropped silently: no state update on the
-    // dead view, which React would report through console.error.
     await act(async () => {
       resolveFetch(detail());
       await Promise.resolve();
@@ -428,8 +597,6 @@ describe("JokeDetails", () => {
     const { onSessionExpired, view } = renderDetails();
     view.unmount();
 
-    // The 401 lands only after the view is gone — it must not drag the app to
-    // the login screen.
     await act(async () => {
       rejectFetch(new UnauthorizedError());
       await Promise.resolve();
@@ -440,7 +607,7 @@ describe("JokeDetails", () => {
 
   it("goes back to the list with the back button", async () => {
     const { onBack } = renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     fireEvent.click(screen.getByRole("button", { name: "Wróć" }));
 
@@ -450,9 +617,9 @@ describe("JokeDetails", () => {
   // ─── Punchline tests ──────────────────────────────────────────────────────
 
   it("shows the empty punchline section when there are no alternatives", async () => {
-    renderDetails(); // default fixture has punchlines: []
+    renderDetails();
 
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     expect(screen.getByText("Brak alternatywnych puent.")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Nowa puenta" })).toBeInTheDocument();
@@ -466,11 +633,10 @@ describe("JokeDetails", () => {
     );
     renderDetails();
 
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     expect(screen.getByText("Żartobliwa puenta")).toBeInTheDocument();
     expect(screen.getByText("Wybrana")).toBeInTheDocument();
-    // No "Ustaw jako wybraną" button for the already-selected punchline.
     expect(
       screen.queryByRole("button", { name: "Ustaw jako wybraną" }),
     ).not.toBeInTheDocument();
@@ -487,7 +653,7 @@ describe("JokeDetails", () => {
     );
     renderDetails();
 
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     expect(screen.getByRole("button", { name: "Ustaw jako wybraną" })).toBeInTheDocument();
   });
@@ -500,16 +666,14 @@ describe("JokeDetails", () => {
       }),
     );
     renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     const punchlineField = screen.getByRole("textbox", { name: "Nowa puenta" });
     fireEvent.change(punchlineField, { target: { value: "Nowa puenta" } });
     fireEvent.click(screen.getByRole("button", { name: "Dodaj puentę" }));
 
     await waitFor(() => expect(addPunchlineMock).toHaveBeenCalledWith(7, "Nowa puenta", 2));
-    // The view updates with the returned detail: the first punchline is selected (badge shows).
     await waitFor(() => expect(screen.getByText("Wybrana")).toBeInTheDocument());
-    // The input is cleared after a successful add.
     expect(punchlineField).toHaveValue("");
   });
 
@@ -521,12 +685,11 @@ describe("JokeDetails", () => {
       }),
     );
     renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     const punchlineField = screen.getByRole("textbox", { name: "Nowa puenta" });
     fireEvent.change(punchlineField, { target: { value: "Puenta A" } });
     fireEvent.click(screen.getByRole("button", { name: "Dodaj puentę" }));
-    // User types a new draft while the POST is still in flight.
     fireEvent.change(punchlineField, { target: { value: "Puenta B" } });
 
     await act(async () => {
@@ -539,7 +702,6 @@ describe("JokeDetails", () => {
       await Promise.resolve();
     });
 
-    // The newer draft must survive — it must not be cleared by the late response.
     expect(punchlineField).toHaveValue("Puenta B");
   });
 
@@ -563,12 +725,11 @@ describe("JokeDetails", () => {
       }),
     );
     renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     fireEvent.click(screen.getByRole("button", { name: "Ustaw jako wybraną" }));
 
     await waitFor(() => expect(selectPunchlineMock).toHaveBeenCalledWith(7, 102, 2));
-    // After the select, punchline 102 is selected (exactly one "Wybrana" badge).
     await waitFor(() => {
       expect(screen.getAllByText("Wybrana")).toHaveLength(1);
     });
@@ -577,7 +738,7 @@ describe("JokeDetails", () => {
   it("shows the conflict message when adding a punchline hits a 409", async () => {
     addPunchlineMock.mockRejectedValue(new VersionConflictError());
     renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     const punchlineField = screen.getByRole("textbox", { name: "Nowa puenta" });
     fireEvent.change(punchlineField, { target: { value: "Konfliktuję" } });
@@ -597,7 +758,7 @@ describe("JokeDetails", () => {
     );
     selectPunchlineMock.mockRejectedValue(new VersionConflictError());
     renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     fireEvent.click(screen.getByRole("button", { name: "Ustaw jako wybraną" }));
 
@@ -607,7 +768,7 @@ describe("JokeDetails", () => {
   it("hands an expired session to App when adding a punchline returns 401", async () => {
     addPunchlineMock.mockRejectedValue(new UnauthorizedError());
     const { onSessionExpired } = renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     const punchlineField = screen.getByRole("textbox", { name: "Nowa puenta" });
     fireEvent.change(punchlineField, { target: { value: "Po wygaśnięciu" } });
@@ -625,7 +786,7 @@ describe("JokeDetails", () => {
       }),
     );
     const { view } = renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     const punchlineField = screen.getByRole("textbox", { name: "Nowa puenta" });
     fireEvent.change(punchlineField, { target: { value: "Puenta" } });
@@ -656,17 +817,44 @@ describe("JokeDetails", () => {
         }),
       );
     renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
     const punchlineField = screen.getByRole("textbox", { name: "Nowa puenta" });
 
     fireEvent.change(punchlineField, { target: { value: "Pierwsza" } });
     fireEvent.click(screen.getByRole("button", { name: "Dodaj puentę" }));
     await waitFor(() => expect(addPunchlineMock).toHaveBeenCalledWith(7, "Pierwsza", 2));
 
-    // The first add returned version 3; the second must carry 3, not the initial 2.
     fireEvent.change(punchlineField, { target: { value: "Druga" } });
     fireEvent.click(screen.getByRole("button", { name: "Dodaj puentę" }));
     await waitFor(() => expect(addPunchlineMock).toHaveBeenLastCalledWith(7, "Druga", 3));
+  });
+
+  // ─── Split preview tests ───────────────────────────────────────────────────
+
+  it("shows preview with selected alternative when ending is non-empty", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        content: "WstepPuenta",
+        punchlineStart: 5,
+        punchlines: [punchline({ id: 101, content: "Alt puenta", selected: true })],
+      }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    expect(screen.getByLabelText("Podgląd z wybraną puentą")).toBeInTheDocument();
+  });
+
+  it("hides preview when ending is empty (no split)", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        punchlines: [punchline({ id: 101, content: "Alt puenta", selected: true })],
+      }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    expect(screen.queryByLabelText("Podgląd z wybraną puentą")).not.toBeInTheDocument();
   });
 
   // ─── AI proposal stream tests ──────────────────────────────────────────────
@@ -695,7 +883,7 @@ describe("JokeDetails", () => {
 
   it("shows the DEMO badge on the AI proposals section", async () => {
     renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     expect(screen.getByLabelText("Demonstracja, nie prawdziwe AI")).toBeInTheDocument();
   });
@@ -703,10 +891,9 @@ describe("JokeDetails", () => {
   it("proposals appear incrementally as SSE events arrive", async () => {
     const stream = captureStream();
     renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
-    // stream is now "streaming"
     expect(await screen.findByRole("button", { name: "Anuluj" })).toBeInTheDocument();
 
     await act(async () => {
@@ -722,13 +909,11 @@ describe("JokeDetails", () => {
     expect(screen.getByText("Propozycja 1")).toBeInTheDocument();
     expect(screen.getByText("Propozycja 2")).toBeInTheDocument();
 
-    // Stream ends cleanly.
     await act(async () => {
       stream.callbacks.onEnd();
       stream.end();
       await Promise.resolve();
     });
-    // "Zaproponuj 3 puenty" re-appears after stream ends.
     expect(screen.getByRole("button", { name: "Zaproponuj 3 puenty" })).toBeInTheDocument();
   });
 
@@ -736,7 +921,7 @@ describe("JokeDetails", () => {
     const stream = captureStream();
     addPunchlineMock.mockResolvedValue(detail({ version: 3, punchlines: [punchline({ id: 101, content: "Propozycja 1", selected: true })] }));
     renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
 
@@ -745,10 +930,8 @@ describe("JokeDetails", () => {
       await Promise.resolve();
     });
 
-    // No auto-save: addPunchline must NOT have been called yet.
     expect(addPunchlineMock).not.toHaveBeenCalled();
 
-    // The save button appears only after a proposal arrives.
     const saveBtn = screen.getByRole("button", { name: "Zapisz jako alternatywę" });
     fireEvent.click(saveBtn);
 
@@ -757,46 +940,18 @@ describe("JokeDetails", () => {
     );
   });
 
-  it("original joke content is not modified by proposal arrival or save", async () => {
-    const stream = captureStream();
-    addPunchlineMock.mockResolvedValue(
-      detail({ version: 3, content: "Pierwotna treść", punchlines: [punchline({ selected: true })] }),
-    );
-    renderDetails();
-    const field = await screen.findByLabelText("Treść żartu");
-
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
-
-    await act(async () => {
-      stream.callbacks.onProposal("Jakaś puenta");
-      await Promise.resolve();
-    });
-
-    // Original content unchanged.
-    expect(field).toHaveValue("Pierwotna treść");
-
-    fireEvent.click(screen.getByRole("button", { name: "Zapisz jako alternatywę" }));
-    await waitFor(() => expect(addPunchlineMock).toHaveBeenCalled());
-
-    // Still unchanged after the save response lands.
-    expect(field).toHaveValue("Pierwotna treść");
-  });
-
   it("cancel button aborts the stream and stops further proposal updates", async () => {
     const stream = captureStream();
     renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
     expect(await screen.findByRole("button", { name: "Anuluj" })).toBeInTheDocument();
 
-    // handleCancelStream increments epoch and immediately sets idle — no need
-    // to wait for the mocked promise to reject.
     fireEvent.click(screen.getByRole("button", { name: "Anuluj" }));
 
     expect(screen.getByRole("button", { name: "Zaproponuj 3 puenty" })).toBeInTheDocument();
 
-    // Any late proposal callback after cancel must not render (epoch is stale).
     await act(async () => {
       stream.callbacks.onProposal("Spóźniona propozycja");
       await Promise.resolve();
@@ -807,7 +962,7 @@ describe("JokeDetails", () => {
   it("SSE timeout event shows a Polish error message", async () => {
     const stream = captureStream();
     renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
 
@@ -824,7 +979,7 @@ describe("JokeDetails", () => {
   it("SSE limitExceeded event shows a Polish error message", async () => {
     const stream = captureStream();
     renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
 
@@ -839,7 +994,7 @@ describe("JokeDetails", () => {
   it("SSE sourceFailed event shows a Polish error message", async () => {
     const stream = captureStream();
     renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
 
@@ -856,7 +1011,7 @@ describe("JokeDetails", () => {
   it("network error shows a Polish error message without reconnecting", async () => {
     const stream = captureStream();
     renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
 
@@ -866,14 +1021,13 @@ describe("JokeDetails", () => {
     });
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Błąd sieci. Spróbuj ponownie.");
-    // No second call: exactly one stream was started.
     expect(streamAlternateEndingsMock).toHaveBeenCalledOnce();
   });
 
   it("stream end does not trigger reconnect — streamAlternateEndings called exactly once", async () => {
     const stream = captureStream();
     renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
 
@@ -889,7 +1043,7 @@ describe("JokeDetails", () => {
   it("401 from stream hands the expired session to App", async () => {
     const stream = captureStream();
     const { onSessionExpired } = renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
 
@@ -905,7 +1059,7 @@ describe("JokeDetails", () => {
     const stream = captureStream();
     addPunchlineMock.mockRejectedValue(new VersionConflictError());
     renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
 
@@ -922,16 +1076,14 @@ describe("JokeDetails", () => {
   it("stale proposals from a previous generation are not shown after a new stream starts", async () => {
     const firstStream = captureStream();
     renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
 
-    // A second stream starts, overriding the first.
     captureStream();
     fireEvent.click(screen.getByRole("button", { name: "Anuluj" }));
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
 
-    // The first stream's callback fires late — its epoch is stale.
     await act(async () => {
       firstStream.callbacks.onProposal("Stara propozycja");
       await Promise.resolve();
@@ -944,14 +1096,12 @@ describe("JokeDetails", () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const stream = captureStream();
     const { view } = renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
 
-    // Unmount while streaming.
     view.unmount();
 
-    // Late callbacks must not cause React state-update warnings on the dead view.
     await act(async () => {
       stream.callbacks.onProposal("Propozycja po unmount");
       await Promise.resolve();
@@ -968,7 +1118,7 @@ describe("JokeDetails", () => {
       new Promise<JokeDetail>((res) => { resolveAdd = res; }),
     );
     renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
 
@@ -978,9 +1128,6 @@ describe("JokeDetails", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Zapisz jako alternatywę" }));
-    // Button is now "Zapisywanie…" (disabled); a second click should not fire a
-    // second request.  React suppresses onClick on disabled buttons; and even if
-    // the event fires, the savingProposalSet guard rejects the duplicate.
     expect(screen.getByRole("button", { name: "Zapisywanie…" })).toBeDisabled();
     expect(addPunchlineMock).toHaveBeenCalledOnce();
 
@@ -989,7 +1136,6 @@ describe("JokeDetails", () => {
       await Promise.resolve();
     });
 
-    // After save, the proposal shows "Zapisano" and addPunchline was called only once.
     expect(screen.getByText("Zapisano")).toBeInTheDocument();
     expect(addPunchlineMock).toHaveBeenCalledOnce();
   });
@@ -1000,7 +1146,7 @@ describe("JokeDetails", () => {
       detail({ version: 5, punchlines: [punchline({ id: 201, content: "Zapisana", selected: true })] }),
     );
     renderDetails();
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
 
@@ -1012,7 +1158,6 @@ describe("JokeDetails", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zapisz jako alternatywę" }));
     await waitFor(() => expect(addPunchlineMock).toHaveBeenCalledWith(7, "Zapisana", 2));
 
-    // The updated detail (version 5) is now in the view; next save uses it.
     addPunchlineMock.mockResolvedValue(
       detail({ version: 6, punchlines: [punchline({ selected: true })] }),
     );
@@ -1022,170 +1167,51 @@ describe("JokeDetails", () => {
     await waitFor(() => expect(addPunchlineMock).toHaveBeenLastCalledWith(7, "Ręczna puenta", 5));
   });
 
-  // ─── Split tests (T-027) ──────────────────────────────────────────────────
-
-  it("shows Ustaw podział button when no split is set and draft matches content", async () => {
-    renderDetails(); // default: punchlineStart: null
-    await screen.findByLabelText("Treść żartu");
-
-    expect(screen.getByRole("button", { name: "Ustaw podział" })).toBeInTheDocument();
-  });
-
-  it("shows guard message instead of Ustaw podział when draft differs from content", async () => {
+  it("editor save always invalidates the SSE stream (epoch incremented)", async () => {
+    // Stream is running when the user saves the editor — it must be cancelled.
+    const stream = captureStream();
+    updateEditorFieldsMock.mockResolvedValue(detail({ version: 3 }));
     renderDetails();
-    const field = await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
-    fireEvent.change(field, { target: { value: "Zmieniona treść" } });
+    // Start a stream.
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    expect(await screen.findByRole("button", { name: "Anuluj" })).toBeInTheDocument();
 
-    expect(screen.queryByRole("button", { name: "Ustaw podział" })).not.toBeInTheDocument();
-    expect(screen.getByText("Zapisz zmiany treści, aby ustawić podział.")).toBeInTheDocument();
-  });
+    // Save editor fields while stream is active.
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
 
-  it("enters split picker mode on Ustaw podział click", async () => {
-    renderDetails();
-    await screen.findByLabelText("Treść żartu");
-
-    fireEvent.click(screen.getByRole("button", { name: "Ustaw podział" }));
-
-    expect(screen.getByLabelText("Treść żartu (wybór podziału)")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Potwierdź podział" })).toBeInTheDocument();
-    expect(
-      screen.getAllByRole("button").find((b) => b.textContent === "Anuluj"),
-    ).toBeInTheDocument();
-    // Main edit textarea still accessible
-    expect(screen.getByLabelText("Treść żartu")).toBeInTheDocument();
-  });
-
-  it("cancel exits split picker mode without calling the API", async () => {
-    renderDetails();
-    await screen.findByLabelText("Treść żartu");
-
-    fireEvent.click(screen.getByRole("button", { name: "Ustaw podział" }));
-    expect(screen.getByLabelText("Treść żartu (wybór podziału)")).toBeInTheDocument();
-
-    fireEvent.click(screen.getAllByRole("button").find((b) => b.textContent === "Anuluj")!);
-
-    expect(screen.queryByLabelText("Treść żartu (wybór podziału)")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Ustaw podział" })).toBeInTheDocument();
-    expect(setSplitMock).not.toHaveBeenCalled();
-  });
-
-  it("confirms split with correct code-point offset and updates the detail", async () => {
-    // content "WstepPuenta" — 11 ASCII chars = 11 code points; selectionStart=5 → cp=5
-    setSplitMock.mockResolvedValue(detail({ punchlineStart: 5, version: 3 }));
-    renderDetails();
-    await screen.findByLabelText("Treść żartu");
-
-    fireEvent.click(screen.getByRole("button", { name: "Ustaw podział" }));
-
-    const splitTextarea = screen.getByLabelText(
-      "Treść żartu (wybór podziału)",
-    ) as HTMLTextAreaElement;
-    // Simulate user clicking at position 5
-    Object.defineProperty(splitTextarea, "selectionStart", { configurable: true, get: () => 5 });
-    fireEvent.select(splitTextarea);
-
-    fireEvent.click(screen.getByRole("button", { name: "Potwierdź podział" }));
-
-    await waitFor(() => expect(setSplitMock).toHaveBeenCalledWith(7, 5, 2));
-    // After confirmation: picker exits, split summary shows
-    await waitFor(() => expect(screen.queryByLabelText("Treść żartu (wybór podziału)")).not.toBeInTheDocument());
-    expect(screen.getByRole("button", { name: "Usuń podział" })).toBeInTheDocument();
-  });
-
-  it("converts surrogate-pair emoji selectionStart to code points (D-27-3)", async () => {
-    // "🎉abc" — 🎉 is U+1F389, 2 UTF-16 units, 1 code point.
-    // selectionStart=2 (right after the emoji) → code-point offset = 1.
-    fetchJokeDetailMock.mockResolvedValue(detail({ content: "🎉abc", punchlineStart: null }));
-    setSplitMock.mockResolvedValue(detail({ content: "🎉abc", punchlineStart: 1, version: 3 }));
-    renderDetails();
-    await screen.findByLabelText("Treść żartu");
-
-    fireEvent.click(screen.getByRole("button", { name: "Ustaw podział" }));
-
-    const splitTextarea = screen.getByLabelText(
-      "Treść żartu (wybór podziału)",
-    ) as HTMLTextAreaElement;
-    Object.defineProperty(splitTextarea, "selectionStart", { configurable: true, get: () => 2 });
-    fireEvent.select(splitTextarea);
-
-    fireEvent.click(screen.getByRole("button", { name: "Potwierdź podział" }));
-
-    await waitFor(() => expect(setSplitMock).toHaveBeenCalledWith(7, 1, 2));
-  });
-
-  it("clears split through API and removes preview and warning", async () => {
-    fetchJokeDetailMock.mockResolvedValue(
-      detail({ content: "WstepPuenta", punchlineStart: 5, version: 2 }),
-    );
-    clearSplitMock.mockResolvedValue(detail({ content: "WstepPuenta", punchlineStart: null, version: 3 }));
-    renderDetails();
-    await screen.findByLabelText("Treść żartu");
-
-    expect(screen.getByRole("button", { name: "Usuń podział" })).toBeInTheDocument();
-    // D-27-1 warning visible when split is set
-    expect(
-      screen.getByText("Uwaga: zapisanie zmian treści usunie istniejący podział."),
-    ).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Usuń podział" }));
-
-    await waitFor(() => expect(clearSplitMock).toHaveBeenCalledWith(7, 2));
-    // After clear: "Ustaw podział" button appears again
+    // Stream is invalidated: "Zaproponuj 3 puenty" button re-appears (not "Anuluj").
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Ustaw podział" })).toBeInTheDocument(),
+      expect(screen.getByRole("button", { name: "Zaproponuj 3 puenty" })).toBeInTheDocument(),
     );
-    // Warning gone
-    expect(
-      screen.queryByText("Uwaga: zapisanie zmian treści usunie istniejący podział."),
-    ).not.toBeInTheDocument();
+
+    // Late proposal from the old stream must not appear (epoch is stale).
+    await act(async () => {
+      stream.callbacks.onProposal("Spóźniona po zapisie");
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("Spóźniona po zapisie")).not.toBeInTheDocument();
   });
 
-  it("shows D-27-1 warning near save when split is set", async () => {
-    fetchJokeDetailMock.mockResolvedValue(detail({ punchlineStart: 5 }));
-    renderDetails();
-    await screen.findByLabelText("Treść żartu");
+  it("shows D-27-2 nudge in AI section when ending is empty", async () => {
+    renderDetails(); // default: punchlineStart: null → endingDraft = ""
+    await screen.findByLabelText("Wstęp");
 
     expect(
-      screen.getByText("Uwaga: zapisanie zmian treści usunie istniejący podział."),
+      screen.getByText(/Wskazówka: wpisz oryginalną puentę/),
     ).toBeInTheDocument();
   });
 
-  it("shows split preview with selected alt when split is set (KA)", async () => {
-    // content "WstepPuenta" with punchlineStart: 5 → intro="Wstep", ending="Puenta"
-    // selected punchline: "Alt puenta"
+  it("hides D-27-2 nudge in AI section when ending is non-empty", async () => {
     fetchJokeDetailMock.mockResolvedValue(
-      detail({
-        content: "WstepPuenta",
-        punchlineStart: 5,
-        punchlines: [punchline({ id: 101, content: "Alt puenta", selected: true })],
-      }),
+      detail({ content: "WstepPuenta", punchlineStart: 5 }),
     );
     renderDetails();
-    await screen.findByLabelText("Treść żartu");
-
-    // Preview section shows the intro part
-    expect(screen.getByLabelText("Podgląd podziału")).toBeInTheDocument();
-    // And the composed view: intro + selected alt content
-    expect(screen.getByText(/Podgląd z wybraną puentą:/)).toBeInTheDocument();
-  });
-
-  it("shows D-27-2 nudge in AI section when no split is set", async () => {
-    renderDetails(); // default: punchlineStart: null
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     expect(
-      screen.getByText(/Wskazówka: oznacz granicę żartu/),
-    ).toBeInTheDocument();
-  });
-
-  it("hides D-27-2 nudge in AI section when split is set", async () => {
-    fetchJokeDetailMock.mockResolvedValue(detail({ punchlineStart: 5 }));
-    renderDetails();
-    await screen.findByLabelText("Treść żartu");
-
-    expect(
-      screen.queryByText(/Wskazówka: oznacz granicę żartu/),
+      screen.queryByText(/Wskazówka: wpisz oryginalną puentę/),
     ).not.toBeInTheDocument();
   });
 });

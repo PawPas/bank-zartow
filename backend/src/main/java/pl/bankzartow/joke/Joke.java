@@ -80,6 +80,17 @@ public class Joke {
     }
 
     /**
+     * Atomically sets content and split boundary from the two-field editor
+     * (T-028). No normalization is applied — the caller is responsible for
+     * the exact bytes stored. {@code punchlineStart} may be null (no split).
+     */
+    void setEditorContent(String content, Integer punchlineStart, Instant now) {
+        this.content = content;
+        this.punchlineStart = punchlineStart;
+        this.updatedAt = now;
+    }
+
+    /**
      * Marks the joke as modified at {@code now} without changing the content, so
      * Hibernate bumps the optimistic-lock version at flush. Used by punchline
      * operations that are treated as aggregate changes (docs/EPIC-1.md §8).

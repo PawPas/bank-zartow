@@ -87,6 +87,18 @@ public class JokeController {
     }
 
     /**
+     * Atomically saves intro and ending from the two-field editor. Derives
+     * {@code content = intro + ending} and {@code punchlineStart} from their
+     * lengths. Returns the full {@link JokeDetail} with bumped version.
+     */
+    @PutMapping("/{id}/editor")
+    public JokeDetail saveEditorFields(@PathVariable long id,
+            @Valid @RequestBody JokeEditorSaveRequest request) {
+        Joke joke = service.updateEditorFields(id, request.intro(), request.ending(), request.version());
+        return JokeDetail.from(joke, punchlineService.findByJokeId(id));
+    }
+
+    /**
      * Sets or updates the split boundary (Unicode code-point offset). Returns the full
      * {@link JokeDetail} with the updated {@code punchlineStart} and bumped version.
      */

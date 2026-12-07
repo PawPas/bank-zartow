@@ -97,6 +97,33 @@ public class JokeService {
     }
 
     /**
+     * Atomically saves the intro and ending from the two-field editor. No text
+     * normalization is applied — the caller owns the exact bytes. The combined
+     * {@code content = intro + ending}; when {@code ending} is empty,
+     * {@code punchlineStart} is cleared to {@code null}.
+     *
+     * @throws JokeNotFoundException if no joke with this id exists
+     * @throws JokeVersionConflictException if {@code expectedVersion} is stale
+     * @throws BlankJokeContentException if {@code intro} is blank
+     */
+    @Transactional
+    public Joke updateEditorFields(long id, String intro, String ending, long expectedVersion) {
+        Joke joke = repository.findById(id).orElseThrow(() -> new JokeNotFoundException(id));
+        if (joke.getVersion() != expectedVersion) {
+            throw new JokeVersionConflictException(id, expectedVersion, joke.getVersion());
+        }
+        if (intro.isBlank()) {
+            throw new BlankJokeContentException();
+        }
+        String content = intro + ending;
+        Integer newPunchlineStart = ending.isEmpty()
+                ? null
+                : intro.codePointCount(0, intro.length());
+        joke.setEditorContent(content, newPunchlineStart, Instant.now());
+        return joke;
+    }
+
+    /**
      * Sets or updates the split boundary for a joke. The offset is in Unicode code
      * points (D-27-3) and must satisfy {@code 1 ≤ punchlineStart < codePointCount(content)}
      * so both intro and original ending are non-empty.

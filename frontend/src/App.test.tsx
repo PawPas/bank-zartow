@@ -21,10 +21,11 @@ vi.mock("./api/client.ts", () => ({
   fetchJokes: vi.fn().mockResolvedValue([]),
   createJoke: vi.fn(),
   fetchJokeDetail: vi.fn(),
-  updateJoke: vi.fn(),
+  updateEditorFields: vi.fn(),
   deleteJoke: vi.fn(),
   addPunchline: vi.fn(),
   selectPunchline: vi.fn(),
+  streamAlternateEndings: vi.fn(),
   requestMagicLink: vi.fn(),
   confirmMagicLink: vi.fn(),
   UnauthorizedError: class UnauthorizedError extends Error {},
@@ -197,7 +198,7 @@ describe("App", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Klikalny żart" }));
 
     // The detail view is shown with the data loaded through the API client.
-    expect(await screen.findByLabelText("Treść żartu")).toHaveValue("Klikalny żart");
+    expect(await screen.findByLabelText("Wstęp")).toHaveValue("Klikalny żart");
     expect(fetchJokeDetailMock).toHaveBeenCalledWith(3);
     expect(screen.queryByRole("button", { name: "Dodaj" })).not.toBeInTheDocument();
 
@@ -228,7 +229,7 @@ describe("App", () => {
 
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Do usunięcia" }));
-    await screen.findByLabelText("Treść żartu");
+    await screen.findByLabelText("Wstęp");
 
     fireEvent.click(screen.getByRole("button", { name: "Usuń" }));
 
