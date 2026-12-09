@@ -68,6 +68,7 @@ class ConsumeAndInvalidateRollbackIT {
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("app.magic-link.ttl-minutes", () -> "15");
         registry.add("app.magic-link.max-active-tokens", () -> "3");
+        registry.add("app.post.anthropic.enabled", () -> "false");
     }
 
     @BeforeEach

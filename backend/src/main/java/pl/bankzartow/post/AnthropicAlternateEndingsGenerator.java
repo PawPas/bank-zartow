@@ -81,8 +81,7 @@ public class AnthropicAlternateEndingsGenerator implements AlternateEndingsGener
                 .bodyValue(buildRequestBody(request))
                 .retrieve()
                 .onStatus(status -> !status.is2xxSuccessful(),
-                        resp -> Mono.error(new RuntimeException(
-                                "Anthropic API returned HTTP " + resp.statusCode().value())))
+                        resp -> Mono.error(new AnthropicHttpStatusError(resp.statusCode().value())))
                 .bodyToFlux(SSE_TYPE);
 
         return Flux.<AlternateEnding>create(sink -> {
@@ -114,6 +113,11 @@ public class AnthropicAlternateEndingsGenerator implements AlternateEndingsGener
 
         String eventName = event.event();
 
+        if (state[0] == STATE_FULLY_TERMINATED) {
+            sink.error(new RuntimeException("Anthropic event received after message_stop"));
+            return;
+        }
+
         if ("error".equals(eventName)) {
             sink.error(new RuntimeException("Anthropic SSE error event received"));
             return;
@@ -141,13 +145,17 @@ public class AnthropicAlternateEndingsGenerator implements AlternateEndingsGener
 
         if ("message_stop".equals(eventName)) {
             String stopData = event.data();
-            if (stopData != null && !stopData.isBlank()) {
-                try {
-                    JSON_MAPPER.readTree(stopData);
-                } catch (Exception e) {
-                    sink.error(new RuntimeException("Failed to parse Anthropic message_stop data"));
-                    return;
+            try {
+                if (stopData == null || stopData.isBlank()) {
+                    throw new IllegalArgumentException("message_stop has no data");
                 }
+                JsonNode node = JSON_MAPPER.readTree(stopData);
+                if (!node.isObject() || !"message_stop".equals(node.path("type").asText())) {
+                    throw new IllegalArgumentException("message_stop data has unexpected type");
+                }
+            } catch (Exception e) {
+                sink.error(new RuntimeException("Failed to parse Anthropic message_stop data"));
+                return;
             }
             if (state[0] == STATE_END_TURN_ACCEPTED) {
                 state[0] = STATE_FULLY_TERMINATED;
@@ -195,10 +203,20 @@ public class AnthropicAlternateEndingsGenerator implements AlternateEndingsGener
                 sink.next(new AlternateEnding(line));
             }
         }
-        String bufPreview = normalize(buf.toString());
-        if (!bufPreview.isBlank() && bufPreview.codePointCount(0, bufPreview.length()) > maxLen) {
+        if (buf.length() > maxLen * 2 + 10) {
             sink.error(new RuntimeException(
                     "Anthropic response accumulating line exceeds maximum length"));
+            return;
+        }
+        String stripped = buf.toString().strip();
+        boolean mightBeIncompleteNumericPrefix = !stripped.isEmpty()
+                && stripped.chars().allMatch(Character::isDigit);
+        if (!mightBeIncompleteNumericPrefix) {
+            String bufPreview = normalize(buf.toString());
+            if (!bufPreview.isBlank() && bufPreview.codePointCount(0, bufPreview.length()) > maxLen) {
+                sink.error(new RuntimeException(
+                        "Anthropic response accumulating line exceeds maximum length"));
+            }
         }
     }
 
@@ -217,17 +235,24 @@ public class AnthropicAlternateEndingsGenerator implements AlternateEndingsGener
     /**
      * Sanitizes transport-layer errors so that {@link WebClientRequestException}, which stores
      * a copy of outgoing request headers including {@code x-api-key}, never escapes as a cause.
+     * Only {@link AnthropicHttpStatusError} (our own typed class) is passed through; all other
+     * exceptions — including any external exception whose message begins with "Anthropic " — are
+     * replaced with a fixed-category message.
      */
-    private static Throwable sanitizeTransportError(Throwable error) {
+    static Throwable sanitizeTransportError(Throwable error) {
         if (error instanceof WebClientRequestException) {
             return new RuntimeException("Anthropic connection failed");
         }
-        String msg = error.getMessage();
-        if (msg != null && msg.startsWith("Anthropic ")) {
-            // Safe message produced by our own onStatus handler — drop cause chain.
-            return new RuntimeException(msg);
+        if (error instanceof AnthropicHttpStatusError) {
+            return error;
         }
         return new RuntimeException("Anthropic stream error");
+    }
+
+    private static final class AnthropicHttpStatusError extends RuntimeException {
+        AnthropicHttpStatusError(int statusCode) {
+            super("Anthropic API returned HTTP " + statusCode);
+        }
     }
 
     private Map<String, Object> buildRequestBody(AlternateEndingsRequest request) {

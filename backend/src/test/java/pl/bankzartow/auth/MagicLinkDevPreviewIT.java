@@ -35,6 +35,7 @@ class MagicLinkDevPreviewIT {
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("app.auth.email", () -> ALLOWED_EMAIL);
         registry.add("app.public-url", () -> PUBLIC_URL);
+        registry.add("app.post.anthropic.enabled", () -> "false");
     }
 
     @LocalServerPort

@@ -17,6 +17,8 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
@@ -231,6 +233,88 @@ class AnthropicAlternateEndingsGeneratorTest {
     }
 
     @Test
+    void messageStopWithNoDataSignalsError() {
+        // SSE event with no data: line → data is null/empty → validation rejects it
+        String body = sseEvent("content_block_delta", deltaJson("Puenta\n"))
+                + sseEvent("message_delta",
+                        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}")
+                + "event: message_stop\n\n";
+        server.enqueue(new MockResponse()
+                .setHeader("Content-Type", "text/event-stream")
+                .setBody(body));
+
+        StepVerifier.create(generator.generate(REQUEST))
+                .expectNext(new AlternateEnding("Puenta"))
+                .expectError(RuntimeException.class)
+                .verify();
+    }
+
+    @Test
+    void messageStopWithArrayDataSignalsError() {
+        server.enqueue(sseResponse(
+                sseEvent("content_block_delta", deltaJson("Puenta\n")),
+                sseEvent("message_delta",
+                        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}"),
+                sseEvent("message_stop", "[]")));
+
+        StepVerifier.create(generator.generate(REQUEST))
+                .expectNext(new AlternateEnding("Puenta"))
+                .expectError(RuntimeException.class)
+                .verify();
+    }
+
+    @Test
+    void messageStopWithWrongTypeSignalsError() {
+        server.enqueue(sseResponse(
+                sseEvent("content_block_delta", deltaJson("Puenta\n")),
+                sseEvent("message_delta",
+                        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}"),
+                sseEvent("message_stop", "{\"type\":\"ping\"}")));
+
+        StepVerifier.create(generator.generate(REQUEST))
+                .expectNext(new AlternateEnding("Puenta"))
+                .expectError(RuntimeException.class)
+                .verify();
+    }
+
+    @Test
+    void eventAfterMessageStopSignalsError() {
+        // content_block_delta after STATE_FULLY_TERMINATED → post-terminal guard fires
+        server.enqueue(sseResponse(
+                sseEvent("message_delta",
+                        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}"),
+                sseEvent("message_stop", "{\"type\":\"message_stop\"}"),
+                sseEvent("content_block_delta", deltaJson("Late data\n"))));
+
+        StepVerifier.create(generator.generate(REQUEST))
+                .expectError(RuntimeException.class)
+                .verify();
+    }
+
+    @Test
+    void malformedMessageDeltaSignalsError() {
+        server.enqueue(sseResponse(
+                sseEvent("content_block_delta", deltaJson("Puenta\n")),
+                sseEvent("message_delta", "NOT_VALID_JSON")));
+
+        StepVerifier.create(generator.generate(REQUEST))
+                .expectNext(new AlternateEnding("Puenta"))
+                .expectError(RuntimeException.class)
+                .verify();
+    }
+
+    @Test
+    void eofWithUnflushedFragmentSignalsError() {
+        // content without newline, stream ends without message_stop → error (fragment not emitted)
+        server.enqueue(sseResponse(
+                sseEvent("content_block_delta", deltaJson("Nieukończona bez newline"))));
+
+        StepVerifier.create(generator.generate(REQUEST))
+                .expectError(RuntimeException.class)
+                .verify();
+    }
+
+    @Test
     void refusalStopReasonSignalsError() {
         server.enqueue(sseResponse(
                 sseEvent("content_block_delta", deltaJson("Puenta\n")),
@@ -414,6 +498,58 @@ class AnthropicAlternateEndingsGeneratorTest {
                 .verifyComplete();
     }
 
+    @Test
+    void bufferRawOverflowByWhitespaceSignalsError() {
+        // 571 spaces: normalize → blank → skips normalize check; raw 571 > maxLen*2+10=570 → error
+        server.enqueue(sseResponse(
+                sseEvent("content_block_delta", deltaJson(" ".repeat(571)))));
+
+        StepVerifier.create(generator.generate(REQUEST))
+                .expectError(RuntimeException.class)
+                .verify();
+    }
+
+    @Test
+    void longNumericPrefixSplitAcrossDeltasIsPartitionIndependent() {
+        // "1"*281 alone: only-digits → skip normalize check → no error
+        // "1"*281 + ". Puenta\n": normalize strips prefix → "Puenta" (6 chars) → emitted
+        server.enqueue(sseResponse(
+                sseEvent("content_block_delta", deltaJson("1".repeat(281))),
+                sseEvent("content_block_delta", deltaJson(". Puenta\n")),
+                sseEvent("message_delta",
+                        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}"),
+                sseEvent("message_stop", "{\"type\":\"message_stop\"}")));
+
+        StepVerifier.create(generator.generate(REQUEST))
+                .expectNext(new AlternateEnding("Puenta"))
+                .verifyComplete();
+    }
+
+    @Test
+    void nonBmpEmojiAboveMaxLengthSignalsError() {
+        // 281 emoji = 281 Unicode code points (but 562 UTF-16 units); 281 > 280 → error
+        server.enqueue(sseResponse(
+                sseEvent("content_block_delta", deltaJson("😀".repeat(281) + "\n"))));
+
+        StepVerifier.create(generator.generate(REQUEST))
+                .expectError(RuntimeException.class)
+                .verify();
+    }
+
+    @Test
+    void nonBmpEmojiAtMaxLengthSucceeds() {
+        // 280 emoji = 280 code points = exactly at limit → accepted
+        server.enqueue(sseResponse(
+                sseEvent("content_block_delta", deltaJson("😀".repeat(280))),
+                sseEvent("message_delta",
+                        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}"),
+                sseEvent("message_stop", "{\"type\":\"message_stop\"}")));
+
+        StepVerifier.create(generator.generate(REQUEST))
+                .expectNext(new AlternateEnding("😀".repeat(280)))
+                .verifyComplete();
+    }
+
     // ---- Transport exception sanitization and log safety (F4) ----
 
     @Test
@@ -441,10 +577,24 @@ class AnthropicAlternateEndingsGeneratorTest {
     }
 
     @Test
+    void sanitizeTransportErrorStripsNonTrustedExceptions() {
+        // External exception whose message starts with "Anthropic " must be sanitized;
+        // only our own AnthropicHttpStatusError typed class is trusted.
+        RuntimeException externalWithAnthropicPrefix = new RuntimeException(
+                "Anthropic API key=FAKE_SECRET_XYZ");
+
+        Throwable sanitized = AnthropicAlternateEndingsGenerator.sanitizeTransportError(
+                externalWithAnthropicPrefix);
+
+        assertThat(sanitized.getMessage()).doesNotContain("FAKE_SECRET_XYZ");
+        assertExceptionChainFreeOf(sanitized, "FAKE_SECRET_XYZ");
+    }
+
+    @Test
     void sanitizedErrorAndLogsAreFreeSensitiveContent() throws IOException {
         // Verifies that a WebClientRequestException (which stores request headers including
         // the API key) is replaced by a safe error, and that no log message emitted during
-        // the request contains the API key, request text, or response content.
+        // the request (including DEBUG level) contains the API key, request text, or response.
         MockWebServer localServer = new MockWebServer();
         localServer.start();
         int port = localServer.getPort();
@@ -461,6 +611,8 @@ class AnthropicAlternateEndingsGeneratorTest {
                         280);
 
         Logger genLogger = (Logger) LoggerFactory.getLogger(AnthropicAlternateEndingsGenerator.class);
+        ch.qos.logback.classic.Level originalLevel = genLogger.getLevel();
+        genLogger.setLevel(ch.qos.logback.classic.Level.DEBUG);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
         genLogger.addAppender(appender);
@@ -482,6 +634,7 @@ class AnthropicAlternateEndingsGeneratorTest {
             assertThat(logMessages).noneMatch(msg -> msg.contains(REQUEST.intro()));
             assertThat(logMessages).noneMatch(msg -> msg.contains(REQUEST.originalEnding()));
         } finally {
+            genLogger.setLevel(originalLevel);
             genLogger.detachAppender(appender);
         }
     }
@@ -564,25 +717,41 @@ class AnthropicAlternateEndingsGeneratorTest {
 
     @Test
     void totalDeadlineThroughServiceFiresWithRegularData() throws Exception {
-        // JDK HttpServer emits one complete proposal per 50ms.
-        // With a 400ms deadline, at least 2-3 proposals arrive before the timeout fires.
-        // This proves the service deadline fires DURING regular data flow, not on inactivity.
+        // The JDK HttpServer streams one proposal every 50ms and NEVER completes on its own:
+        // it loops until it detects the client has gone. Because the server never ends the
+        // stream, the only thing that can terminate the flux is the service's total deadline —
+        // so the Timeout below proves the deadline fired during regular data flow.
+        //
+        // Cleanup is asserted deterministically, without relying on wall-clock timing or a fixed
+        // proposal count (which is flaky: TCP buffering lets the server keep writing for a while
+        // after the peer closes). The server stops the instant a write throws IOException — it
+        // checks the `disconnected` flag before each write and records the observed close in a
+        // latch. We assert the connection was released (latch) before stopping the server, that
+        // regular proposals arrived first, and that there was no retry.
         List<AlternateEnding> received = new CopyOnWriteArrayList<>();
+        CountDownLatch serverSideClose = new CountDownLatch(1);
+        AtomicBoolean disconnected = new AtomicBoolean(false);
+        AtomicInteger requestCount = new AtomicInteger(0);
 
         HttpServer httpServer = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
         httpServer.createContext("/v1/messages", exchange -> {
+            requestCount.incrementAndGet();
             try {
                 exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
                 exchange.sendResponseHeaders(200, 0);
                 OutputStream out = exchange.getResponseBody();
-                for (int i = 0; i < 20; i++) {
+                while (!disconnected.get()) {
                     out.write(sseEvent("content_block_delta",
-                            deltaJson("Propozycja " + i + "\n")).getBytes(StandardCharsets.UTF_8));
+                            deltaJson("Propozycja\n")).getBytes(StandardCharsets.UTF_8));
                     out.flush();
                     Thread.sleep(50);
                 }
-            } catch (IOException | InterruptedException ignored) {
-                // Client cancelled after deadline — expected
+            } catch (IOException e) {
+                // Client disconnected after the deadline — stop sending immediately.
+                disconnected.set(true);
+                serverSideClose.countDown();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
             } finally {
                 exchange.close();
             }
@@ -607,9 +776,16 @@ class AnthropicAlternateEndingsGeneratorTest {
                     .expectError(AlternateEndingsException.Timeout.class)
                     .verify(Duration.ofSeconds(10));
 
+            assertThat(serverSideClose.await(5, TimeUnit.SECONDS))
+                    .as("upstream HTTP connection must be released after the deadline "
+                            + "(server's write observes IOException)")
+                    .isTrue();
             assertThat(received)
-                    .as("at least one full proposal must arrive before the total deadline fires")
+                    .as("regular proposals must arrive before the total deadline fires")
                     .isNotEmpty();
+            assertThat(requestCount.get())
+                    .as("no retry after the deadline timeout")
+                    .isEqualTo(1);
         } finally {
             httpServer.stop(1);
         }

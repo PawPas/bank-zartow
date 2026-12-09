@@ -50,6 +50,7 @@ class MagicLinkInvalidUrlIT {
         static void properties(DynamicPropertyRegistry registry) {
             registry.add("app.auth.email", () -> "owner@example.test");
             registry.add("app.public-url", () -> "https://bank.example.test");
+            registry.add("app.post.anthropic.enabled", () -> "false");
         }
 
         @LocalServerPort private int port;
@@ -96,6 +97,7 @@ class MagicLinkInvalidUrlIT {
             registry.add("app.auth.email", () -> "owner@example.test");
             // Opaque URI: no authority component, uri.getHost() is null.
             registry.add("app.public-url", () -> "https:bank.example.test");
+            registry.add("app.post.anthropic.enabled", () -> "false");
         }
 
         @LocalServerPort private int port;
@@ -135,6 +137,7 @@ class MagicLinkInvalidUrlIT {
             registry.add("app.auth.email", () -> "owner@example.test");
             // Single-slash: hierarchical but no authority, uri.getHost() is null.
             registry.add("app.public-url", () -> "https:/bank.example.test");
+            registry.add("app.post.anthropic.enabled", () -> "false");
         }
 
         @LocalServerPort private int port;
@@ -172,6 +175,7 @@ class MagicLinkInvalidUrlIT {
         static void properties(DynamicPropertyRegistry registry) {
             registry.add("app.auth.email", () -> "owner@example.test");
             registry.add("app.public-url", () -> "https://bank.example.test/app");
+            registry.add("app.post.anthropic.enabled", () -> "false");
         }
 
         @LocalServerPort private int port;
@@ -209,6 +213,7 @@ class MagicLinkInvalidUrlIT {
         static void properties(DynamicPropertyRegistry registry) {
             registry.add("app.auth.email", () -> "owner@example.test");
             registry.add("app.public-url", () -> "https://bank.example.test?x=1");
+            registry.add("app.post.anthropic.enabled", () -> "false");
         }
 
         @LocalServerPort private int port;
@@ -246,6 +251,7 @@ class MagicLinkInvalidUrlIT {
         static void properties(DynamicPropertyRegistry registry) {
             registry.add("app.auth.email", () -> "owner@example.test");
             registry.add("app.public-url", () -> "https://bank.example.test#frag");
+            registry.add("app.post.anthropic.enabled", () -> "false");
         }
 
         @LocalServerPort private int port;
@@ -283,6 +289,7 @@ class MagicLinkInvalidUrlIT {
         static void properties(DynamicPropertyRegistry registry) {
             registry.add("app.auth.email", () -> "owner@example.test");
             registry.add("app.public-url", () -> "https://user:pass@bank.example.test");
+            registry.add("app.post.anthropic.enabled", () -> "false");
         }
 
         @LocalServerPort private int port;

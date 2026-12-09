@@ -38,6 +38,7 @@ class MagicLinkGateDeliveryOnlyIT {
         registry.add("app.public-url", () -> PUBLIC_URL);
         // Suppress the LIMITER capability bean so the gate sees DELIVERY but not LIMITER
         registry.add("app.magic-link.rate.limiter-capability.enabled", () -> "false");
+        registry.add("app.post.anthropic.enabled", () -> "false");
     }
 
     @TestConfiguration(proxyBeanMethods = false)

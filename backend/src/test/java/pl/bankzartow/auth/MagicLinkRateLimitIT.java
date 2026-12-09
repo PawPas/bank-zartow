@@ -60,6 +60,7 @@ class MagicLinkRateLimitIT {
         registry.add("app.magic-link.rate.issue-ip-max", () -> String.valueOf(IP_LIMIT));
         registry.add("app.magic-link.rate.issue-address-max", () -> String.valueOf(ADDRESS_LIMIT));
         registry.add("app.magic-link.rate.confirm-ip-max", () -> String.valueOf(CONFIRM_LIMIT));
+        registry.add("app.post.anthropic.enabled", () -> "false");
     }
 
     @TestConfiguration(proxyBeanMethods = false)

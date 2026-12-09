@@ -2,6 +2,7 @@ package pl.bankzartow.post;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
@@ -64,6 +65,7 @@ class PostConfigurationTest {
     void springContextDefaultsToMockWhenAnthropicDisabled() {
         new ApplicationContextRunner()
                 .withUserConfiguration(PostConfiguration.class)
+                .withPropertyValues("app.post.anthropic.enabled=false")
                 .run(ctx -> {
                     assertThat(ctx).hasSingleBean(AlternateEndingsGenerator.class);
                     assertThat(ctx.getBean(AlternateEndingsGenerator.class))
@@ -77,6 +79,7 @@ class PostConfigurationTest {
                 .withUserConfiguration(PostConfiguration.class)
                 .withPropertyValues(
                         "app.post.anthropic.enabled=true",
+                        "app.post.anthropic.base-url=http://localhost:0",
                         "ANTHROPIC_API_KEY=test-wiring-key")
                 .run(ctx -> {
                     assertThat(ctx).hasSingleBean(AlternateEndingsGenerator.class);
@@ -86,13 +89,47 @@ class PostConfigurationTest {
     }
 
     @Test
-    void springContextFailsWhenAnthropicEnabledAndKeyMissing() {
-        // Empty key triggers isBlank() check → IllegalStateException at bean creation.
+    void springContextFailsWhenAnthropicEnabledAndKeyEmpty() {
         new ApplicationContextRunner()
                 .withUserConfiguration(PostConfiguration.class)
                 .withPropertyValues(
                         "app.post.anthropic.enabled=true",
                         "ANTHROPIC_API_KEY=")
+                .run(ctx -> {
+                    assertThat(ctx).hasFailed();
+                    Throwable root = ctx.getStartupFailure();
+                    while (root.getCause() != null) root = root.getCause();
+                    assertThat(root)
+                            .isInstanceOf(IllegalStateException.class)
+                            .hasMessageContaining("ANTHROPIC_API_KEY");
+                });
+    }
+
+    @Test
+    void springContextFailsWhenAnthropicEnabledAndKeyWhitespace() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(PostConfiguration.class)
+                .withPropertyValues(
+                        "app.post.anthropic.enabled=true",
+                        "ANTHROPIC_API_KEY=   ")
+                .run(ctx -> {
+                    assertThat(ctx).hasFailed();
+                    Throwable root = ctx.getStartupFailure();
+                    while (root.getCause() != null) root = root.getCause();
+                    assertThat(root).isInstanceOf(IllegalStateException.class);
+                });
+    }
+
+    @Test
+    void springContextFailsWhenAnthropicEnabledAndKeyAbsent() {
+        assumeTrue(System.getenv("ANTHROPIC_API_KEY") == null
+                        && System.getProperty("ANTHROPIC_API_KEY") == null,
+                "ANTHROPIC_API_KEY is set in environment — skipping absent-key test");
+        new ApplicationContextRunner()
+                .withUserConfiguration(PostConfiguration.class)
+                .withPropertyValues(
+                        "app.post.anthropic.enabled=true",
+                        "app.post.anthropic.base-url=http://localhost:0")
                 .run(ctx -> {
                     assertThat(ctx).hasFailed();
                     Throwable root = ctx.getStartupFailure();
