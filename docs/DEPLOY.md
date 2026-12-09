@@ -107,6 +107,48 @@ Preferuj zawsze rollback przez zmienne środowiskowe lub naprawę konfiguracji m
 Tokeny w tabeli to wyłącznie hashe o krótkim TTL — brak danych wymagających
 czyszczenia przy rollbacku.
 
+## Konfiguracja dostawcy AI (propozycje puent, T-012)
+
+Adapter Anthropic jest domyślnie **wyłączony** (`app.post.anthropic.enabled=false`).
+W tej konfiguracji funkcja działa na implementacji mock — żaden klucz API nie jest
+wymagany, a aplikacja nie wykonuje żadnych wywołań do zewnętrznych dostawców.
+
+Aktywację produkcyjną wykonuje wyłącznie właściciel po spełnieniu poniższej listy.
+Implementacja (zaślepka HTTP, testy) nie wymaga aktywacji.
+
+### Lista aktywacji produkcyjnej (właściciel — przed deployment z realnym dostawcą)
+
+Wykonaj wszystkie kroki poniżej, zanim ustawisz `ANTHROPIC_API_KEY` na Railway:
+
+1. **Plan Max aktywny i w dobrej kondycji**; minęło 7 dni od aktywacji (dotyczy
+   nowych subskrybentów).
+2. **Organizacja Console powiązana z planem Max**:
+   `claude.ai > Settings > Billing > API credits`.
+3. **Workspace z limitem $10/miesiąc** skonfigurowany w Console
+   (`platform.claude.com/spending/spend-limits`).
+4. **Klucz API workspace-scoped** (nie org-scoped) stworzony w workspace z limitem $10.
+   Klucz org-scoped nie kieruje żądań do właściwego workspace — guard nie działa.
+5. **Auto-reload potwierdzony jako WYŁĄCZONY** w Console.
+6. **Model `claude-haiku-5-5` dostępny** w powiązanej organizacji.
+7. **Etykieta DEMO usunięta lub zaktualizowana w UI**: plik `frontend/src/joke/JokeDetails.tsx`
+   (~linia 533) zawiera badge `DEMO — Demonstracja, nie prawdziwe AI`. Przed aktywacją
+   realnego dostawcy zaktualizuj lub usuń tę etykietę, aby UI uczciwie informowało użytkowników
+   o trybie pracy.
+
+### Aktywacja na Railway
+
+Po wykonaniu listy powyżej ustaw zmienne w panelu Railway i zrestartuj usługę:
+
+| Zmienna | Wartość |
+| --- | --- |
+| `ANTHROPIC_API_KEY` | klucz API workspace-scoped z kroku 4 |
+| `SPRING_APPLICATION_JSON` (lub nadpisanie properties) | `{"app":{"post":{"anthropic":{"enabled":true}}}}` |
+
+Bez `enabled=true` klucz jest ignorowany — adapter pozostaje wyłączony nawet przy
+ustawionym `ANTHROPIC_API_KEY`. Z `enabled=true` i pustym/brakującym kluczem
+aplikacja odmawia startu (fail-closed). Żaden automatyczny fallback na mock nie
+nastąpi przy błędzie lub limicie — strumień kończy się błędem propagowanym do UI.
+
 ### Limit planu Free i jego wyczerpanie
 
 Plan Free Resend nie wchodzi automatycznie w plan płatny. Po wyczerpaniu limitu

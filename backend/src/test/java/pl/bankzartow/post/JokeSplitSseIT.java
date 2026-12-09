@@ -55,6 +55,7 @@ class JokeSplitSseIT {
         registry.add("app.magic-link.rate.issue-address-max", () -> "1000");
         registry.add("app.post.alternate-endings.mock-count", () -> "3");
         registry.add("app.post.alternate-endings.mock-interval", () -> "0ms");
+        registry.add("app.post.anthropic.enabled", () -> "false");
     }
 
     @BeforeEach

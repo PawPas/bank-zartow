@@ -49,6 +49,7 @@ class MagicLinkStartupIT {
                 "spring.datasource.username=" + POSTGRES.getUsername(),
                 "spring.datasource.password=" + POSTGRES.getPassword(),
                 "spring.main.web-application-type=none",
+                "app.post.anthropic.enabled=false",
         };
         String[] all = new String[base.length + extra.length];
         System.arraycopy(base, 0, all, 0, base.length);

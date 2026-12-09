@@ -13,6 +13,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.TestPropertySource;
 
 /**
  * Verifies that the backend serves the built React frontend: the start page, its
@@ -27,6 +28,7 @@ import org.springframework.context.annotation.Import;
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @Import(TestcontainersConfiguration.class)
+@TestPropertySource(properties = "app.post.anthropic.enabled=false")
 class StaticContentIT {
 
     private static final Pattern JS_ASSET = Pattern.compile("src=\"(/assets/[^\"]+\\.js)\"");

@@ -34,6 +34,7 @@ class MissingMagicLinkConfigStartupIT {
                         "spring.datasource.url=" + POSTGRES.getJdbcUrl(),
                         "spring.datasource.username=" + POSTGRES.getUsername(),
                         "spring.datasource.password=" + POSTGRES.getPassword(),
+                        "app.post.anthropic.enabled=false",
                         "spring.main.web-application-type=none");
     }
 

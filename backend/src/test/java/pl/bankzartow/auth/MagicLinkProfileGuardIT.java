@@ -62,6 +62,7 @@ class MagicLinkProfileGuardIT {
             // High rate limits so a single request does not exhaust counters.
             registry.add("app.magic-link.rate.issue-ip-max", () -> "1000");
             registry.add("app.magic-link.rate.issue-address-max", () -> "1000");
+            registry.add("app.post.anthropic.enabled", () -> "false");
         }
 
         @LocalServerPort
@@ -124,6 +125,7 @@ class MagicLinkProfileGuardIT {
         static void properties(DynamicPropertyRegistry registry) {
             registry.add("app.auth.email", () -> "owner@example.test");
             registry.add("app.public-url", () -> "https://bank.example.test");
+            registry.add("app.post.anthropic.enabled", () -> "false");
         }
 
         @LocalServerPort
@@ -188,6 +190,7 @@ class MagicLinkProfileGuardIT {
             registry.add("app.mail.resend.sender", () -> FAKE_SENDER);
             registry.add("app.magic-link.rate.issue-ip-max", () -> "1000");
             registry.add("app.magic-link.rate.issue-address-max", () -> "1000");
+            registry.add("app.post.anthropic.enabled", () -> "false");
         }
 
         @LocalServerPort
@@ -254,6 +257,7 @@ class MagicLinkProfileGuardIT {
             registry.add("app.mail.resend.sender", () -> FAKE_SENDER);
             registry.add("app.magic-link.rate.issue-ip-max", () -> "1000");
             registry.add("app.magic-link.rate.issue-address-max", () -> "1000");
+            registry.add("app.post.anthropic.enabled", () -> "false");
         }
 
         @LocalServerPort

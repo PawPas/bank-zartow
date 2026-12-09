@@ -31,6 +31,7 @@ class MagicLinkProductionGuardIT {
         // Variables alone must not enable the feature in production (fail-closed).
         registry.add("app.auth.email", () -> "owner@example.test");
         registry.add("app.public-url", () -> "https://bank.example.test");
+        registry.add("app.post.anthropic.enabled", () -> "false");
     }
 
     @LocalServerPort

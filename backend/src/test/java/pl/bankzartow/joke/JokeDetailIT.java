@@ -62,6 +62,7 @@ class JokeDetailIT {
         registry.add("app.magic-link.rate.confirm-ip-max", () -> "1000");
         registry.add("app.magic-link.rate.issue-ip-max", () -> "1000");
         registry.add("app.magic-link.rate.issue-address-max", () -> "1000");
+        registry.add("app.post.anthropic.enabled", () -> "false");
     }
 
     @BeforeEach

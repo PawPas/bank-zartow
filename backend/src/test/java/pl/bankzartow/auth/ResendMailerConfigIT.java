@@ -39,6 +39,7 @@ class ResendMailerConfigIT {
             registry.add("app.auth.email", () -> "owner@example.test");
             registry.add("app.public-url", () -> "https://bank.example.test");
             // APP_MAIL_RESEND_API_KEY and APP_MAIL_RESEND_SENDER intentionally absent.
+            registry.add("app.post.anthropic.enabled", () -> "false");
         }
 
         @LocalServerPort
@@ -95,6 +96,7 @@ class ResendMailerConfigIT {
             // Real adapter vars — a fake key is used; no actual API calls happen in this IT.
             registry.add("app.mail.resend.api-key", () -> "re_it_placeholder_key_no_calls");
             registry.add("app.mail.resend.sender", () -> "onboarding@resend.dev");
+            registry.add("app.post.anthropic.enabled", () -> "false");
         }
 
         @Autowired

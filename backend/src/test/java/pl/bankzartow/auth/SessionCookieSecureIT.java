@@ -37,6 +37,7 @@ class SessionCookieSecureIT {
         registry.add("server.servlet.session.cookie.secure", () -> "true");
         // Suppress rate-limit counters so they don't interfere with this single test.
         registry.add("app.magic-link.rate.confirm-ip-max", () -> "1000");
+        registry.add("app.post.anthropic.enabled", () -> "false");
     }
 
     @Test

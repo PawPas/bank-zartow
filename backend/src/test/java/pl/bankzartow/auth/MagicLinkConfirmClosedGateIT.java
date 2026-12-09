@@ -40,6 +40,7 @@ class MagicLinkConfirmClosedGateIT {
         // Production-like: variables present, capabilities absent — gate closed.
         registry.add("app.auth.email", () -> "owner@example.test");
         registry.add("app.public-url", () -> "https://bank.example.test");
+        registry.add("app.post.anthropic.enabled", () -> "false");
     }
 
     @Test

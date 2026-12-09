@@ -50,6 +50,7 @@ class MagicLinkRequestGateClosedIT {
     static void properties(DynamicPropertyRegistry registry) {
         // Deliberately no app.auth.email: one missing variable keeps the gate closed.
         registry.add("app.public-url", () -> "https://bank.example.test");
+        registry.add("app.post.anthropic.enabled", () -> "false");
     }
 
     @LocalServerPort

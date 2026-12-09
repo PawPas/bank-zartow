@@ -43,6 +43,7 @@ class MagicLinkRailwayIpIT {
         registry.add("app.magic-link.rate.issue-address-max", () -> "100");
         registry.add("app.magic-link.rate.confirm-ip-max", () -> "100");
         registry.add("app.magic-link.rate.client-ip-source", () -> "X_REAL_IP");
+        registry.add("app.post.anthropic.enabled", () -> "false");
     }
 
     @TestConfiguration(proxyBeanMethods = false)
