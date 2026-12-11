@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowLeft, Sparkles, MoreHorizontal } from "lucide-react";
 import {
   addPunchline,
   deleteJoke,
@@ -61,11 +62,30 @@ function endingFromDetail(d: JokeDetail): string {
   return d.content.substring(codePointsToUtf16(d.content, d.punchlineStart));
 }
 
+function formatRelative(isoString: string): string {
+  const diffMs = Date.now() - new Date(isoString).getTime();
+  const s = Math.floor(diffMs / 1000);
+  if (s < 60) return "przed chwilą";
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min temu`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h} godz. temu`;
+  const d = Math.floor(h / 24);
+  if (d === 1) return "wczoraj";
+  if (d < 7) return `${d} dni temu`;
+  const w = Math.floor(d / 7);
+  if (w < 5) return `${w} tyg. temu`;
+  const mo = Math.floor(d / 30);
+  if (mo < 12) return `${mo} mies. temu`;
+  const y = Math.floor(d / 365);
+  return `${y} lat temu`;
+}
+
 /**
- * Details of a single joke with two-field content editing (Wstęp / Oryginalna
- * puenta, T-028), deletion, and management of alternate punchlines (mobile-first,
- * Polish texts). Every modifying call carries the version the view last saw; a 409
- * shows a conflict message with an explicit refresh, so concurrent edits are never
+ * Details of a single joke with two-field content editing (Wstęp / Puenta
+ * opcjonalnie, T-028), deletion, and management of alternate punchlines.
+ * Every modifying call carries the version the view last saw; a 409 shows a
+ * conflict message with an explicit refresh, so concurrent edits are never
  * overwritten silently.
  */
 export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDetailsProps) {
@@ -395,12 +415,14 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
   if (notFound) {
     return (
       <section className="joke-details">
-        <p className="joke-error" role="alert">
-          Ten żart już nie istnieje.
-        </p>
-        <button type="button" onClick={onBack}>
-          Wróć
-        </button>
+        <div className="detail-state">
+          <p className="joke-error" role="alert">
+            Ten żart już nie istnieje.
+          </p>
+          <button type="button" onClick={onBack}>
+            Wróć
+          </button>
+        </div>
       </section>
     );
   }
@@ -408,12 +430,14 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
   if (loadFailed) {
     return (
       <section className="joke-details">
-        <p className="joke-error" role="alert">
-          Nie udało się wczytać żartu.
-        </p>
-        <button type="button" onClick={onBack}>
-          Wróć
-        </button>
+        <div className="detail-state">
+          <p className="joke-error" role="alert">
+            Nie udało się wczytać żartu.
+          </p>
+          <button type="button" onClick={onBack}>
+            Wróć
+          </button>
+        </div>
       </section>
     );
   }
@@ -421,7 +445,9 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
   if (detail === null) {
     return (
       <section className="joke-details">
-        <p>Ładowanie żartu…</p>
+        <div className="detail-state">
+          <p>Ładowanie żartu…</p>
+        </div>
       </section>
     );
   }
@@ -431,60 +457,90 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
 
   return (
     <section className="joke-details">
+      {/* Header */}
+      <header className="detail-header">
+        <button
+          type="button"
+          className="detail-back"
+          aria-label="Wróć"
+          onClick={onBack}
+          disabled={anyBusy}
+        >
+          <ArrowLeft size={22} aria-hidden="true" />
+        </button>
+        <h2 className="detail-title">Żart</h2>
+        <button
+          type="button"
+          className="detail-menu-btn"
+          aria-label="Opcje"
+        >
+          <MoreHorizontal size={22} aria-hidden="true" />
+        </button>
+      </header>
+
+      {/* Conflict banner */}
       {conflict && (
         <div className="joke-conflict" role="alert">
           <p className="joke-error">{CONFLICT_MESSAGE}</p>
-          <button type="button" onClick={() => void load()}>
+          <button
+            type="button"
+            className="conflict-refresh-btn"
+            onClick={() => void load()}
+          >
             Odśwież
           </button>
         </div>
       )}
+
+      {/* Action error */}
       {actionError && (
-        <p className="joke-error" role="alert">
+        <p className="detail-error" role="alert">
           {actionError}
         </p>
       )}
-      <form className="joke-edit" onSubmit={handleSave} aria-label="Edycja żartu">
-        <label htmlFor="joke-detail-intro">Wstęp</label>
-        <textarea
-          id="joke-detail-intro"
-          name="intro"
-          rows={4}
-          value={introDraft}
-          onChange={(event) => setIntroDraft(event.target.value)}
-        />
-        <label htmlFor="joke-detail-ending">Oryginalna puenta</label>
-        <textarea
-          id="joke-detail-ending"
-          name="ending"
-          rows={2}
-          placeholder="Puste = brak podziału"
-          value={endingDraft}
-          onChange={(event) => setEndingDraft(event.target.value)}
-        />
-        <p className="joke-dates">
-          Utworzono: {new Date(detail.createdAt).toLocaleString("pl-PL")}
-          <br />
-          Zaktualizowano: {new Date(detail.updatedAt).toLocaleString("pl-PL")}
-        </p>
-        <div className="joke-actions">
-          <button type="submit" disabled={anyBusy}>
-            {busy === "saving" ? "Zapisywanie…" : "Zapisz"}
-          </button>
-          <button
-            type="button"
-            className="joke-delete"
-            onClick={() => void handleDelete()}
-            disabled={anyBusy}
-          >
-            {busy === "deleting" ? "Usuwanie…" : "Usuń"}
-          </button>
-          <button type="button" onClick={onBack} disabled={anyBusy}>
-            Wróć
-          </button>
+
+      {/* Edit form */}
+      <form
+        id="joke-edit-form"
+        className="joke-edit"
+        onSubmit={handleSave}
+        aria-label="Edycja żartu"
+      >
+        <div className="field-group">
+          <label htmlFor="joke-detail-intro" className="field-label">
+            Wstęp
+          </label>
+          <textarea
+            id="joke-detail-intro"
+            name="intro"
+            rows={4}
+            className="field-textarea"
+            value={introDraft}
+            onChange={(event) => setIntroDraft(event.target.value)}
+          />
         </div>
+
+        <div className="field-group">
+          <label htmlFor="joke-detail-ending" className="field-label">
+            Puenta (opcjonalnie)
+          </label>
+          <textarea
+            id="joke-detail-ending"
+            name="ending"
+            rows={2}
+            className="field-textarea"
+            placeholder="Puste = brak podziału"
+            value={endingDraft}
+            onChange={(event) => setEndingDraft(event.target.value)}
+          />
+        </div>
+
+        <p className="joke-dates">
+          Utworzono {formatRelative(detail.createdAt)} · edytowano {formatRelative(detail.updatedAt)}
+        </p>
       </form>
 
+      {/* Split preview */}
       {endingDraft !== "" && selectedAlt !== null && (
         <section className="split-preview" aria-label="Podgląd z wybraną puentą">
           <h3>Podgląd z wybraną puentą</h3>
@@ -492,67 +548,103 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
         </section>
       )}
 
+      {/* Punchlines */}
       <section className="punchline-list" aria-label="Puenty alternatywne">
-        <h3>Puenty alternatywne</h3>
-        {detail.punchlines.length === 0 && <p>Brak alternatywnych puent.</p>}
-        <ul>
-          {detail.punchlines.map((p) => (
-            <li key={p.id} className={p.selected ? "punchline-selected" : ""}>
-              <span className="punchline-content">{p.content}</span>
-              {p.selected && <span className="punchline-badge">Wybrana</span>}
-              {!p.selected && (
-                <button
-                  type="button"
-                  onClick={() => void handleSelectPunchline(p.id)}
-                  disabled={anyBusy}
-                >
-                  {busyPunchline === p.id ? "Wybieranie…" : "Ustaw jako wybraną"}
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
+        <div className="section-header">
+          <h2 className="section-h2">Puenty alternatywne</h2>
+          {detail.punchlines.length > 0 && (
+            <span className="section-count">{detail.punchlines.length}</span>
+          )}
+        </div>
+
+        {detail.punchlines.length === 0 && (
+          <div className="punchline-empty">Brak alternatywnych puent.</div>
+        )}
+
+        {detail.punchlines.length > 0 && (
+          <ul className="punchline-items">
+            {detail.punchlines.map((p) => (
+              <li
+                key={p.id}
+                className={`punchline-item${p.selected ? " punchline-item--selected" : ""}`}
+              >
+                <span className="punchline-content">{p.content}</span>
+                {p.selected && <span className="punchline-badge">Wybrana</span>}
+                {!p.selected && (
+                  <button
+                    type="button"
+                    className="punchline-select-btn"
+                    onClick={() => void handleSelectPunchline(p.id)}
+                    disabled={anyBusy}
+                  >
+                    {busyPunchline === p.id ? "Wybieranie…" : "Ustaw jako wybraną"}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+
         <form onSubmit={handleAddPunchline} aria-label="Nowa puenta">
-          <label htmlFor="punchline-new-content">Nowa puenta</label>
-          <textarea
-            id="punchline-new-content"
-            value={punchlineDraft}
-            rows={3}
-            onChange={(event) => setPunchlineDraft(event.target.value)}
-            disabled={anyBusy}
-          />
-          <button type="submit" disabled={anyBusy}>
-            {busyPunchline === "adding" ? "Dodawanie…" : "Dodaj puentę"}
-          </button>
+          <div className="punchline-add-row">
+            <label htmlFor="punchline-new-content" className="sr-only">
+              Nowa puenta
+            </label>
+            <textarea
+              id="punchline-new-content"
+              className="punchline-add-input"
+              value={punchlineDraft}
+              rows={2}
+              onChange={(event) => setPunchlineDraft(event.target.value)}
+              disabled={anyBusy}
+              placeholder="Nowa puenta…"
+            />
+            <button
+              type="submit"
+              className="punchline-add-btn"
+              disabled={anyBusy}
+            >
+              {busyPunchline === "adding" ? "Dodawanie…" : "Dodaj puentę"}
+            </button>
+          </div>
         </form>
       </section>
 
+      {/* AI proposals */}
       <section className="ai-proposals" aria-label="Propozycje puent AI">
-        <h3>Propozycje puent AI</h3>
+        <div className="ai-header">
+          <Sparkles size={20} aria-hidden="true" />
+          <h2 className="ai-title">Propozycje AI</h2>
+        </div>
 
         {endingDraft === "" && (
-          <p className="split-nudge">
+          <p className="ai-nudge">
             Wskazówka: wpisz oryginalną puentę, aby AI lepiej dostosowało propozycje.
           </p>
         )}
 
         {streamStatus !== "streaming" && (
-          <button type="button" onClick={() => void handleStartStream()}>
+          <button
+            type="button"
+            className="ai-start-btn"
+            onClick={() => void handleStartStream()}
+          >
+            <Sparkles size={16} aria-hidden="true" />
             Zaproponuj 3 puenty
           </button>
         )}
         {streamStatus === "streaming" && (
-          <button type="button" onClick={handleCancelStream}>
+          <button type="button" className="ai-cancel-btn" onClick={handleCancelStream}>
             Anuluj
           </button>
         )}
 
         {streamStatus === "streaming" && proposals.length === 0 && (
-          <p aria-live="polite">Generowanie propozycji…</p>
+          <p className="ai-loading" aria-live="polite">Generowanie propozycji…</p>
         )}
 
         {streamError !== null && (
-          <p className="joke-error" role="alert">
+          <p className="ai-error" role="alert">
             {streamError}
           </p>
         )}
@@ -567,6 +659,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
                 ) : (
                   <button
                     type="button"
+                    className="proposal-save-btn"
                     onClick={() => void handleSaveProposal(idx)}
                     disabled={savingProposalSet.has(idx)}
                   >
@@ -578,6 +671,31 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
           </ol>
         )}
       </section>
+
+      {/* Delete link */}
+      <button
+        type="button"
+        className="joke-delete-link"
+        onClick={() => void handleDelete()}
+        disabled={anyBusy}
+      >
+        {busy === "deleting" ? "Usuwanie…" : "Usuń"}
+      </button>
+
+      {/* Sticky save bar */}
+      <div className="save-bar">
+        <span className="save-status">
+          {busy === "saving" ? "Zapisywanie…" : ""}
+        </span>
+        <button
+          type="submit"
+          form="joke-edit-form"
+          className="save-btn"
+          disabled={anyBusy}
+        >
+          Zapisz
+        </button>
+      </div>
     </section>
   );
 }

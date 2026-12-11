@@ -89,7 +89,7 @@ describe("App", () => {
       await screen.findByRole("form", { name: "Zaloguj się e-mailem" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Wyślij link" }),
+      screen.getByRole("button", { name: "Wyślij link logowania" }),
     ).toBeInTheDocument();
   });
 

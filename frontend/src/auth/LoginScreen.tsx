@@ -25,28 +25,36 @@ export default function LoginScreen({ onLoggedIn: _onLoggedIn }: LoginScreenProp
   }
 
   return (
-    <main className="app">
-      <h1>Bank żartów</h1>
-      <form className="login" onSubmit={handleMagicSubmit} aria-label="Zaloguj się e-mailem">
+    <main className="login-screen">
+      <div className="login-icon" aria-hidden="true" />
+      <h1 className="login-h1">Bank żartów</h1>
+      <p className="login-desc">
+        Twoja kolekcja żartów i puent. Zapisuj pomysły, dopracowuj puenty, eksportuj plansze.
+      </p>
+      <form className="login-form" onSubmit={handleMagicSubmit} aria-label="Zaloguj się e-mailem">
         {magicSent ? (
-          <p role="status">
-            Jeśli adres jest poprawny, wysłaliśmy link. Sprawdź swoją skrzynkę.
+          <p role="status" className="login-sent">
+            Sprawdź skrzynkę {magicEmail}
           </p>
         ) : (
           <>
-            <label htmlFor="magic-email">E-mail</label>
+            <label htmlFor="magic-email" className="login-label">
+              E-mail
+            </label>
             <input
               id="magic-email"
               name="email"
               type="email"
               autoComplete="email"
+              className="login-input"
               value={magicEmail}
               onChange={(event) => setMagicEmail(event.target.value)}
               required
             />
-            <button type="submit" disabled={magicSubmitting}>
-              {magicSubmitting ? "Wysyłanie…" : "Wyślij link"}
+            <button type="submit" className="btn-primary" disabled={magicSubmitting}>
+              {magicSubmitting ? "Wysyłanie…" : "Wyślij link logowania"}
             </button>
+            <p className="login-note">Bez hasła — dostaniesz jednorazowy link na maila.</p>
           </>
         )}
       </form>

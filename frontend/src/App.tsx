@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { User } from "lucide-react";
 import "./App.css";
 import { fetchSession, logout } from "./api/client.ts";
 import ConfirmScreen from "./auth/ConfirmScreen.tsx";
@@ -33,6 +34,7 @@ function scrubHash(): void {
 export default function App() {
   const [auth, setAuth] = useState<AuthState>({ status: "loading" });
   const [logoutError, setLogoutError] = useState<string | null>(null);
+  const [showMenu, setShowMenu] = useState(false);
   // Track whether we are on the confirm route. Initialized from the URL once;
   // reset to "login" after a successful confirm, explicit back, logout, or
   // session expiry so that returning to the anonymous state always shows the
@@ -126,6 +128,7 @@ export default function App() {
 
   async function handleLogout() {
     setLogoutError(null);
+    setShowMenu(false);
     try {
       await logout();
     } catch {
@@ -145,7 +148,7 @@ export default function App() {
   if (auth.status === "loading") {
     return (
       <main className="app">
-        <p>Ładowanie…</p>
+        <p style={{ padding: "32px 20px", color: "var(--color-text-meta)" }}>Ładowanie…</p>
       </main>
     );
   }
@@ -180,12 +183,24 @@ export default function App() {
     <main className="app">
       <header className="app-header">
         <h1>Bank żartów</h1>
-        <button type="button" onClick={handleLogout}>
-          Wyloguj się
-        </button>
+        <div className="account-menu">
+          <button
+            type="button"
+            className="account-btn"
+            aria-label="Konto"
+            onClick={() => setShowMenu((v) => !v)}
+          >
+            <User size={20} aria-hidden="true" />
+          </button>
+          <div className={`account-dropdown${showMenu ? " account-dropdown--open" : ""}`}>
+            <button type="button" onClick={() => void handleLogout()}>
+              Wyloguj się
+            </button>
+          </div>
+        </div>
       </header>
       {logoutError && (
-        <p className="login-error" role="alert">
+        <p className="app-error" role="alert">
           {logoutError}
         </p>
       )}
