@@ -813,6 +813,7 @@ class AnthropicAlternateEndingsGeneratorTest {
         assertThat(body).contains("\"stream\":true");
         assertThat(body).contains("\"model\":\"claude-haiku-5-5\"");
         assertThat(body).contains("\"max_tokens\"");
+        assertThat(body).contains("\"thinking\":{\"type\":\"disabled\"}");
     }
 
     // ---- normalize helper (F6) ----
