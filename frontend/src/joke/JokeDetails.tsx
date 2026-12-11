@@ -528,12 +528,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
       </section>
 
       <section className="ai-proposals" aria-label="Propozycje puent AI">
-        <h3>
-          Propozycje puent AI{" "}
-          <span className="ai-mock-badge" aria-label="Demonstracja, nie prawdziwe AI">
-            DEMO
-          </span>
-        </h3>
+        <h3>Propozycje puent AI</h3>
 
         {endingDraft === "" && (
           <p className="split-nudge">
