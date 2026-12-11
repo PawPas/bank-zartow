@@ -269,8 +269,11 @@ public class AnthropicAlternateEndingsGenerator implements AlternateEndingsGener
 
     private static String buildUserContent(AlternateEndingsRequest request) {
         return "Zaproponuj 3 alternatywne, zabawne puenty do żartu. "
-                + "Postaw na nieoczekiwany zwrot akcji, absurd, ironię lub grę słów — "
-                + "unikaj oczywistych i przewidywalnych zakończeń. "
+                + "Każda puenta to JEDNO krótkie, mocne zdanie w stylu \"drop the mic\" — "
+                + "bez rozwijania, bez tłumaczenia żartu, bez dodatkowych zdań po puencie. "
+                + "Postaw na nieoczekiwany zwrot akcji, absurd, ironię lub grę słów, "
+                + "ale podane maksymalnie zwięźle — jak w dobrym standupie, nie w opowiadaniu. "
+                + "Unikaj oczywistych i przewidywalnych zakończeń oraz przegadanych, wielozdaniowych puent. "
                 + "Napisz tylko trzy puenty, każdą w osobnej linii, bez numerowania i bez dodatkowego tekstu.\n\n"
                 + "Wstęp: " + request.intro() + "\n"
                 + "Puenta oryginalna: " + request.originalEnding();
