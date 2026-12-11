@@ -260,14 +260,17 @@ public class AnthropicAlternateEndingsGenerator implements AlternateEndingsGener
                 "model", model,
                 "max_tokens", maxOutputTokens,
                 "stream", true,
-                "thinking", Map.of("type", "disabled"),
+                "thinking", Map.of("type", "adaptive"),
+                "output_config", Map.of("effort", "high"),
                 "messages", List.of(Map.of(
                         "role", "user",
                         "content", buildUserContent(request))));
     }
 
     private static String buildUserContent(AlternateEndingsRequest request) {
-        return "Zaproponuj 3 alternatywne puenty do żartu. "
+        return "Zaproponuj 3 alternatywne, zabawne puenty do żartu. "
+                + "Postaw na nieoczekiwany zwrot akcji, absurd, ironię lub grę słów — "
+                + "unikaj oczywistych i przewidywalnych zakończeń. "
                 + "Napisz tylko trzy puenty, każdą w osobnej linii, bez numerowania i bez dodatkowego tekstu.\n\n"
                 + "Wstęp: " + request.intro() + "\n"
                 + "Puenta oryginalna: " + request.originalEnding();
