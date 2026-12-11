@@ -84,20 +84,21 @@ export default function ConfirmScreen({
   }
 
   return (
-    <main className="app">
-      <h1>Bank żartów</h1>
-      <div className="login">
+    <main className="login-screen">
+      <div className="login-icon" aria-hidden="true" />
+      <h1 className="login-h1">Bank żartów</h1>
+      <div className="login-form">
         {error !== null ? (
           <>
             <p className="login-error" role="alert">
               {error}
             </p>
-            <button type="button" onClick={onBack}>
+            <button type="button" className="btn-primary" onClick={onBack}>
               Wróć do logowania
             </button>
           </>
         ) : (
-          <button type="button" onClick={handleConfirm} disabled={confirming}>
+          <button type="button" className="btn-primary" onClick={handleConfirm} disabled={confirming}>
             {confirming ? "Logowanie…" : "Zaloguj się"}
           </button>
         )}

@@ -86,10 +86,10 @@ describe("JokeDetails", () => {
     renderDetails();
 
     expect(await screen.findByLabelText("Wstęp")).toHaveValue("Pierwotna treść");
-    expect(screen.getByLabelText("Oryginalna puenta")).toHaveValue("");
+    expect(screen.getByLabelText("Puenta (opcjonalnie)")).toHaveValue("");
     expect(fetchJokeDetailMock).toHaveBeenCalledWith(7);
-    expect(screen.getByText(/Utworzono:/)).toBeInTheDocument();
-    expect(screen.getByText(/Zaktualizowano:/)).toBeInTheDocument();
+    expect(screen.getByText(/Utworzono/)).toBeInTheDocument();
+    expect(screen.getByText(/edytowano/)).toBeInTheDocument();
   });
 
   it("populates both fields from a split record on load (legacy existing mapping)", async () => {
@@ -100,7 +100,7 @@ describe("JokeDetails", () => {
     renderDetails();
 
     expect(await screen.findByLabelText("Wstęp")).toHaveValue("Wstep");
-    expect(screen.getByLabelText("Oryginalna puenta")).toHaveValue("Puenta");
+    expect(screen.getByLabelText("Puenta (opcjonalnie)")).toHaveValue("Puenta");
   });
 
   it("editing intro field does not change the ending field", async () => {
@@ -112,7 +112,7 @@ describe("JokeDetails", () => {
 
     fireEvent.change(screen.getByLabelText("Wstęp"), { target: { value: "NowyWstep" } });
 
-    expect(screen.getByLabelText("Oryginalna puenta")).toHaveValue("Puenta");
+    expect(screen.getByLabelText("Puenta (opcjonalnie)")).toHaveValue("Puenta");
     expect(screen.getByLabelText("Wstęp")).toHaveValue("NowyWstep");
   });
 
@@ -123,10 +123,10 @@ describe("JokeDetails", () => {
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
-    fireEvent.change(screen.getByLabelText("Oryginalna puenta"), { target: { value: "NowaPuenta" } });
+    fireEvent.change(screen.getByLabelText("Puenta (opcjonalnie)"), { target: { value: "NowaPuenta" } });
 
     expect(screen.getByLabelText("Wstęp")).toHaveValue("Wstep");
-    expect(screen.getByLabelText("Oryginalna puenta")).toHaveValue("NowaPuenta");
+    expect(screen.getByLabelText("Puenta (opcjonalnie)")).toHaveValue("NowaPuenta");
   });
 
   it("saves both fields atomically with the current version and tracks the bumped version", async () => {
@@ -135,7 +135,7 @@ describe("JokeDetails", () => {
       .mockResolvedValueOnce(detail({ content: "NowaTrescNowaPuenta", punchlineStart: 9, version: 4 }));
     renderDetails();
     const introField = await screen.findByLabelText("Wstęp");
-    const endingField = screen.getByLabelText("Oryginalna puenta");
+    const endingField = screen.getByLabelText("Puenta (opcjonalnie)");
 
     fireEvent.change(introField, { target: { value: "NowaTrasc" } });
     fireEvent.change(endingField, { target: { value: "Puenta" } });
@@ -164,7 +164,7 @@ describe("JokeDetails", () => {
     await screen.findByLabelText("Wstęp");
 
     // Clear the ending field
-    fireEvent.change(screen.getByLabelText("Oryginalna puenta"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Puenta (opcjonalnie)"), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
 
     await waitFor(() =>
@@ -172,7 +172,7 @@ describe("JokeDetails", () => {
     );
     // After save, both fields reflect the returned detail (no split)
     await waitFor(() => expect(screen.getByLabelText("Wstęp")).toHaveValue("WstepPuenta"));
-    expect(screen.getByLabelText("Oryginalna puenta")).toHaveValue("");
+    expect(screen.getByLabelText("Puenta (opcjonalnie)")).toHaveValue("");
   });
 
   it("no-edit roundtrip for split record preserves exact content and punchlineStart", async () => {
@@ -225,7 +225,7 @@ describe("JokeDetails", () => {
     await screen.findByLabelText("Wstęp");
 
     expect(screen.getByLabelText("Wstęp")).toHaveValue(introWithEmoji);
-    expect(screen.getByLabelText("Oryginalna puenta")).toHaveValue(endingPart);
+    expect(screen.getByLabelText("Puenta (opcjonalnie)")).toHaveValue(endingPart);
 
     // Save without editing — exact text round-trips
     fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
@@ -256,7 +256,7 @@ describe("JokeDetails", () => {
 
     // jsdom normalizes \r\n → \n in textarea.value; this is expected browser behavior.
     expect(screen.getByLabelText("Wstęp")).toHaveValue("  Wiersz1\nWiersz2  ");
-    expect(screen.getByLabelText("Oryginalna puenta")).toHaveValue("  Puenta\n  ");
+    expect(screen.getByLabelText("Puenta (opcjonalnie)")).toHaveValue("  Puenta\n  ");
 
     // No-edit save: React state holds the original CRLF value from the server.
     // The API call must use the original, not the DOM-normalized value.

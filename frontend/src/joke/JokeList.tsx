@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Search, ChevronRight, Plus } from "lucide-react";
 import {
   createJoke,
   fetchJokes,
@@ -16,11 +17,17 @@ interface JokeListProps {
   onSessionExpired: () => void;
 }
 
+function formatDate(isoString: string): string {
+  return new Date(isoString).toLocaleDateString("pl-PL", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
 /**
  * The joke bank's core screen: a list of jokes newest-first and an always-visible
- * quick-add form. Quick add is at most two taps beyond typing — focus the field,
- * then tap "Dodaj" — so there is no step that reveals the form first. Mobile-first
- * (360 px) and all text is in Polish.
+ * quick-add form at the bottom. Mobile-first (360 px) and all text is in Polish.
  */
 export default function JokeList({
   draft,
@@ -32,6 +39,7 @@ export default function JokeList({
   const [loadFailed, setLoadFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
 
   // Guards the async add below: once this instance unmounts (e.g. App showed the
   // login screen on an expired session, or the user logged out and back in), a
@@ -122,50 +130,96 @@ export default function JokeList({
     }
   }
 
+  const filteredJokes =
+    jokes === null
+      ? null
+      : search.trim() === ""
+        ? jokes
+        : jokes.filter((j) =>
+            j.content.toLowerCase().includes(search.trim().toLowerCase()),
+          );
+
   return (
     <section className="jokes">
-      <form className="joke-add" onSubmit={handleSubmit} aria-label="Dodaj żart">
-        <label htmlFor="joke-content">Treść żartu</label>
-        <textarea
-          id="joke-content"
-          name="content"
-          rows={3}
-          value={draft}
-          onChange={(event) => onDraftChange(event.target.value)}
+      {/* Search bar */}
+      <div className="search-wrapper">
+        <Search className="search-icon" size={20} aria-hidden="true" />
+        <input
+          type="search"
+          className="search-input"
+          placeholder="Szukaj żartów…"
+          aria-label="Szukaj żartów"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
         />
-        {addError && (
-          <p className="joke-error" role="alert">
-            {addError}
-          </p>
-        )}
-        <button type="submit" disabled={submitting}>
-          {submitting ? "Dodawanie…" : "Dodaj"}
-        </button>
-      </form>
+      </div>
 
+      {/* Joke list */}
       {loadFailed ? (
         <p className="joke-error" role="alert">
           Nie udało się wczytać żartów.
         </p>
-      ) : jokes === null ? (
-        <p>Ładowanie żartów…</p>
-      ) : jokes.length === 0 ? (
-        <p>Nie masz jeszcze żadnych żartów.</p>
+      ) : filteredJokes === null ? (
+        <p className="jokes-state">Ładowanie żartów…</p>
+      ) : filteredJokes.length === 0 ? (
+        <p className="jokes-state">
+          {jokes !== null && jokes.length > 0
+            ? "Brak wyników wyszukiwania."
+            : "Nie masz jeszcze żadnych żartów."}
+        </p>
       ) : (
         <ul className="joke-items">
-          {jokes.map((joke) => (
+          {filteredJokes.map((joke) => (
             <li key={joke.id}>
               <button
                 type="button"
                 className="joke-item"
+                aria-label={joke.content}
                 onClick={() => onOpenJoke(joke.id)}
               >
-                {joke.content}
+                <span className="joke-item-body">
+                  <span className="joke-item-title">{joke.content}</span>
+                  <span className="joke-item-meta">{formatDate(joke.createdAt)}</span>
+                </span>
+                <ChevronRight
+                  size={18}
+                  className="joke-item-chevron"
+                  aria-hidden="true"
+                />
               </button>
             </li>
           ))}
         </ul>
       )}
+
+      {/* Sticky bottom: add form */}
+      <div className="add-bar">
+        <div className="add-bar-label" aria-hidden="true">
+          <Plus size={14} />
+          Dodaj
+        </div>
+        <form className="joke-add" onSubmit={handleSubmit} aria-label="Dodaj żart">
+          <label htmlFor="joke-content" className="sr-only">
+            Treść żartu
+          </label>
+          <textarea
+            id="joke-content"
+            name="content"
+            rows={2}
+            placeholder="Treść żartu…"
+            value={draft}
+            onChange={(event) => onDraftChange(event.target.value)}
+          />
+          {addError && (
+            <p className="joke-error" role="alert">
+              {addError}
+            </p>
+          )}
+          <button type="submit" disabled={submitting}>
+            {submitting ? "Dodawanie…" : "Dodaj"}
+          </button>
+        </form>
+      </div>
     </section>
   );
 }

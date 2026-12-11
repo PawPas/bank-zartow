@@ -134,7 +134,9 @@ describe("JokeList", () => {
     expect(await screen.findByText("Stary żart")).toBeInTheDocument();
     expect(screen.getByText("Nowy żart")).toBeInTheDocument();
     // ...and it stays on top, matching the server's newest-first order.
-    const items = screen.getAllByRole("listitem").map((item) => item.textContent);
+    const items = screen
+      .getAllByRole("listitem")
+      .map((li) => li.querySelector("button")?.getAttribute("aria-label") ?? "");
     expect(items).toEqual(["Nowy żart", "Stary żart"]);
   });
 

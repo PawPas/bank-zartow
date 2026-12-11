@@ -1,160 +1,960 @@
-/* Mobile first: designed for a 360 px wide phone screen. */
+/* ─── Utility ─────────────────────────────────────────────────────── */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ─── App shell ───────────────────────────────────────────────────── */
 .app {
-  max-width: 360px;
+  max-width: 480px;
   margin: 0 auto;
-  padding: 1.5rem 1rem;
+  min-height: 100dvh;
 }
 
-.app h1 {
-  font-size: 1.5rem;
-  margin: 0 0 0.5rem;
-}
-
-.app p {
-  margin: 0;
-  color: #444;
-}
-
+/* ─── App header (authenticated) ─────────────────────────────────── */
 .app-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 0.5rem;
+  padding: 16px var(--pad-x);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .app-header h1 {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   margin: 0;
 }
 
-/* Login form, stacked for a narrow phone screen. */
-.login {
+.app-error {
+  margin: 0;
+  padding: 10px var(--pad-x);
+  background: #fff1f2;
+  color: var(--color-destructive);
+  font-size: 14px;
+}
+
+/* ─── Account menu ────────────────────────────────────────────────── */
+.account-menu {
+  position: relative;
+}
+
+.account-btn {
+  width: var(--height-btn-min);
+  height: var(--height-btn-min);
+  border-radius: 50%;
+  border: 1px solid var(--color-border);
+  background: var(--color-card);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: var(--color-text);
+  padding: 0;
+}
+
+.account-btn:hover {
+  background: var(--color-border);
+}
+
+.account-btn:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.account-dropdown {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  min-width: 160px;
+  z-index: 100;
+  overflow: hidden;
+  display: none;
+}
+
+.account-dropdown--open {
+  display: block;
+}
+
+.account-dropdown button {
+  display: block;
+  width: 100%;
+  padding: 12px 16px;
+  text-align: left;
+  background: none;
+  border: none;
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+  color: var(--color-text);
+}
+
+.account-dropdown button:hover {
+  background: var(--color-card);
+}
+
+.account-dropdown button:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: -2px;
+}
+
+/* ─── Login screen ────────────────────────────────────────────────── */
+.login-screen {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 48px var(--pad-x) 40px;
+}
+
+.login-icon {
+  width: 48px;
+  height: 48px;
+  background: var(--color-text);
+  border-radius: 14px;
+  margin-bottom: 24px;
+}
+
+.login-h1 {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin: 0 0 8px;
+}
+
+.login-desc {
+  font-size: 16px;
+  color: var(--color-text-meta);
+  margin: 0 0 var(--gap-section);
+  line-height: 1.5;
+}
+
+.login-form {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  margin-top: 1rem;
+  gap: 8px;
 }
 
-.login input {
-  padding: 0.5rem;
-  font-size: 1rem;
+.login-label {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--color-text);
+  margin-bottom: 2px;
 }
 
-.login button {
-  margin-top: 0.5rem;
-  padding: 0.6rem;
-  font-size: 1rem;
+.login-input {
+  height: var(--height-btn);
+  padding: 0 14px;
+  font: inherit;
+  font-size: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-field);
+  color: var(--color-text);
+  width: 100%;
+  outline: none;
 }
 
-.login-error {
-  color: #b00020;
+.login-input:focus {
+  border-color: var(--color-text);
 }
 
-/* Quick-add form and joke list, stacked for a narrow phone screen. */
+.login-note {
+  font-size: 13px;
+  color: var(--color-text-meta);
+  margin: 4px 0 0;
+  line-height: 1.5;
+}
+
+.login-sent {
+  font-size: 16px;
+  color: var(--color-text-meta);
+  margin: 8px 0;
+  line-height: 1.5;
+}
+
+/* ─── Primary button ──────────────────────────────────────────────── */
+.btn-primary {
+  height: var(--height-btn);
+  padding: 0 24px;
+  background: var(--color-action-bg);
+  color: var(--color-action-text);
+  border: none;
+  border-radius: var(--radius-card);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+  width: 100%;
+}
+
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.btn-primary:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+/* ─── Joke list ───────────────────────────────────────────────────── */
 .jokes {
-  margin-top: 1rem;
+  padding-bottom: 220px;
+}
+
+.search-wrapper {
+  position: relative;
+  margin: 16px var(--pad-x) 8px;
+}
+
+.search-icon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-chevron);
+  pointer-events: none;
+}
+
+.search-input {
+  width: 100%;
+  height: var(--height-btn-min);
+  padding: 0 14px 0 44px;
+  font: inherit;
+  font-size: 15px;
+  border: none;
+  border-radius: var(--radius-card);
+  background: var(--color-card);
+  color: var(--color-text);
+  outline: none;
+}
+
+.search-input::placeholder {
+  color: var(--color-chevron);
+}
+
+.search-input:focus {
+  box-shadow: 0 0 0 2px var(--color-text);
+}
+
+/* ─── Joke rows ───────────────────────────────────────────────────── */
+.joke-items {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+
+.joke-items li {
+  border-bottom: 1px solid var(--color-separator);
+}
+
+.joke-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 14px var(--pad-x);
+  background: none;
+  border: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  color: var(--color-text);
+  gap: 12px;
+  min-height: var(--height-btn-min);
+}
+
+.joke-item:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: -2px;
+}
+
+.joke-item-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.joke-item-title {
+  font-size: 17px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-height: 1.4;
+}
+
+.joke-item-meta {
+  font-size: 13px;
+  color: var(--color-text-meta);
+}
+
+.joke-item-chevron {
+  flex-shrink: 0;
+  color: var(--color-chevron);
+}
+
+/* ─── Empty/loading states ────────────────────────────────────────── */
+.jokes-state {
+  padding: 32px var(--pad-x);
+  color: var(--color-text-meta);
+  font-size: 15px;
+  margin: 0;
+}
+
+.joke-error {
+  color: var(--color-destructive);
+  font-size: 14px;
+  margin: 0;
+  padding: 0 var(--pad-x);
+}
+
+/* ─── Add bar (sticky bottom) ─────────────────────────────────────── */
+.add-bar {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 480px;
+  background: var(--color-bg);
+  border-top: 1px solid var(--color-border);
+  padding: 14px var(--pad-x) 20px;
+  z-index: 10;
+}
+
+.add-bar-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-meta);
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .joke-add {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 8px;
 }
 
 .joke-add textarea {
-  padding: 0.5rem;
-  font-size: 1rem;
-  font-family: inherit;
-  resize: vertical;
-}
-
-.joke-add button {
-  padding: 0.6rem;
-  font-size: 1rem;
-}
-
-.joke-error {
-  color: #b00020;
-}
-
-.joke-items {
-  list-style: none;
-  padding: 0;
-  margin: 1rem 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.joke-item {
-  display: block;
-  width: 100%;
-  padding: 0.75rem;
-  border: 1px solid #ddd;
-  border-radius: 6px;
-  white-space: pre-wrap;
-  color: #222;
-  background: none;
+  padding: 10px 14px;
   font: inherit;
-  text-align: left;
+  font-size: 15px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-field);
+  color: var(--color-text);
+  resize: vertical;
+  min-height: 60px;
+  outline: none;
+}
+
+.joke-add textarea:focus {
+  border-color: var(--color-text);
+}
+
+.joke-add button[type='submit'] {
+  height: var(--height-btn);
+  background: var(--color-action-bg);
+  color: var(--color-action-text);
+  border: none;
+  border-radius: var(--radius-card);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
   cursor: pointer;
 }
 
-/* Joke details: in-place edit and delete, stacked for a narrow phone screen. */
-.joke-details {
-  margin-top: 1rem;
+.joke-add button[type='submit']:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
+.joke-add button[type='submit']:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+/* ─── Joke details ────────────────────────────────────────────────── */
+.joke-details {
+  padding-bottom: 100px;
+}
+
+/* ─── Details header ──────────────────────────────────────────────── */
+.detail-header {
+  display: flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--color-border);
+  gap: 0;
+}
+
+.detail-back {
+  width: var(--height-btn-min);
+  height: var(--height-btn-min);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--color-text);
+  flex-shrink: 0;
+  border-radius: 8px;
+  padding: 0;
+}
+
+.detail-back:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.detail-title {
+  flex: 1;
+  font-size: 17px;
+  font-weight: 600;
+  margin: 0;
+  padding: 0 4px;
+}
+
+.detail-menu-btn {
+  width: var(--height-btn-min);
+  height: var(--height-btn-min);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--color-text);
+  flex-shrink: 0;
+  border-radius: 8px;
+  padding: 0;
+}
+
+.detail-menu-btn:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+/* ─── Details body ────────────────────────────────────────────────── */
 .joke-edit {
+  padding: 24px var(--pad-x) 0;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 16px;
 }
 
-.joke-edit textarea {
-  padding: 0.5rem;
-  font-size: 1rem;
-  font-family: inherit;
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field-label {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.field-textarea {
+  padding: 12px 14px;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.5;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-field);
+  color: var(--color-text);
   resize: vertical;
+  outline: none;
+  width: 100%;
+}
+
+.field-textarea:focus {
+  border-color: var(--color-text);
 }
 
 .joke-dates {
-  font-size: 0.85rem;
-  color: #666;
+  font-size: 13px;
+  color: var(--color-text-meta);
+  line-height: 1.5;
+  margin: 0;
 }
 
-.joke-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.joke-actions button {
-  padding: 0.6rem;
-  font-size: 1rem;
-}
-
-.joke-delete {
-  color: #b00020;
+/* ─── Error / conflict banners ────────────────────────────────────── */
+.detail-error {
+  margin: 16px var(--pad-x) 0;
+  padding: 12px 14px;
+  background: #fff1f2;
+  border: 1px solid #fecaca;
+  border-radius: var(--radius-card);
+  color: var(--color-destructive);
+  font-size: 14px;
 }
 
 .joke-conflict {
+  margin: 16px var(--pad-x) 0;
+  padding: 12px 14px;
+  background: #fff1f2;
+  border: 1px solid #fecaca;
+  border-radius: var(--radius-card);
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  margin-bottom: 0.75rem;
-  padding: 0.75rem;
-  border: 1px solid #b00020;
-  border-radius: 6px;
+  gap: 8px;
 }
 
-.joke-conflict button {
-  padding: 0.6rem;
-  font-size: 1rem;
+.conflict-refresh-btn {
+  align-self: flex-start;
+  padding: 8px 14px;
+  background: none;
+  color: var(--color-destructive);
+  border: 1px solid var(--color-destructive);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
 }
 
-@media (min-width: 768px) {
-  .app {
-    max-width: 600px;
+.conflict-refresh-btn:focus-visible {
+  outline: 2px solid var(--color-destructive);
+  outline-offset: 2px;
+}
+
+/* ─── Split preview ───────────────────────────────────────────────── */
+.split-preview {
+  margin: 16px var(--pad-x) 0;
+  padding: 14px;
+  background: var(--color-card);
+  border-radius: var(--radius-card);
+}
+
+.split-preview h3 {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-meta);
+  margin: 0 0 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.split-preview p {
+  font-size: 15px;
+  line-height: 1.5;
+  margin: 0;
+}
+
+/* ─── Punchlines section ──────────────────────────────────────────── */
+.punchline-list {
+  margin: var(--gap-section) 0 0;
+  padding: 0 var(--pad-x);
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.section-h2 {
+  font-size: 18px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.section-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-meta);
+  background: var(--color-card);
+  padding: 2px 8px;
+  border-radius: 20px;
+}
+
+.punchline-empty {
+  border: 1.5px dashed var(--color-border);
+  border-radius: var(--radius-card);
+  padding: 20px;
+  text-align: center;
+  font-size: 15px;
+  color: var(--color-text-meta);
+  margin-bottom: 14px;
+}
+
+.punchline-items {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.punchline-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--color-field);
+  border-radius: var(--radius-card);
+  border: 1px solid var(--color-border);
+}
+
+.punchline-item--selected {
+  background: #f0fdf4;
+  border-color: #86efac;
+}
+
+.punchline-content {
+  flex: 1;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.punchline-badge {
+  font-size: 12px;
+  font-weight: 600;
+  color: #16a34a;
+  background: #dcfce7;
+  padding: 2px 8px;
+  border-radius: 20px;
+  flex-shrink: 0;
+}
+
+.punchline-select-btn {
+  font-size: 13px;
+  color: var(--color-text-meta);
+  background: none;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 4px 10px;
+  cursor: pointer;
+  font: inherit;
+  flex-shrink: 0;
+  min-height: var(--height-btn-min);
+  display: flex;
+  align-items: center;
+}
+
+.punchline-select-btn:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+/* ─── Add punchline row ───────────────────────────────────────────── */
+.punchline-add-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.punchline-add-input {
+  flex: 1;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 15px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-field);
+  color: var(--color-text);
+  resize: vertical;
+  outline: none;
+  min-height: var(--height-btn-min);
+  width: 0;
+}
+
+.punchline-add-input:focus {
+  border-color: var(--color-text);
+}
+
+.punchline-add-btn {
+  height: var(--height-btn-min);
+  padding: 0 16px;
+  background: none;
+  color: var(--color-text);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-card);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.punchline-add-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.punchline-add-btn:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+/* ─── AI proposals section ────────────────────────────────────────── */
+.ai-proposals {
+  margin: var(--gap-section) var(--pad-x) 0;
+  padding: 20px;
+  background: var(--color-card);
+  border-radius: var(--radius-ai);
+}
+
+.ai-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.ai-title {
+  font-size: 18px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.ai-nudge {
+  font-size: 14px;
+  color: var(--color-text-meta);
+  margin: 0 0 12px;
+  line-height: 1.4;
+}
+
+.ai-start-btn {
+  height: var(--height-btn-min);
+  padding: 0 20px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-card);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ai-start-btn:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.ai-cancel-btn {
+  height: var(--height-btn-min);
+  padding: 0 20px;
+  background: none;
+  color: var(--color-text-meta);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.ai-cancel-btn:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.ai-loading {
+  font-size: 14px;
+  color: var(--color-text-meta);
+  margin: 10px 0 0;
+}
+
+.ai-error {
+  font-size: 14px;
+  color: var(--color-destructive);
+  margin: 10px 0 0;
+}
+
+.proposal-list {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.proposal-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  background: var(--color-bg);
+  border-radius: var(--radius-card);
+}
+
+.proposal-text {
+  flex: 1;
+  font-size: 15px;
+  line-height: 1.4;
+  margin: 0;
+}
+
+.proposal-save-btn {
+  height: 36px;
+  padding: 0 12px;
+  background: none;
+  color: var(--color-text-meta);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.proposal-save-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.proposal-save-btn:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.proposal-saved {
+  font-size: 13px;
+  color: #16a34a;
+  font-weight: 500;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+}
+
+/* ─── Delete link ─────────────────────────────────────────────────── */
+.joke-delete-link {
+  display: block;
+  text-align: center;
+  margin: 20px var(--pad-x) 0;
+  padding: 12px;
+  color: var(--color-destructive);
+  background: none;
+  border: none;
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+  width: calc(100% - var(--pad-x) * 2);
+}
+
+.joke-delete-link:focus-visible {
+  outline: 2px solid var(--color-destructive);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+/* ─── Sticky save bar ─────────────────────────────────────────────── */
+.save-bar {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 480px;
+  background: var(--color-bg);
+  border-top: 1px solid var(--color-border);
+  padding: 12px var(--pad-x) 20px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  z-index: 10;
+}
+
+.save-status {
+  flex: 1;
+  font-size: 13px;
+  color: var(--color-text-meta);
+}
+
+.save-btn {
+  height: var(--height-btn);
+  padding: 0 32px;
+  background: var(--color-action-bg);
+  color: var(--color-action-text);
+  border: none;
+  border-radius: var(--radius-card);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.save-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.save-btn:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+/* ─── Detail loading/error states ────────────────────────────────── */
+.detail-state {
+  padding: 32px var(--pad-x);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.detail-state p {
+  color: var(--color-text-meta);
+  font-size: 15px;
+  margin: 0;
+}
+
+.detail-state button {
+  align-self: flex-start;
+  height: var(--height-btn-min);
+  padding: 0 20px;
+  background: var(--color-card);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+/* ─── Login error (ConfirmScreen) ─────────────────────────────────── */
+.login-error {
+  color: var(--color-destructive);
+  font-size: 14px;
+  margin: 0;
+}
+
+/* ─── Responsive ──────────────────────────────────────────────────── */
+@media (min-width: 480px) {
+  .login-screen {
+    padding-top: 64px;
   }
 }

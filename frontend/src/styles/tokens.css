@@ -1,0 +1,34 @@
+:root {
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  /* Surfaces */
+  --color-bg: #ffffff;
+  --color-field: #fafaf9;
+  --color-card: #f5f5f4;
+
+  /* Borders */
+  --color-border: #e7e5e4;
+  --color-separator: #f0efee;
+
+  /* Text */
+  --color-text: #1c1917;
+  --color-text-meta: #6b6661;
+  --color-chevron: #a8a29e;
+
+  /* Actions */
+  --color-action-bg: #1c1917;
+  --color-action-text: #ffffff;
+  --color-destructive: #b91c1c;
+
+  /* Radii */
+  --radius-card: 12px;
+  --radius-ai: 16px;
+
+  /* Sizing */
+  --height-btn: 52px;
+  --height-btn-min: 44px;
+
+  /* Spacing */
+  --pad-x: 20px;
+  --gap-section: 32px;
+}
