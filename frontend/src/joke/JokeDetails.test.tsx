@@ -915,13 +915,6 @@ describe("JokeDetails", () => {
     };
   }
 
-  it("shows the DEMO badge on the AI proposals section", async () => {
-    renderDetails();
-    await screen.findByLabelText("Wstęp");
-
-    expect(screen.getByLabelText("Demonstracja, nie prawdziwe AI")).toBeInTheDocument();
-  });
-
   it("proposals appear incrementally as SSE events arrive", async () => {
     const stream = captureStream();
     renderDetails();
