@@ -260,6 +260,7 @@ public class AnthropicAlternateEndingsGenerator implements AlternateEndingsGener
                 "model", model,
                 "max_tokens", maxOutputTokens,
                 "stream", true,
+                "thinking", Map.of("type", "disabled"),
                 "messages", List.of(Map.of(
                         "role", "user",
                         "content", buildUserContent(request))));
