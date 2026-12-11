@@ -21,7 +21,7 @@ public record AnthropicProperties(
         @DefaultValue("claude-haiku-5-5") String model,
         @DefaultValue("https://api.anthropic.com") String baseUrl,
         @DefaultValue("2023-06-01") String apiVersion,
-        @DefaultValue("512") int maxOutputTokens) {
+        @DefaultValue("4000") int maxOutputTokens) {
 
     public AnthropicProperties {
         if (maxOutputTokens <= 0) {
