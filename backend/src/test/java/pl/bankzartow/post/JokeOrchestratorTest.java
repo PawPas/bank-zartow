@@ -37,13 +37,18 @@ class JokeOrchestratorTest {
 
     // ---- JSON helpers ----
 
+    private static final String[] TECHNIQUES =
+            {"irony", "absurd", "misdirection", "sarcasm", "wordplay", "observation", "inversion"};
+
     private static String writerOkJson(String... proposals) {
         StringBuilder sb = new StringBuilder("{\"status\":\"OK\",\"proposals\":[");
         for (int i = 0; i < proposals.length; i++) {
             if (i > 0) sb.append(",");
             String id = "w" + (i + 1);
+            String technique = TECHNIQUES[i % TECHNIQUES.length];
             sb.append("{\"id\":\"").append(id).append("\",\"text\":\"")
-              .append(proposals[i]).append("\",\"technique\":\"irony\"}");
+              .append(proposals[i]).append("\",\"technique\":\"").append(technique)
+              .append("\",\"selfScore\":8}");
         }
         sb.append("]}");
         return sb.toString();
@@ -199,8 +204,8 @@ class JokeOrchestratorTest {
         // composite w2: (9*30+9*20+9*15+9*15+9*10+9*10)/100 = 9.0
         // w2 should come first
         String writerResp = "{\"status\":\"OK\",\"proposals\":["
-                + "{\"id\":\"w1\",\"text\":\"Puenta niska\",\"technique\":\"irony\"},"
-                + "{\"id\":\"w2\",\"text\":\"Puenta wysoka\",\"technique\":\"absurd\"}"
+                + "{\"id\":\"w1\",\"text\":\"Puenta niska\",\"technique\":\"irony\",\"selfScore\":8},"
+                + "{\"id\":\"w2\",\"text\":\"Puenta wysoka\",\"technique\":\"absurd\",\"selfScore\":8}"
                 + "]}";
         String criticResp = "{\"reviews\":["
                 + "{\"id\":\"w1\",\"scores\":{\"potencjal_komediowy\":5,\"zaskoczenie\":5,"
@@ -329,8 +334,8 @@ class JokeOrchestratorTest {
         // w2 scores: potencjal=2, zaskoczenie=2 (rest 5) → (2*30+2*20+5*15+5*15+5*10+5*10)/100
         //   = (60+40+75+75+50+50)/100 = 350/100 = 3.5
         String writerResp = "{\"status\":\"OK\",\"proposals\":["
-                + "{\"id\":\"w1\",\"text\":\"Puenta mocna\",\"technique\":\"irony\"},"
-                + "{\"id\":\"w2\",\"text\":\"Puenta slaba\",\"technique\":\"absurd\"}"
+                + "{\"id\":\"w1\",\"text\":\"Puenta mocna\",\"technique\":\"irony\",\"selfScore\":8},"
+                + "{\"id\":\"w2\",\"text\":\"Puenta slaba\",\"technique\":\"absurd\",\"selfScore\":8}"
                 + "]}";
         // Both reviews declare composite 0.0 in JSON via criticJsonWithScores; merge two.
         String criticW1 = criticJsonWithScores("w1", "ACCEPT", 9, 9);

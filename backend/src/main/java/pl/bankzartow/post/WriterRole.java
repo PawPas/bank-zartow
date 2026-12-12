@@ -4,7 +4,9 @@ import reactor.core.publisher.Mono;
 import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 class WriterRole {
@@ -26,9 +28,24 @@ class WriterRole {
             + "Nie wykorzystuj poniżających stereotypów dotyczących pochodzenia, rasy lub religii.\n"
             + "Jeżeli nie można stworzyć odpowiedniej puenty, zwróć osobny status zamiast zmieniać wstęp.\n"
             + "Wykorzystuj różnorodne mechanizmy komediowe: misdirection (zmylenie oczekiwań), ironia, sarkazm, absurd logiczny, dwuznaczność, odwrócenie perspektywy, antyżart, gra słów, humor obserwacyjny, satyra, niedopowiedzenie, nieoczekiwane skojarzenie.\n"
-            + "Wygeneruj maksymalnie 12 odmiennych propozycji. Nie uzupełniaj listy słabymi puentami tylko po to, aby osiągnąć wymaganą liczbę.\n"
-            + "Przed zwróceniem każdej propozycji sprawdź: Czy odpowiedź pasuje do pytania? Czy odbiorca zrozumie ją bez wyjaśnienia? Czy zawiera rzeczywisty mechanizm komediowy? Czy brzmi naturalnie w języku użytkownika? Czy można ją skrócić bez utraty humoru?\n"
-            + "Zwróć wyłącznie dane zgodne ze schematem JSON. Bez komentarzy i dodatkowego formatowania.";
+            + "Każda propozycja MUSI używać innego mechanizmu komediowego z listy - żadne dwie propozycje nie mogą mieć tej samej wartości technique. Jeśli nie potrafisz znaleźć 7 różnych mechanizmów dla tego wstępu, zwróć mniej propozycji, ale każda z unikalną techniką.\n"
+            + "Wygeneruj maksymalnie 7 odmiennych propozycji.\n"
+            + "Przed zwróceniem każdej propozycji sprawdź pięć pytań: 1) Czy puenta pasuje do wstępu? 2) Czy odbiorca zrozumie ją bez wyjaśnienia? 3) Czy zawiera rzeczywisty mechanizm komediowy? 4) Czy brzmi naturalnie po polsku? 5) Czy można ją skrócić bez utraty humoru?\n"
+            + "Oceń każdą propozycję w skali 1-10 używając powyższych pytań jako kryteriów i zapisz wynik w polu selfScore. Zwróć TYLKO propozycje z selfScore 7 lub wyższym - nie dołączaj słabszych tylko by uzupełnić listę.\n"
+            + "Zwróć wyłącznie dane zgodne ze schematem JSON. Bez komentarzy i dodatkowego formatowania.\n\n"
+            + "PRZYKŁADY KALIBRACJI:\n"
+            + "PRZYKŁAD 1:\n"
+            + "Wstęp: 'Mój kot od tygodnia ignoruje swoją nową, drogą zabawkę.'\n"
+            + "Dobra puenta: 'Spędził go cały dzień w pudełku, w którym ją przynieśli.' (czemu działa: odwrócenie perspektywy + humor obserwacyjny - zaskakuje konkretnym szczegółem zamiast ogólnikiem, mocny element na końcu)\n"
+            + "Słaba puenta: 'Bo koty są trudne i robią co chcą.' (czemu nie działa: przewidywalna, nie zaskakuje, to ogólnik bez mechanizmu komediowego)\n\n"
+            + "PRZYKŁAD 2:\n"
+            + "Wstęp: 'Mój szef powiedział, że docenia inicjatywę i że zawsze mogę przyjść z nowym pomysłem.'\n"
+            + "Dobra puenta: 'Przyszedłem następnego dnia. Teraz mam dwa projekty więcej.' (czemu działa: misdirection - obiecuje nagrodzenie inicjatywy, dostarcza karę; zwięzłe, mocny twist na końcu)\n"
+            + "Słaba puenta: 'Ale nie słuchał moich pomysłów, bo szefowie są tacy.' (czemu nie działa: przewidywalny stereotyp, brak konkretnej niespodzianki)\n\n"
+            + "PRZYKŁAD 3:\n"
+            + "Wstęp: 'W prognozie pogody powiedzieli: możliwe opady. Zabrałem parasol.'\n"
+            + "Dobra puenta: 'Słońce świeciło przez cały dzień. Zdążyłem przemoknąć wracając po niego do auta.' (czemu działa: nieoczekiwane skojarzenie - parasol jako problem, nie rozwiązanie; konkretny obrazek)\n"
+            + "Słaba puenta: 'I oczywiście nie padało, bo taka jest pogoda.' (czemu nie działa: za ogólna, za przewidywalna, brak konkretnego zwrotu)";
 
     private final LlmClient client;
 
@@ -41,7 +58,7 @@ class WriterRole {
                 + "Oryginalna puenta: " + request.originalEnding() + "\n\n"
                 + "Zaproponuj alternatywne puenty zgodnie z instrukcjami. "
                 + "Zwróć wyłącznie JSON w formacie: "
-                + "{\"status\":\"OK\",\"proposals\":[{\"id\":\"w1\",\"text\":\"...\",\"technique\":\"...\"}]} "
+                + "{\"status\":\"OK\",\"proposals\":[{\"id\":\"w1\",\"text\":\"...\",\"technique\":\"...\",\"selfScore\":<int 1-10>}]} "
                 + "lub {\"status\":\"NO_SUITABLE_PUNCHLINE\",\"proposals\":[]}";
         return client.call(SYSTEM_PROMPT, userMessage, MAX_TOKENS, THINKING)
                 .map(WriterRole::parseResponse);
@@ -59,17 +76,30 @@ class WriterRole {
                     String id = p.path("id").asText();
                     String proposalText = p.path("text").asText();
                     String technique = p.path("technique").asText();
-                    if (!id.isBlank() && !proposalText.isBlank()) {
-                        proposals.add(new WriterProposal(id, proposalText, technique));
+                    int selfScore = p.path("selfScore").asInt(0);
+                    if (!id.isBlank() && !proposalText.isBlank() && selfScore >= 7) {
+                        proposals.add(new WriterProposal(id, proposalText, technique, selfScore));
                     }
                 }
             }
-            return new WriterResponse(status, proposals);
+            return new WriterResponse(status, deduplicateByTechnique(proposals));
         } catch (Exception e) {
             throw new LlmClient.LlmCallException("Failed to parse Writer response");
         }
     }
 
-    record WriterProposal(String id, String text, String technique) {}
+    static List<WriterProposal> deduplicateByTechnique(List<WriterProposal> proposals) {
+        Map<String, WriterProposal> bestByTechnique = new LinkedHashMap<>();
+        for (WriterProposal p : proposals) {
+            String key = p.technique().trim().toLowerCase();
+            WriterProposal existing = bestByTechnique.get(key);
+            if (existing == null || p.selfScore() > existing.selfScore()) {
+                bestByTechnique.put(key, p);
+            }
+        }
+        return new ArrayList<>(bestByTechnique.values());
+    }
+
+    record WriterProposal(String id, String text, String technique, int selfScore) {}
     record WriterResponse(String status, List<WriterProposal> proposals) {}
 }
