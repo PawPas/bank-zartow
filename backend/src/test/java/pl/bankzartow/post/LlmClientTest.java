@@ -238,9 +238,9 @@ class LlmClientTest {
     @Test
     void callAppliesPerCallTimeout() {
         // Use a short per-call timeout (200ms) so the test verifies the timeout wiring
-        // without waiting the production 20s. The response is delayed 2s — well past the
+        // without waiting the production 45s. The response is delayed 2s — well past the
         // 200ms budget — so the timeout fires first. A dedicated client is built with the
-        // configurable per-call-timeout constructor; production wiring still uses 20s.
+        // configurable per-call-timeout constructor; production wiring still uses 45s.
         java.time.Duration shortTimeout = java.time.Duration.ofMillis(200);
         WebClient webClient = WebClient.builder()
                 .baseUrl("http://localhost:" + server.getPort())
@@ -261,9 +261,9 @@ class LlmClientTest {
     }
 
     @Test
-    void defaultPerCallTimeoutIsTwentySeconds() {
+    void defaultPerCallTimeoutIsFortyFiveSeconds() {
         assertThat(LlmClient.DEFAULT_PER_CALL_TIMEOUT)
-                .isEqualTo(java.time.Duration.ofSeconds(20));
+                .isEqualTo(java.time.Duration.ofSeconds(45));
     }
 
     @Test
