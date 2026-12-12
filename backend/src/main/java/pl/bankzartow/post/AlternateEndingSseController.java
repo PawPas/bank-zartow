@@ -1,6 +1,7 @@
 package pl.bankzartow.post;
 
 import java.io.IOException;
+import java.time.Duration;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -10,6 +11,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import pl.bankzartow.joke.Joke;
 import pl.bankzartow.joke.JokeService;
 import reactor.core.Disposable;
+import reactor.core.publisher.Flux;
 
 /**
  * SSE endpoint that streams alternate-ending proposals for a joke.
@@ -37,11 +39,14 @@ public class AlternateEndingSseController {
 
     private final JokeService jokeService;
     private final AlternateEndingsService alternateEndingsService;
+    private final Duration heartbeatInterval;
 
     public AlternateEndingSseController(JokeService jokeService,
-                                        AlternateEndingsService alternateEndingsService) {
+                                        AlternateEndingsService alternateEndingsService,
+                                        AlternateEndingsProperties properties) {
         this.jokeService = jokeService;
         this.alternateEndingsService = alternateEndingsService;
+        this.heartbeatInterval = properties.heartbeatInterval();
     }
 
     /**
@@ -68,13 +73,17 @@ public class AlternateEndingSseController {
                         error -> handleError(emitter, error),
                         emitter::complete);
 
-        // The callbacks below dispose the upstream subscription on any exit path.
-        // Even if a synchronous source fires send()/complete() inside subscribe() above,
-        // ResponseBodyEmitter buffers early data until the async context is initialised,
-        // and onCompletion fires later (async), so dispose() is always a safe no-op then.
-        emitter.onCompletion(() -> subscription.dispose());
-        emitter.onTimeout(() -> subscription.dispose());
-        emitter.onError(ignored -> subscription.dispose());
+        Disposable heartbeat = Flux.interval(heartbeatInterval)
+                .subscribe(tick -> sendHeartbeat(emitter));
+
+        // The callbacks below dispose both the upstream subscription and the heartbeat
+        // on any exit path. Even if a synchronous source fires send()/complete() inside
+        // subscribe() above, ResponseBodyEmitter buffers early data until the async context
+        // is initialised, and onCompletion fires later (async), so dispose() is always a
+        // safe no-op then. heartbeat is assigned before onCompletion can fire.
+        emitter.onCompletion(() -> { subscription.dispose(); heartbeat.dispose(); });
+        emitter.onTimeout(() -> { subscription.dispose(); heartbeat.dispose(); });
+        emitter.onError(ignored -> { subscription.dispose(); heartbeat.dispose(); });
 
         return emitter;
     }
@@ -95,6 +104,14 @@ public class AlternateEndingSseController {
         String intro = content.substring(0, utf16Offset);
         String originalEnding = content.substring(utf16Offset);
         return new AlternateEndingsRequest(intro, originalEnding);
+    }
+
+    private static void sendHeartbeat(SseEmitter emitter) {
+        try {
+            emitter.send(SseEmitter.event().comment("ping"));
+        } catch (IOException | IllegalStateException e) {
+            // Emitter already completed or client disconnected.
+        }
     }
 
     private static void sendProposal(SseEmitter emitter, AlternateEnding ending) {

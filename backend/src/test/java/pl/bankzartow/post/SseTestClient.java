@@ -146,6 +146,7 @@ final class SseTestClient {
             try (BufferedReader reader = new BufferedReader(
                     new InputStreamReader(in, StandardCharsets.UTF_8))) {
                 String eventName = null;
+                String pendingComment = null;
                 StringBuilder dataBuilder = new StringBuilder();
                 String line;
                 while ((line = reader.readLine()) != null) {
@@ -156,11 +157,18 @@ final class SseTestClient {
                             dataBuilder.append('\n');
                         }
                         dataBuilder.append(line.substring(5).trim());
+                    } else if (line.startsWith(":")) {
+                        pendingComment = line.substring(1).trim();
                     } else if (line.isEmpty()) {
                         if (!dataBuilder.isEmpty() || eventName != null) {
                             queue.put(new SseEvent(eventName, dataBuilder.toString()));
                             eventName = null;
                             dataBuilder.setLength(0);
+                            pendingComment = null;
+                        } else if (pendingComment != null) {
+                            // SSE comment-only dispatch (heartbeat): name=null, data=comment text
+                            queue.put(new SseEvent(null, pendingComment));
+                            pendingComment = null;
                         }
                     }
                 }
