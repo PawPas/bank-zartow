@@ -29,14 +29,13 @@ import org.springframework.web.reactive.function.client.WebClient;
 public class PostConfiguration {
 
     /**
-     * Anthropic adapter — registered only when explicitly enabled. Declared before the mock so
+     * JokeOrchestrator — registered only when explicitly enabled. Declared before the mock so
      * that {@link ConditionalOnMissingBean} on the mock correctly sees it and skips the mock.
      */
     @Bean
     @ConditionalOnProperty(prefix = "app.post.anthropic", name = "enabled", havingValue = "true")
-    AlternateEndingsGenerator anthropicAlternateEndingsGenerator(
+    AlternateEndingsGenerator jokeOrchestrator(
             AnthropicProperties properties,
-            AlternateEndingsProperties alternateEndingsProperties,
             @Value("${ANTHROPIC_API_KEY:#{null}}") String apiKey) {
         if (apiKey == null || apiKey.isBlank()) {
             throw new IllegalStateException(
@@ -46,8 +45,8 @@ public class PostConfiguration {
         WebClient webClient = WebClient.builder()
                 .baseUrl(properties.baseUrl())
                 .build();
-        return new AnthropicAlternateEndingsGenerator(webClient, apiKey, properties,
-                alternateEndingsProperties.maxLength());
+        LlmClient llmClient = new LlmClient(webClient, apiKey, properties.model(), properties.apiVersion());
+        return new JokeOrchestrator(llmClient);
     }
 
     @Bean
