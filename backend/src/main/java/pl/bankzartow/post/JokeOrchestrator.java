@@ -19,6 +19,13 @@ import java.util.stream.Collectors;
  * JSON response from each role before proceeding to the next. This differs from the
  * old AnthropicAlternateEndingsGenerator which used streaming SSE.
  *
+ * <p>Conscious tradeoff: because each role needs the full JSON of the previous role,
+ * proposals cannot be emitted incrementally as the model produces tokens the way the
+ * old SSE adapter did. The whole pipeline (Writer→Critic→Doctor) completes and only
+ * then are the final proposals emitted onto the Flux at once. This loss of token-level
+ * progressive rendering is an accepted consequence of the three sequential calls; the
+ * SSE contract to the frontend is unchanged (it still receives a Flux of proposals).
+ *
  * Replaces AnthropicAlternateEndingsGenerator as the sole implementation of
  * AlternateEndingsGenerator when app.post.anthropic.enabled=true.
  */
@@ -46,11 +53,11 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
                 .flatMap(wr -> {
                     if ("NO_SUITABLE_PUNCHLINE".equals(wr.status())) {
                         return Mono.<List<AlternateEnding>>error(
-                                new RuntimeException("Writer returned NO_SUITABLE_PUNCHLINE"));
+                                new NoUsablePunchlineException("Writer returned NO_SUITABLE_PUNCHLINE"));
                     }
                     if (wr.proposals().isEmpty()) {
                         return Mono.<List<AlternateEnding>>error(
-                                new RuntimeException("Writer returned no proposals"));
+                                new NoUsablePunchlineException("Writer returned no proposals"));
                     }
                     return critic.evaluate(request, wr.proposals())
                             .flatMap(cr -> orchestrate(request, wr, cr));
@@ -80,7 +87,18 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
                 .toList();
 
         return doctor.reviseAll(request, toRevise)
-                .map(doctorResults -> buildFinalList(accepted, toRevise, doctorResults, byId, cr));
+                .flatMap(doctorResults -> {
+                    List<AlternateEnding> finalList =
+                            buildFinalList(accepted, toRevise, doctorResults, byId, cr);
+                    if (finalList.isEmpty()) {
+                        // Everything was REJECTed by the Critic or DISCARDed by the Doctor.
+                        // Fail like NO_SUITABLE_PUNCHLINE instead of completing with an empty
+                        // stream, so the UI gets an explicit error rather than silent nothing.
+                        return Mono.error(new NoUsablePunchlineException(
+                                "No usable punchline after Critic/Doctor review"));
+                    }
+                    return Mono.just(finalList);
+                });
     }
 
     private static List<AlternateEnding> buildFinalList(
@@ -129,5 +147,18 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
                 .map(DoctorRole.DoctorVersion::text)
                 .findFirst()
                 .orElse(versions.get(0).text());
+    }
+
+    /**
+     * Raised when the pipeline cannot produce a single usable punchline — whether the
+     * Writer declared NO_SUITABLE_PUNCHLINE, returned nothing, or every proposal was
+     * dropped by the Critic/Doctor. All of these map to the same failure so the stream
+     * ends with an error (mapped to {@code SourceFailed} downstream) instead of silently
+     * completing empty.
+     */
+    static final class NoUsablePunchlineException extends RuntimeException {
+        NoUsablePunchlineException(String message) {
+            super(message);
+        }
     }
 }

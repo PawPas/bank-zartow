@@ -237,16 +237,33 @@ class LlmClientTest {
 
     @Test
     void callAppliesPerCallTimeout() {
-        // Enqueue a response with a 25-second delay, greater than PER_CALL_TIMEOUT=20s
+        // Use a short per-call timeout (200ms) so the test verifies the timeout wiring
+        // without waiting the production 20s. The response is delayed 2s — well past the
+        // 200ms budget — so the timeout fires first. A dedicated client is built with the
+        // configurable per-call-timeout constructor; production wiring still uses 20s.
+        java.time.Duration shortTimeout = java.time.Duration.ofMillis(200);
+        WebClient webClient = WebClient.builder()
+                .baseUrl("http://localhost:" + server.getPort())
+                .build();
+        LlmClient fastTimeoutClient =
+                new LlmClient(webClient, API_KEY, MODEL, API_VERSION, shortTimeout);
+
         server.enqueue(new MockResponse()
-                .setBodyDelay(25, java.util.concurrent.TimeUnit.SECONDS)
+                .setBodyDelay(2, java.util.concurrent.TimeUnit.SECONDS)
                 .setResponseCode(200)
                 .setHeader("Content-Type", "application/json")
                 .setBody(anthropicResponse("delayed")));
 
-        StepVerifier.create(client.call("sys", "usr", 1000, LlmClient.ThinkingConfig.disabled()))
+        StepVerifier.create(fastTimeoutClient.call("sys", "usr", 1000,
+                        LlmClient.ThinkingConfig.disabled()))
                 .expectError()
-                .verify(java.time.Duration.ofSeconds(25));
+                .verify(java.time.Duration.ofSeconds(5));
+    }
+
+    @Test
+    void defaultPerCallTimeoutIsTwentySeconds() {
+        assertThat(LlmClient.DEFAULT_PER_CALL_TIMEOUT)
+                .isEqualTo(java.time.Duration.ofSeconds(20));
     }
 
     @Test
@@ -281,6 +298,23 @@ class LlmClientTest {
 
         String result = LlmClient.extractTextContent(response);
         assertThat(result).isEqualTo("Final answer");
+    }
+
+    @Test
+    void extractTextContentConcatenatesMultipleTextBlocks() {
+        // Several text blocks (interleaved with a thinking block) must be joined in order,
+        // not reduced to the last one.
+        String response = "{\"id\":\"msg_test\",\"type\":\"message\",\"role\":\"assistant\","
+                + "\"content\":["
+                + "{\"type\":\"text\",\"text\":\"Część 1 \"},"
+                + "{\"type\":\"thinking\",\"thinking\":\"...\"},"
+                + "{\"type\":\"text\",\"text\":\"część 2\"}"
+                + "],"
+                + "\"stop_reason\":\"end_turn\",\"model\":\"" + MODEL + "\","
+                + "\"usage\":{\"input_tokens\":10,\"output_tokens\":25}}";
+
+        String result = LlmClient.extractTextContent(response);
+        assertThat(result).isEqualTo("Część 1 część 2");
     }
 
     @Test
@@ -352,5 +386,33 @@ class LlmClientTest {
         CriticRole.CriticScores zeros = new CriticRole.CriticScores(0, 0, 0, 0, 0, 0);
         double composite = CriticRole.computeComposite(zeros);
         assertThat(composite).isEqualTo(0.0);
+    }
+
+    @Test
+    void criticClampsScoresToZeroTenRange() {
+        assertThat(CriticRole.clampScore(15)).isEqualTo(10);
+        assertThat(CriticRole.clampScore(-3)).isEqualTo(0);
+        assertThat(CriticRole.clampScore(7)).isEqualTo(7);
+        assertThat(CriticRole.clampScore(0)).isEqualTo(0);
+        assertThat(CriticRole.clampScore(10)).isEqualTo(10);
+    }
+
+    @Test
+    void criticParseClampsOutOfRangeModelScores() {
+        // Model returns scores above 10 and below 0; parsing must clamp before computing
+        // the composite, so an out-of-range model answer cannot blow past the 0–10 scale.
+        String response = "{\"reviews\":[{\"id\":\"w1\","
+                + "\"scores\":{\"potencjal_komediowy\":99,\"zaskoczenie\":10,\"spojnosc\":10,"
+                + "\"oryginalnosc\":10,\"naturalnosc\":10,\"rytm\":-5},"
+                + "\"composite\":50.0,\"justification\":\"\",\"strongest\":\"\","
+                + "\"weaknesses\":\"\",\"suggestions\":\"\",\"decision\":\"ACCEPT\"}]}";
+
+        CriticRole.CriticResponse parsed = CriticRole.parseResponse(response);
+        CriticRole.CriticReview review = parsed.reviews().get(0);
+        assertThat(review.scores().potencjalKomediowy()).isEqualTo(10);
+        assertThat(review.scores().rytm()).isEqualTo(0);
+        // composite computed from clamped scores: all 10 except rytm=0 →
+        // (10*30+10*20+10*15+10*15+10*10+0*10)/100 = 900/100 = 9.0
+        assertThat(review.composite()).isEqualTo(9.0);
     }
 }

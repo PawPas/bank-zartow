@@ -138,9 +138,11 @@ class JokeOrchestratorTest {
                         Mono.just(criticJson("w1", "REJECT"))
                 );
 
-        // REJECT proposals should not appear in final result
+        // The only proposal is REJECTed → no usable punchline → the stream ends with an
+        // error (not a silent empty completion) so the UI gets an explicit signal.
         StepVerifier.create(orchestrator.generate(REQUEST))
-                .verifyComplete();
+                .expectError(JokeOrchestrator.NoUsablePunchlineException.class)
+                .verify();
     }
 
     @Test
@@ -251,8 +253,11 @@ class JokeOrchestratorTest {
                         Mono.just(doctorDiscardJson("w1"))
                 );
 
+        // The single REVISE proposal is DISCARDed by the Doctor → final list empty →
+        // error instead of silent empty completion.
         StepVerifier.create(orchestrator.generate(REQUEST))
-                .verifyComplete();
+                .expectError(JokeOrchestrator.NoUsablePunchlineException.class)
+                .verify();
     }
 
     @Test
@@ -305,10 +310,43 @@ class JokeOrchestratorTest {
                         Mono.just(criticJson("w1", "REJECT"))
                 );
 
+        // All REJECTed → error; Doctor still must not be called (no REVISE items).
         StepVerifier.create(orchestrator.generate(REQUEST))
-                .verifyComplete();
+                .expectError(JokeOrchestrator.NoUsablePunchlineException.class)
+                .verify();
 
         // Only Writer and Critic called — Doctor not called (no REVISE items)
         verify(mockClient, org.mockito.Mockito.times(2)).call(any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void sortingUsesJavaComputedCompositeNotJsonCompositeField() {
+        // Regression: the Critic JSON reports composite=0.0 for both, but the Java-side
+        // composite (from scores) must drive the ordering. w1 has higher potencjal/
+        // zaskoczenie than w2, so despite both JSON composites being 0.0, w1 must sort first.
+        // w1 scores: potencjal=9, zaskoczenie=9 (rest 5) → (9*30+9*20+5*15+5*15+5*10+5*10)/100
+        //   = (270+180+75+75+50+50)/100 = 700/100 = 7.0
+        // w2 scores: potencjal=2, zaskoczenie=2 (rest 5) → (2*30+2*20+5*15+5*15+5*10+5*10)/100
+        //   = (60+40+75+75+50+50)/100 = 350/100 = 3.5
+        String writerResp = "{\"status\":\"OK\",\"proposals\":["
+                + "{\"id\":\"w1\",\"text\":\"Puenta mocna\",\"technique\":\"irony\"},"
+                + "{\"id\":\"w2\",\"text\":\"Puenta slaba\",\"technique\":\"absurd\"}"
+                + "]}";
+        // Both reviews declare composite 0.0 in JSON via criticJsonWithScores; merge two.
+        String criticW1 = criticJsonWithScores("w1", "ACCEPT", 9, 9);
+        String criticW2 = criticJsonWithScores("w2", "ACCEPT", 2, 2);
+        String criticResp = "{\"reviews\":["
+                + criticW1.substring(criticW1.indexOf('[') + 1, criticW1.lastIndexOf(']'))
+                + ","
+                + criticW2.substring(criticW2.indexOf('[') + 1, criticW2.lastIndexOf(']'))
+                + "]}";
+
+        when(mockClient.call(any(), any(), anyInt(), any()))
+                .thenReturn(Mono.just(writerResp), Mono.just(criticResp));
+
+        StepVerifier.create(orchestrator.generate(REQUEST))
+                .consumeNextWith(first -> assertThat(first.text()).isEqualTo("Puenta mocna"))
+                .consumeNextWith(second -> assertThat(second.text()).isEqualTo("Puenta slaba"))
+                .verifyComplete();
     }
 }

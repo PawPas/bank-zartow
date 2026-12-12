@@ -23,7 +23,8 @@ import java.util.Objects;
  *
  * Error contract: any failure ends as LlmCallException — never exposes API key,
  * prompt text, or response content. Total deadline managed by AlternateEndingsService;
- * per-call timeout is 20s enforced here.
+ * a per-call timeout (20s in production, configurable) is enforced here so a single
+ * hung call cannot eat the whole budget without a clear signal.
  */
 class LlmClient {
 
@@ -32,18 +33,27 @@ class LlmClient {
     private static final String HEADER_API_KEY = "x-api-key";
     private static final String HEADER_VERSION = "anthropic-version";
     static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
-    static final Duration PER_CALL_TIMEOUT = Duration.ofSeconds(20);
+    /** Production per-call timeout. Overridable via the constructor (tests use a short value). */
+    static final Duration DEFAULT_PER_CALL_TIMEOUT = Duration.ofSeconds(20);
 
     private final WebClient webClient;
     private final String apiKey;
     private final String model;
     private final String apiVersion;
+    private final Duration perCallTimeout;
 
+    /** Production constructor: uses {@link #DEFAULT_PER_CALL_TIMEOUT}. */
     LlmClient(WebClient webClient, String apiKey, String model, String apiVersion) {
+        this(webClient, apiKey, model, apiVersion, DEFAULT_PER_CALL_TIMEOUT);
+    }
+
+    LlmClient(WebClient webClient, String apiKey, String model, String apiVersion,
+              Duration perCallTimeout) {
         this.webClient = Objects.requireNonNull(webClient, "webClient");
         this.apiKey = Objects.requireNonNull(apiKey, "apiKey");
         this.model = Objects.requireNonNull(model, "model");
         this.apiVersion = Objects.requireNonNull(apiVersion, "apiVersion");
+        this.perCallTimeout = Objects.requireNonNull(perCallTimeout, "perCallTimeout");
     }
 
     Mono<String> call(String systemPrompt, String userMessage, int maxTokens, ThinkingConfig thinking) {
@@ -62,7 +72,7 @@ class LlmClient {
                 .onStatus(status -> !status.is2xxSuccessful(),
                         resp -> Mono.error(new LlmHttpStatusError(resp.statusCode().value())))
                 .bodyToMono(String.class)
-                .timeout(PER_CALL_TIMEOUT)
+                .timeout(perCallTimeout)
                 .map(LlmClient::extractTextContent)
                 .onErrorMap(e -> !(e instanceof LlmCallException), LlmClient::sanitizeError)
                 .doOnSubscribe(s -> log.debug("LLM call started"))
@@ -93,18 +103,21 @@ class LlmClient {
                 throw new LlmCallException("Unacceptable stop_reason: " + stopReason);
             }
             JsonNode content = root.path("content");
-            String text = null;
+            // Concatenate every text block. A response may split its text output
+            // across several blocks (e.g. interleaved with thinking blocks, which
+            // are skipped); keeping only the last one would drop earlier output.
+            StringBuilder text = new StringBuilder();
             if (content.isArray()) {
                 for (JsonNode block : content) {
                     if ("text".equals(block.path("type").asText())) {
-                        text = block.path("text").asText();
+                        text.append(block.path("text").asText());
                     }
                 }
             }
-            if (text == null || text.isBlank()) {
+            if (text.isEmpty() || text.toString().isBlank()) {
                 throw new LlmCallException("No text content in LLM response");
             }
-            return text;
+            return text.toString();
         } catch (LlmCallException e) {
             throw e;
         } catch (Exception e) {

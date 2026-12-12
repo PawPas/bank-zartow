@@ -81,13 +81,15 @@ class CriticRole {
             if (reviewsNode.isArray()) {
                 for (JsonNode r : reviewsNode) {
                     JsonNode sc = r.path("scores");
+                    // Clamp to the prompt's 0–10 scale instead of trusting the model:
+                    // an out-of-range score would skew the Java-computed composite.
                     CriticScores scores = new CriticScores(
-                            sc.path("potencjal_komediowy").asInt(),
-                            sc.path("zaskoczenie").asInt(),
-                            sc.path("spojnosc").asInt(),
-                            sc.path("oryginalnosc").asInt(),
-                            sc.path("naturalnosc").asInt(),
-                            sc.path("rytm").asInt());
+                            clampScore(sc.path("potencjal_komediowy").asInt()),
+                            clampScore(sc.path("zaskoczenie").asInt()),
+                            clampScore(sc.path("spojnosc").asInt()),
+                            clampScore(sc.path("oryginalnosc").asInt()),
+                            clampScore(sc.path("naturalnosc").asInt()),
+                            clampScore(sc.path("rytm").asInt()));
                     double composite = computeComposite(scores);
                     reviews.add(new CriticReview(
                             r.path("id").asText(),
@@ -104,6 +106,10 @@ class CriticRole {
         } catch (Exception e) {
             throw new LlmClient.LlmCallException("Failed to parse Critic response");
         }
+    }
+
+    static int clampScore(int score) {
+        return Math.max(0, Math.min(10, score));
     }
 
     static double computeComposite(CriticScores scores) {
