@@ -17,7 +17,8 @@ import reactor.test.StepVerifier;
 class PostConfigurationTest {
 
     private static final AlternateEndingsProperties PROPERTIES =
-            new AlternateEndingsProperties(5, 280, Duration.ofSeconds(10), 3, Duration.ofMillis(150));
+            new AlternateEndingsProperties(5, 280, Duration.ofSeconds(10), 3, Duration.ofMillis(150),
+                    Duration.ofSeconds(10));
     private static final AlternateEndingsRequest REQUEST =
             new AlternateEndingsRequest("Wprowadzenie", "Oryginalna puenta");
 

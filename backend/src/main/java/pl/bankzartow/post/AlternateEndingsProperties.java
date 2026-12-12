@@ -17,7 +17,8 @@ public record AlternateEndingsProperties(
         @DefaultValue("280") int maxLength,
         @DefaultValue("150s") Duration timeout,
         @DefaultValue("3") int mockCount,
-        @DefaultValue("150ms") Duration mockInterval) {
+        @DefaultValue("150ms") Duration mockInterval,
+        @DefaultValue("10s") Duration heartbeatInterval) {
 
     public AlternateEndingsProperties {
         requirePositive(maxCount, "max-count");
@@ -25,6 +26,7 @@ public record AlternateEndingsProperties(
         requirePositive(mockCount, "mock-count");
         requirePositiveDuration(timeout, "timeout");
         requireNonNegativeDuration(mockInterval, "mock-interval");
+        requirePositiveDuration(heartbeatInterval, "heartbeat-interval");
     }
 
     private static void requirePositive(int value, String name) {
