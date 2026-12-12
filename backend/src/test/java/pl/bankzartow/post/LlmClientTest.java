@@ -261,9 +261,9 @@ class LlmClientTest {
     }
 
     @Test
-    void defaultPerCallTimeoutIsTwentySeconds() {
+    void defaultPerCallTimeoutIsFortyFiveSeconds() {
         assertThat(LlmClient.DEFAULT_PER_CALL_TIMEOUT)
-                .isEqualTo(java.time.Duration.ofSeconds(20));
+                .isEqualTo(java.time.Duration.ofSeconds(45));
     }
 
     @Test

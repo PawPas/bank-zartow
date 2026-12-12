@@ -33,8 +33,12 @@ class LlmClient {
     private static final String HEADER_API_KEY = "x-api-key";
     private static final String HEADER_VERSION = "anthropic-version";
     static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
-    /** Production per-call timeout. Overridable via the constructor (tests use a short value). */
-    static final Duration DEFAULT_PER_CALL_TIMEOUT = Duration.ofSeconds(20);
+    /** Production per-call timeout. Overridable via the constructor (tests use a short value).
+     * 45s rather than 20s: production telemetry (T-018 rollout) showed the Doctor role
+     * batching several REVISE proposals with effort=high regularly exceeds 20s even though
+     * Writer/Critic typically finish in 18-20s — 20s was too tight and caused real requests
+     * to fail with a spurious timeout rather than a genuine provider error. */
+    static final Duration DEFAULT_PER_CALL_TIMEOUT = Duration.ofSeconds(45);
 
     private final WebClient webClient;
     private final String apiKey;
