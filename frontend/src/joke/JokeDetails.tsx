@@ -107,8 +107,10 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
   const [proposals, setProposals] = useState<string[]>([]);
   const [savingProposalSet, setSavingProposalSet] = useState<ReadonlySet<number>>(new Set());
   const [savedProposalSet, setSavedProposalSet] = useState<ReadonlySet<number>>(new Set());
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const streamAbort = useRef<AbortController | null>(null);
   const streamEpoch = useRef(0);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Guards every async callback below: once this view unmounts (back to the
   // list, logout, expired session), a late response must neither touch state
@@ -121,6 +123,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
       mounted.current = false;
       // Abort any in-flight stream so it doesn't call back into an unmounted view.
       streamAbort.current?.abort();
+      clearTimer();
     };
   }, []);
 
@@ -147,9 +150,17 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
   useEffect(() => { introDraftRef.current = introDraft; }, [introDraft]);
   useEffect(() => { endingDraftRef.current = endingDraft; }, [endingDraft]);
 
+  function clearTimer() {
+    if (timerRef.current !== null) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+  }
+
   function invalidateStream() {
     streamEpoch.current++;
     streamAbort.current?.abort();
+    clearTimer();
     setStreamStatus("idle");
     setStreamError(null);
     setProposals([]);
@@ -204,10 +215,15 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     streamAbort.current = abort;
     const epoch = ++streamEpoch.current;
 
+    clearTimer();
+    setElapsedSeconds(0);
     setStreamStatus("streaming");
     setStreamError(null);
     setProposals([]);
     setSavedProposalSet(new Set());
+    timerRef.current = setInterval(() => {
+      setElapsedSeconds((s) => s + 1);
+    }, 1000);
 
     try {
       await streamAlternateEndings(
@@ -219,11 +235,13 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
           },
           onSseError(errorType) {
             if (!mounted.current || streamEpoch.current !== epoch) return;
+            clearTimer();
             setStreamStatus("error");
             setStreamError(sseErrorToPolish(errorType));
           },
           onEnd() {
             if (!mounted.current || streamEpoch.current !== epoch) return;
+            clearTimer();
             setStreamStatus("done");
           },
         },
@@ -234,13 +252,16 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
       if (cause instanceof Error && cause.name === "AbortError") {
         // User-initiated cancel or unmount cleanup: go back to idle without
         // clearing proposals the user may still want to save.
+        clearTimer();
         setStreamStatus("idle");
         return;
       }
       if (cause instanceof UnauthorizedError) {
+        clearTimer();
         onSessionExpired();
         return;
       }
+      clearTimer();
       setStreamStatus("error");
       setStreamError("Błąd sieci. Spróbuj ponownie.");
     }
@@ -251,6 +272,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     // generation are ignored even before the AbortError fires asynchronously.
     streamEpoch.current++;
     streamAbort.current?.abort();
+    clearTimer();
     setStreamStatus("idle");
   }
 
@@ -640,7 +662,13 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
         )}
 
         {streamStatus === "streaming" && proposals.length === 0 && (
-          <p className="ai-loading" aria-live="polite">Generowanie propozycji…</p>
+          <div className="ai-loading-row">
+            <span className="ai-spinner" aria-hidden="true" />
+            <p className="ai-loading">
+              <span aria-live="polite">Generowanie propozycji…</span>
+              <span aria-hidden="true"> ({elapsedSeconds}s)</span>
+            </p>
+          </div>
         )}
 
         {streamError !== null && (
