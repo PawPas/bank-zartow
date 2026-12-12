@@ -23,7 +23,7 @@ import java.util.Objects;
  *
  * Error contract: any failure ends as LlmCallException — never exposes API key,
  * prompt text, or response content. Total deadline managed by AlternateEndingsService;
- * a per-call timeout (20s in production, configurable) is enforced here so a single
+ * a per-call timeout (45s in production, configurable) is enforced here so a single
  * hung call cannot eat the whole budget without a clear signal.
  */
 class LlmClient {
