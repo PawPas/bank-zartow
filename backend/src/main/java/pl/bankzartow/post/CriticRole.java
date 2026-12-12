@@ -19,7 +19,11 @@ class CriticRole {
 
     // Thinking disabled for Critic: evaluation is deterministic, not creative.
     // Saves latency and cost compared to Writer/Doctor (effort=high).
-    static final int MAX_TOKENS = 4000;
+    // 10000 (was 4000): a production incident showed the model hitting
+    // stop_reason=max_tokens — up to 12 reviews, each with 6 scores plus four
+    // free-text fields (justification/strongest/weaknesses/suggestions), can
+    // exceed 4000 output tokens even without thinking overhead.
+    static final int MAX_TOKENS = 10000;
     private static final LlmClient.ThinkingConfig THINKING = LlmClient.ThinkingConfig.disabled();
 
     static final String SYSTEM_PROMPT =
