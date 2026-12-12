@@ -1,0 +1,130 @@
+package pl.bankzartow.post;
+
+import reactor.core.publisher.Mono;
+import tools.jackson.databind.JsonNode;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+class CriticRole {
+
+    private static final double W_POTENCJAL    = 30.0;
+    private static final double W_ZASKOCZENIE  = 20.0;
+    private static final double W_SPOJNOSC     = 15.0;
+    private static final double W_ORYGINALNOSC = 15.0;
+    private static final double W_NATURALNOSC  = 10.0;
+    private static final double W_RYTM         = 10.0;
+    private static final double WEIGHT_SUM     = 100.0;
+
+    // Thinking disabled for Critic: evaluation is deterministic, not creative.
+    // Saves latency and cost compared to Writer/Doctor (effort=high).
+    static final int MAX_TOKENS = 4000;
+    private static final LlmClient.ThinkingConfig THINKING = LlmClient.ThinkingConfig.disabled();
+
+    static final String SYSTEM_PROMPT =
+            "Jesteś wymagającym krytykiem komediowym, redaktorem humoru i konsultantem stand-upu. Oceniasz żarty napisane przez innych autorów. Twoim zadaniem nie jest chwalenie autora, lecz eliminowanie słabego humoru. Oceniaj każdą puentę niezależnie, w kontekście dostarczonego wstępu.\n\n"
+            + "KRYTERIA OCENY:\n"
+            + "Potencjał komediowy: 30%\n"
+            + "Element zaskoczenia: 20%\n"
+            + "Spójność ze wstępem: 15%\n"
+            + "Oryginalność: 15%\n"
+            + "Naturalność językowa: 10%\n"
+            + "Rytm i zwięzłość: 10%\n"
+            + "Każde kryterium oceniaj w skali 0–10.\n\n"
+            + "KALIBRACJA OCEN:\n"
+            + "0–2: Brak działającego mechanizmu komediowego.\n"
+            + "3–4: Słaby, wymuszony lub przewidywalny żart.\n"
+            + "5–6: Poprawny, ale przeciętny żart.\n"
+            + "7: Dobry żart z zauważalnymi niedoskonałościami.\n"
+            + "8: Bardzo dobry, błyskotliwy żart.\n"
+            + "9: Znakomity, zapamiętywalny żart.\n"
+            + "10: Wyjątkowa jakość komediowa.\n\n"
+            + "Nie myl kontrowersyjności ze śmiesznością. Nie myl przypadkowości z absurdem komediowym. Nie myl skomplikowania z inteligentnym humorem. Nie premiuj żartu tylko dlatego, że jest krótki.\n"
+            + "Identyfikuj błędy merytoryczne, logiczne, językowe i nieuzasadnione założenia.\n"
+            + "Dla każdej puenty zwróć: Oceny cząstkowe. Zwięzłe uzasadnienie. Najmocniejszy element. Największe słabości. Konkretne wskazówki do poprawy. Decyzję: ACCEPT, REVISE lub REJECT.\n"
+            + "Jeżeli puenta nie pasuje do wstępu lub zawiera fundamentalny błąd logiczny, nie akceptuj jej niezależnie od pozostałych ocen.\n"
+            + "Nie zakładaj, że każda puenta musi być możliwa do uratowania.\n"
+            + "Zwróć wyłącznie dane zgodne ze schematem JSON.";
+
+    private final LlmClient client;
+
+    CriticRole(LlmClient client) {
+        this.client = Objects.requireNonNull(client, "client");
+    }
+
+    Mono<CriticResponse> evaluate(AlternateEndingsRequest request,
+                                   List<WriterRole.WriterProposal> proposals) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Wstęp żartu: ").append(request.intro()).append("\n\n");
+        sb.append("Oceń następujące propozycje puent:\n");
+        for (WriterRole.WriterProposal p : proposals) {
+            sb.append("ID: ").append(p.id())
+              .append("\nPuenta: ").append(p.text())
+              .append("\nTechnika: ").append(p.technique()).append("\n\n");
+        }
+        sb.append("Zwróć oceny jako JSON: {\"reviews\":[{\"id\":\"w1\","
+                + "\"scores\":{\"potencjal_komediowy\":0,\"zaskoczenie\":0,\"spojnosc\":0,"
+                + "\"oryginalnosc\":0,\"naturalnosc\":0,\"rytm\":0},"
+                + "\"composite\":0.0,\"justification\":\"\",\"strongest\":\"\","
+                + "\"weaknesses\":\"\",\"suggestions\":\"\",\"decision\":\"ACCEPT|REVISE|REJECT\"}]}");
+        return client.call(SYSTEM_PROMPT, sb.toString(), MAX_TOKENS, THINKING)
+                .map(CriticRole::parseResponse);
+    }
+
+    static CriticResponse parseResponse(String text) {
+        try {
+            String json = LlmClient.extractJson(text);
+            JsonNode root = LlmClient.JSON_MAPPER.readTree(json);
+            List<CriticReview> reviews = new ArrayList<>();
+            JsonNode reviewsNode = root.path("reviews");
+            if (reviewsNode.isArray()) {
+                for (JsonNode r : reviewsNode) {
+                    JsonNode sc = r.path("scores");
+                    // Clamp to the prompt's 0–10 scale instead of trusting the model:
+                    // an out-of-range score would skew the Java-computed composite.
+                    CriticScores scores = new CriticScores(
+                            clampScore(sc.path("potencjal_komediowy").asInt()),
+                            clampScore(sc.path("zaskoczenie").asInt()),
+                            clampScore(sc.path("spojnosc").asInt()),
+                            clampScore(sc.path("oryginalnosc").asInt()),
+                            clampScore(sc.path("naturalnosc").asInt()),
+                            clampScore(sc.path("rytm").asInt()));
+                    double composite = computeComposite(scores);
+                    reviews.add(new CriticReview(
+                            r.path("id").asText(),
+                            scores,
+                            composite,
+                            r.path("justification").asText(),
+                            r.path("strongest").asText(),
+                            r.path("weaknesses").asText(),
+                            r.path("suggestions").asText(),
+                            r.path("decision").asText()));
+                }
+            }
+            return new CriticResponse(reviews);
+        } catch (Exception e) {
+            throw new LlmClient.LlmCallException("Failed to parse Critic response");
+        }
+    }
+
+    static int clampScore(int score) {
+        return Math.max(0, Math.min(10, score));
+    }
+
+    static double computeComposite(CriticScores scores) {
+        return (scores.potencjalKomediowy() * W_POTENCJAL
+                + scores.zaskoczenie()       * W_ZASKOCZENIE
+                + scores.spojnosc()          * W_SPOJNOSC
+                + scores.oryginalnosc()      * W_ORYGINALNOSC
+                + scores.naturalnosc()       * W_NATURALNOSC
+                + scores.rytm()              * W_RYTM) / WEIGHT_SUM;
+    }
+
+    record CriticScores(int potencjalKomediowy, int zaskoczenie, int spojnosc,
+                        int oryginalnosc, int naturalnosc, int rytm) {}
+    record CriticReview(String id, CriticScores scores, double composite,
+                        String justification, String strongest,
+                        String weaknesses, String suggestions, String decision) {}
+    record CriticResponse(List<CriticReview> reviews) {}
+}

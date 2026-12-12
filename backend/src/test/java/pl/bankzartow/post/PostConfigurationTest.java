@@ -34,9 +34,8 @@ class PostConfigurationTest {
     @Test
     void anthropicEnabledWithNullKeyThrowsIllegalStateException() {
         AnthropicProperties anthropicProps = new AnthropicProperties(
-                true, "claude-haiku-5-5", "https://api.anthropic.com", "2023-06-01", 512);
-        assertThatThrownBy(() -> configuration.anthropicAlternateEndingsGenerator(
-                        anthropicProps, PROPERTIES, null))
+                true, "claude-haiku-5-5", "https://api.anthropic.com", "2023-06-01");
+        assertThatThrownBy(() -> configuration.jokeOrchestrator(anthropicProps, null))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("ANTHROPIC_API_KEY");
     }
@@ -44,19 +43,18 @@ class PostConfigurationTest {
     @Test
     void anthropicEnabledWithBlankKeyThrowsIllegalStateException() {
         AnthropicProperties anthropicProps = new AnthropicProperties(
-                true, "claude-haiku-5-5", "https://api.anthropic.com", "2023-06-01", 512);
-        assertThatThrownBy(() -> configuration.anthropicAlternateEndingsGenerator(
-                        anthropicProps, PROPERTIES, "   "))
+                true, "claude-haiku-5-5", "https://api.anthropic.com", "2023-06-01");
+        assertThatThrownBy(() -> configuration.jokeOrchestrator(anthropicProps, "   "))
                 .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
-    void anthropicEnabledWithValidKeyRegistersAnthropicGenerator() {
+    void anthropicEnabledWithValidKeyRegistersJokeOrchestrator() {
         AnthropicProperties anthropicProps = new AnthropicProperties(
-                true, "claude-haiku-5-5", "https://api.anthropic.com", "2023-06-01", 512);
-        AlternateEndingsGenerator result = configuration.anthropicAlternateEndingsGenerator(
-                anthropicProps, PROPERTIES, "test-api-key");
-        assertThat(result).isInstanceOf(AnthropicAlternateEndingsGenerator.class);
+                true, "claude-haiku-5-5", "https://api.anthropic.com", "2023-06-01");
+        AlternateEndingsGenerator result = configuration.jokeOrchestrator(
+                anthropicProps, "test-api-key");
+        assertThat(result).isInstanceOf(JokeOrchestrator.class);
     }
 
     // ---- Spring wiring via ApplicationContextRunner (F2) ----
@@ -74,7 +72,7 @@ class PostConfigurationTest {
     }
 
     @Test
-    void springContextRegistersExactlyOneAnthropicBeanWhenEnabledWithKey() {
+    void springContextRegistersExactlyOneJokeOrchestratorWhenEnabledWithKey() {
         new ApplicationContextRunner()
                 .withUserConfiguration(PostConfiguration.class)
                 .withPropertyValues(
@@ -84,7 +82,7 @@ class PostConfigurationTest {
                 .run(ctx -> {
                     assertThat(ctx).hasSingleBean(AlternateEndingsGenerator.class);
                     assertThat(ctx.getBean(AlternateEndingsGenerator.class))
-                            .isInstanceOf(AnthropicAlternateEndingsGenerator.class);
+                            .isInstanceOf(JokeOrchestrator.class);
                 });
     }
 
