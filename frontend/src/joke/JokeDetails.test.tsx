@@ -4,6 +4,7 @@ import JokeDetails from "./JokeDetails.tsx";
 import {
   addPunchline,
   deleteJoke,
+  deletePunchline,
   fetchJokeDetail,
   NotFoundError,
   selectPunchline,
@@ -20,6 +21,7 @@ vi.mock("../api/client.ts", () => ({
   fetchJokeDetail: vi.fn(),
   updateEditorFields: vi.fn(),
   deleteJoke: vi.fn(),
+  deletePunchline: vi.fn(),
   addPunchline: vi.fn(),
   selectPunchline: vi.fn(),
   streamAlternateEndings: vi.fn(),
@@ -31,6 +33,7 @@ vi.mock("../api/client.ts", () => ({
 const fetchJokeDetailMock = vi.mocked(fetchJokeDetail);
 const updateEditorFieldsMock = vi.mocked(updateEditorFields);
 const deleteJokeMock = vi.mocked(deleteJoke);
+const deletePunchlineMock = vi.mocked(deletePunchline);
 const addPunchlineMock = vi.mocked(addPunchline);
 const selectPunchlineMock = vi.mocked(selectPunchline);
 const streamAlternateEndingsMock = vi.mocked(streamAlternateEndings);
@@ -1465,5 +1468,135 @@ describe("JokeDetails", () => {
     expect(errorSpy).not.toHaveBeenCalled();
     errorSpy.mockRestore();
     vi.useRealTimers();
+  });
+
+  // ─── Punchline delete tests ───────────────────────────────────────────────
+
+  it("renders a delete button for each punchline", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        punchlines: [punchline({ id: 101, content: "Puenta", selected: true })],
+      }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    expect(screen.getByRole("button", { name: "Usuń puentę" })).toBeInTheDocument();
+  });
+
+  it("calls deletePunchline with the punchline id and current joke version after confirm", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        version: 2,
+        punchlines: [punchline({ id: 101, content: "Puenta", selected: true })],
+      }),
+    );
+    deletePunchlineMock.mockResolvedValue(detail({ version: 3, punchlines: [] }));
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Usuń puentę" }));
+
+    await waitFor(() => expect(deletePunchlineMock).toHaveBeenCalledWith(7, 101, 2));
+    await waitFor(() =>
+      expect(screen.getByText("Brak alternatywnych puent.")).toBeInTheDocument(),
+    );
+  });
+
+  it("does not call deletePunchline when the user cancels the confirmation", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        punchlines: [punchline({ id: 101, content: "Puenta", selected: true })],
+      }),
+    );
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Usuń puentę" }));
+
+    expect(deletePunchlineMock).not.toHaveBeenCalled();
+    expect(screen.getByText("Puenta")).toBeInTheDocument();
+  });
+
+  it("shows the conflict message when deleting a punchline hits a 409", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        punchlines: [punchline({ id: 101, content: "Puenta", selected: true })],
+      }),
+    );
+    deletePunchlineMock.mockRejectedValue(new VersionConflictError());
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Usuń puentę" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(CONFLICT_MESSAGE);
+  });
+
+  it("shows not-found state when deleting a punchline returns 404", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        punchlines: [punchline({ id: 101, content: "Puenta", selected: true })],
+      }),
+    );
+    deletePunchlineMock.mockRejectedValue(new NotFoundError());
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Usuń puentę" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ten żart już nie istnieje.");
+  });
+
+  it("hands an expired session to App when deleting a punchline returns 401", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        punchlines: [punchline({ id: 101, content: "Puenta", selected: true })],
+      }),
+    );
+    deletePunchlineMock.mockRejectedValue(new UnauthorizedError());
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { onSessionExpired } = renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Usuń puentę" }));
+
+    await waitFor(() => expect(onSessionExpired).toHaveBeenCalledOnce());
+  });
+
+  it("second punchline delete uses the bumped version returned by the first delete", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        version: 2,
+        punchlines: [
+          punchline({ id: 101, content: "Puenta A", selected: true }),
+          punchline({ id: 102, content: "Puenta B", selected: false }),
+        ],
+      }),
+    );
+    deletePunchlineMock
+      .mockResolvedValueOnce(
+        detail({
+          version: 3,
+          punchlines: [punchline({ id: 102, content: "Puenta B", selected: false })],
+        }),
+      )
+      .mockResolvedValueOnce(detail({ version: 4, punchlines: [] }));
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    const deleteButtons = screen.getAllByRole("button", { name: "Usuń puentę" });
+    fireEvent.click(deleteButtons[0]);
+    await waitFor(() => expect(deletePunchlineMock).toHaveBeenCalledWith(7, 101, 2));
+
+    // After the first delete the view shows Puenta B with its delete button.
+    const secondDeleteBtn = await screen.findByRole("button", { name: "Usuń puentę" });
+    fireEvent.click(secondDeleteBtn);
+    await waitFor(() => expect(deletePunchlineMock).toHaveBeenLastCalledWith(7, 102, 3));
   });
 });

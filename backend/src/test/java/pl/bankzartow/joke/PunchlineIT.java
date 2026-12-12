@@ -328,6 +328,114 @@ class PunchlineIT {
                 .isZero();
     }
 
+    private HttpResponse<String> deletePunchline(JokeHttpClient http, long jokeId, long punchlineId, long jokeVersion)
+            throws Exception {
+        return http.delete("/api/jokes/" + jokeId + "/punchlines/" + punchlineId, String.valueOf(jokeVersion));
+    }
+
+    @Test
+    void deletePunchlineRemovesItAndBumpsVersion() throws Exception {
+        JokeHttpClient http = authenticatedClient();
+        long jokeId = createJoke(http, "Zart z puenta do usuniecia");
+        long v0 = getJokeVersion(http, jokeId);
+        HttpResponse<String> addResp = addPunchline(http, jokeId, "Puenta", v0);
+        long punchlineId = ((Number) JsonPath.read(addResp.body(), "$.punchlines[0].id")).longValue();
+        long vAfterAdd = ((Number) JsonPath.read(addResp.body(), "$.version")).longValue();
+
+        HttpResponse<String> deleteResp = deletePunchline(http, jokeId, punchlineId, vAfterAdd);
+
+        assertThat(deleteResp.statusCode()).isEqualTo(200);
+        List<Object> remaining = JsonPath.read(deleteResp.body(), "$.punchlines");
+        assertThat(remaining).as("punchline is gone after delete").isEmpty();
+        long vAfterDelete = ((Number) JsonPath.read(deleteResp.body(), "$.version")).longValue();
+        assertThat(vAfterDelete).as("delete bumps the joke version").isGreaterThan(vAfterAdd);
+    }
+
+    @Test
+    void deleteWithStaleJokeVersionGets409() throws Exception {
+        JokeHttpClient http = authenticatedClient();
+        long jokeId = createJoke(http, "Zart");
+        long v0 = getJokeVersion(http, jokeId);
+        HttpResponse<String> addResp = addPunchline(http, jokeId, "Puenta", v0);
+        long punchlineId = ((Number) JsonPath.read(addResp.body(), "$.punchlines[0].id")).longValue();
+
+        // Use stale version v0 (add already bumped it).
+        HttpResponse<String> resp = deletePunchline(http, jokeId, punchlineId, v0);
+
+        assertProblemDetail(resp, 409);
+        // Punchline must still be there.
+        HttpResponse<String> detail = http.get("/api/jokes/" + jokeId);
+        List<Object> punchlines = JsonPath.read(detail.body(), "$.punchlines");
+        assertThat(punchlines).as("stale delete must not remove the punchline").hasSize(1);
+    }
+
+    @Test
+    void deleteNonExistentPunchlineGets404() throws Exception {
+        JokeHttpClient http = authenticatedClient();
+        long jokeId = createJoke(http, "Zart");
+        long v0 = getJokeVersion(http, jokeId);
+
+        HttpResponse<String> resp = deletePunchline(http, jokeId, 999999L, v0);
+
+        assertProblemDetail(resp, 404);
+    }
+
+    @Test
+    void deletePunchlineFromAnotherJokeGets404() throws Exception {
+        JokeHttpClient http = authenticatedClient();
+        long joke1 = createJoke(http, "Zart jeden");
+        long joke2 = createJoke(http, "Zart dwa");
+        long v2 = getJokeVersion(http, joke2);
+        HttpResponse<String> add2 = addPunchline(http, joke2, "Puenta drugiego", v2);
+        long punchlineOfJoke2 = ((Number) JsonPath.read(add2.body(), "$.punchlines[0].id")).longValue();
+        long v1 = getJokeVersion(http, joke1);
+
+        // Try to delete joke2's punchline via joke1's endpoint.
+        HttpResponse<String> resp = deletePunchline(http, joke1, punchlineOfJoke2, v1);
+
+        assertProblemDetail(resp, 404);
+    }
+
+    @Test
+    void deletingSelectedPunchlineLeavesNoneSelected() throws Exception {
+        JokeHttpClient http = authenticatedClient();
+        long jokeId = createJoke(http, "Zart");
+        long v0 = getJokeVersion(http, jokeId);
+        // Add two punchlines; first is selected automatically.
+        HttpResponse<String> afterFirst = addPunchline(http, jokeId, "Pierwsza", v0);
+        long firstId = ((Number) JsonPath.read(afterFirst.body(), "$.punchlines[0].id")).longValue();
+        long v1 = ((Number) JsonPath.read(afterFirst.body(), "$.version")).longValue();
+        addPunchline(http, jokeId, "Druga", v1);
+        long v2 = getJokeVersion(http, jokeId);
+
+        // Delete the selected (first) punchline.
+        HttpResponse<String> deleteResp = deletePunchline(http, jokeId, firstId, v2);
+
+        assertThat(deleteResp.statusCode()).isEqualTo(200);
+        List<Object> remaining = JsonPath.read(deleteResp.body(), "$.punchlines");
+        assertThat(remaining).as("one punchline remains").hasSize(1);
+        // No auto-select: the remaining punchline must not be selected.
+        assertThat((Boolean) JsonPath.read(deleteResp.body(), "$.punchlines[0].selected"))
+                .as("remaining punchline is not auto-selected after deletion of the selected one")
+                .isFalse();
+    }
+
+    @Test
+    void deleteRequiresSession() throws Exception {
+        JokeHttpClient owner = authenticatedClient();
+        long jokeId = createJoke(owner, "Prywatny");
+        long v0 = getJokeVersion(owner, jokeId);
+        HttpResponse<String> addResp = addPunchline(owner, jokeId, "Puenta", v0);
+        long punchlineId = ((Number) JsonPath.read(addResp.body(), "$.punchlines[0].id")).longValue();
+        long vAfterAdd = ((Number) JsonPath.read(addResp.body(), "$.version")).longValue();
+
+        JokeHttpClient anonymous = new JokeHttpClient(port);
+        // Bootstrap the CSRF cookie so the request is CSRF-valid but unauthenticated.
+        anonymous.get("/api/auth/session");
+        assertThat(anonymous.delete("/api/jokes/" + jokeId + "/punchlines/" + punchlineId,
+                String.valueOf(vAfterAdd)).statusCode()).isEqualTo(401);
+    }
+
     @Test
     void addAndSelectRequireSession() throws Exception {
         JokeHttpClient owner = authenticatedClient();
