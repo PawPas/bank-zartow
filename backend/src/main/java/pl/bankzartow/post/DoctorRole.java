@@ -9,7 +9,10 @@ import java.util.Objects;
 
 class DoctorRole {
 
-    static final int MAX_TOKENS = 7000;
+    // 14000 (was 7000): raised alongside CriticRole's limit after a production
+    // max_tokens incident — Doctor also uses thinking=highEffort and can batch
+    // several REVISE items (each up to 3 versions), so it needs similar headroom.
+    static final int MAX_TOKENS = 14000;
     private static final LlmClient.ThinkingConfig THINKING = LlmClient.ThinkingConfig.highEffort();
 
     static final String SYSTEM_PROMPT =
