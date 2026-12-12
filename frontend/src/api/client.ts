@@ -264,6 +264,34 @@ export async function selectPunchline(
   return (await response.json()) as JokeDetail;
 }
 
+/**
+ * Deletes an alternate punchline from a joke. If the deleted punchline was
+ * selected, no replacement is chosen automatically. Returns the updated
+ * {@link JokeDetail} with the remaining punchlines and the bumped joke version.
+ * `jokeVersion` is the optimistic-lock version the UI last saw.
+ */
+export async function deletePunchline(
+  jokeId: number,
+  punchlineId: number,
+  jokeVersion: number,
+): Promise<JokeDetail> {
+  const response = await fetch(
+    `${baseUrl}/api/jokes/${jokeId}/punchlines/${punchlineId}`,
+    {
+      method: "DELETE",
+      credentials: "include",
+      headers: {
+        "If-Match": String(jokeVersion),
+        ...csrfHeaders(),
+      },
+    },
+  );
+  if (!response.ok) {
+    throwForJokeStatus(response.status);
+  }
+  return (await response.json()) as JokeDetail;
+}
+
 /** Deletes a joke, sending its expected version in the If-Match header. */
 export async function deleteJoke(id: number, version: number): Promise<void> {
   const response = await fetch(`${baseUrl}/api/jokes/${id}`, {

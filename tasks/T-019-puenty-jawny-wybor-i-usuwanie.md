@@ -1,37 +1,35 @@
 ---
 id: T-019
 epic: E1
-title: Puenty alternatywne — jawny wybór zastępczej i usuwanie
-status: todo
+title: Puenty alternatywne — usuwanie (zasada uproszczona 2026-12-12: czyści wybór, bez wymogu zastępczej)
+status: done
 depends_on: [T-018]
 manual_review: true
 ---
 
 ## Cel
-Domknąć niezmienniki wyboru puent przy usuwaniu: usunięcie wybranej nigdy nie może po cichu wybrać innej. Gdy istnieją inne alternatywy, użytkownik musi jawnie wskazać zastępczą, a podmiana jest atomowa.
+Dodać usuwanie pojedynczej puenty alternatywnej. Usunięcie wybranej (gdy istnieją inne) po prostu czyści wybór — brak zastępczej nie blokuje operacji (zasada uproszczona decyzją właściciela 2026-12-12; patrz `SCOPE.md` §4 E1).
 
 ## Zakres
-- `DELETE /api/jokes/{id}/punchlines/{pid}` z wersją → usuwa alternatywę
-- gdy usuwana jest WYBRANA i istnieją inne alternatywy, żądanie MUSI zawierać jawnie wskazaną puentę zastępczą (`replacementId` + jej `version`); serwer w jednej transakcji usuwa wskazaną i ustawia zastępczą jako wybraną — bez automatycznego wyboru (np. najstarszej)
-- brak wskazania zastępczej przy usuwaniu wybranej, gdy istnieją inne → odrzucenie (`ProblemDetail`, `409`/`400`), bez zmian stanu
+- `DELETE /api/jokes/{id}/punchlines/{pid}` z wersją (`If-Match`) → usuwa alternatywę, 409 przy niezgodności wersji, 404 gdy puenta nie istnieje lub należy do innego żartu
+- gdy usuwana jest WYBRANA i istnieją inne alternatywy — usunięcie się powodzi, żart zostaje bez wybranej puenty; użytkownik może potem ręcznie wybrać inną (`select`)
 - usunięcie ostatniej alternatywy pozostawia zero alternatyw (żart bez wybranej, oryginał nienaruszony)
-- zastępcza musi należeć do tego samego żartu i być różna od usuwanej; niezgodność wersji usuwanej lub zastępczej → `409`
-- frontend: usuwanie alternatywy; przy usuwaniu wybranej z istniejącymi innymi UI wymusza wybór zastępczej przed potwierdzeniem; teksty po polsku
+- frontend: ikonka/przycisk usuwania przy każdej alternatywie, potwierdzenie przed usunięciem; teksty po polsku
 
 ## Poza zakresem
 - dodawanie i pierwszy wybór alternatywy (T-018)
 - propozycje AI (E2 / E-RX)
+- mechanizm jawnej zastępczej/atomowej podmiany (odrzucony jako nadmiarowy dla pilota jednoosobowego)
 
 ## Kryteria akceptacji
-- [ ] usunięcie niewybranej alternatywy nie zmienia wybranej
-- [ ] usunięcie wybranej, gdy istnieją inne, bez wskazania zastępczej jest odrzucone (`ProblemDetail`), a stan pozostaje bez zmian
-- [ ] usunięcie wybranej z jawnie wskazaną zastępczą jest atomowe: usunięta znika, a zastępcza staje się wybraną
-- [ ] nie ma automatycznego wyboru zastępczej (np. najstarszej) — wybór jest wyłącznie jawną decyzją użytkownika
-- [ ] usunięcie ostatniej alternatywy pozostawia zero alternatyw, a oryginalna treść żartu jest nienaruszona
-- [ ] zastępcza spoza żartu albo nieaktualna wersja (usuwanej lub zastępczej) → `ProblemDetail` (`400`/`409`), bez zmian stanu
+- [x] usunięcie niewybranej alternatywy nie zmienia wybranej
+- [x] usunięcie wybranej, gdy istnieją inne, powodzi się i zostawia brak wybranej (bez auto-wyboru innej, np. najstarszej)
+- [x] usunięcie ostatniej alternatywy pozostawia zero alternatyw, a oryginalna treść żartu jest nienaruszona
+- [x] usunięcie puenty należącej do innego żartu (zły `jokeId` w URL) → 404, bez zmian stanu
+- [x] niezgodność wersji (`If-Match`) → 409, bez zmian stanu
 
 ## Testy
-- IT (`*IT`): usunięcie niewybranej bez zmiany wybranej; odrzucenie usunięcia wybranej bez zastępczej; atomowe usunięcie z podmianą; brak automatycznego wyboru; usunięcie ostatniej → zero alternatyw; zastępcza z innego żartu odrzucona; `409` przy konflikcie wersji; przy błędzie stan niezmieniony (atomowość)
-- frontend (Vitest + RTL): UI wymusza wybór zastępczej przy usuwaniu wybranej; usunięcie ostatniej zostawia pusty stan
+- IT (`*IT`): usunięcie niewybranej bez zmiany wybranej; usunięcie wybranej zostawia brak wybranej; usunięcie ostatniej → zero alternatyw; 404 dla puenty z innego żartu; 409 przy konflikcie wersji
+- frontend (Vitest + RTL): usuwanie z potwierdzeniem, anulowanie potwierdzenia, obsługa 409/404, śledzenie zbumpowanej wersji między kolejnymi operacjami
 
 ## Blokada

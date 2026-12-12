@@ -77,6 +77,19 @@ public class JokeController {
     }
 
     /**
+     * Deletes an alternate punchline from a joke. If the deleted punchline was
+     * selected, no other punchline is auto-selected; the user picks the next one
+     * explicitly. Returns 200 with the updated {@link JokeDetail} (not 204) for
+     * consistency with other punchline-mutating endpoints — the joke still exists
+     * and the caller needs the bumped version and the remaining punchline list.
+     */
+    @DeleteMapping("/{id}/punchlines/{pid}")
+    public JokeDetail deletePunchline(@PathVariable long id, @PathVariable long pid,
+            @RequestHeader("If-Match") String ifMatch) {
+        return punchlineService.deletePunchline(id, pid, parseVersion(ifMatch));
+    }
+
+    /**
      * Sets the given punchline as selected for the joke, deselecting the previous one.
      * Returns the updated {@link JokeDetail} with the new selection and bumped version.
      */

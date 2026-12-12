@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, Sparkles, MoreHorizontal } from "lucide-react";
+import { ArrowLeft, Sparkles, MoreHorizontal, Trash2 } from "lucide-react";
 import {
   addPunchline,
   deleteJoke,
+  deletePunchline,
   fetchJokeDetail,
   NotFoundError,
   selectPunchline,
@@ -99,6 +100,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"saving" | "deleting" | null>(null);
   const [busyPunchline, setBusyPunchline] = useState<"adding" | number | null>(null);
+  const [deletingPunchlineId, setDeletingPunchlineId] = useState<number | null>(null);
 
   // SSE stream state — independent of busyPunchline so proposal saves
   // don't block the punchline-add form or the main editing area.
@@ -434,6 +436,34 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     }
   }
 
+  async function handleDeletePunchline(punchlineId: number) {
+    if (detail === null) {
+      return;
+    }
+    if (!window.confirm("Usunąć tę puentę?")) {
+      return;
+    }
+    setActionError(null);
+    setDeletingPunchlineId(punchlineId);
+    readEpoch.current += 1;
+    try {
+      const updated = await deletePunchline(jokeId, punchlineId, detail.version);
+      if (!mounted.current) {
+        return;
+      }
+      setDetail(updated);
+    } catch (cause) {
+      if (!mounted.current) {
+        return;
+      }
+      handleModifyError(cause);
+    } finally {
+      if (mounted.current) {
+        setDeletingPunchlineId(null);
+      }
+    }
+  }
+
   if (notFound) {
     return (
       <section className="joke-details">
@@ -474,7 +504,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     );
   }
 
-  const anyBusy = busy !== null || busyPunchline !== null;
+  const anyBusy = busy !== null || busyPunchline !== null || deletingPunchlineId !== null;
   const selectedAlt = detail.punchlines.find((p) => p.selected) ?? null;
 
   return (
@@ -602,6 +632,17 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
                     {busyPunchline === p.id ? "Wybieranie…" : "Ustaw jako wybraną"}
                   </button>
                 )}
+                <button
+                  type="button"
+                  className="punchline-delete-btn"
+                  aria-label="Usuń puentę"
+                  onClick={() => void handleDeletePunchline(p.id)}
+                  disabled={anyBusy}
+                >
+                  {deletingPunchlineId === p.id
+                    ? "…"
+                    : <Trash2 size={16} aria-hidden="true" />}
+                </button>
               </li>
             ))}
           </ul>

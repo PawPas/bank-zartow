@@ -61,6 +61,34 @@ class PunchlineService {
     }
 
     /**
+     * Deletes an alternate punchline from a joke. If the deleted punchline was
+     * selected, no other punchline is selected automatically — the user must
+     * explicitly choose a replacement. Bumps the joke's version so concurrent
+     * edits conflict deterministically with 409. Returns the full
+     * {@link JokeDetail} with the remaining punchlines and the bumped version.
+     *
+     * @throws JokeNotFoundException if no joke with this id exists
+     * @throws PunchlineNotFoundException if the punchline does not exist under this joke
+     * @throws JokeVersionConflictException if jokeVersion is stale
+     */
+    @Transactional
+    JokeDetail deletePunchline(long jokeId, long punchlineId, long jokeVersion) {
+        Joke joke = jokeRepository.findById(jokeId).orElseThrow(() -> new JokeNotFoundException(jokeId));
+        if (joke.getVersion() != jokeVersion) {
+            throw new JokeVersionConflictException(jokeId, jokeVersion, joke.getVersion());
+        }
+        Punchline target = punchlineRepository.findById(punchlineId)
+                .filter(p -> p.getJokeId().equals(jokeId))
+                .orElseThrow(() -> new PunchlineNotFoundException(punchlineId));
+
+        punchlineRepository.delete(target);
+        joke.touch(Instant.now());
+        punchlineRepository.flush();
+        List<Punchline> punchlines = punchlineRepository.findAllByJokeIdOrderByCreatedAtAscIdAsc(jokeId);
+        return JokeDetail.from(joke, punchlines);
+    }
+
+    /**
      * Sets the given punchline as the selected one for its joke, deselecting the
      * previous one first. The punchline must belong to the joke. The joke version
      * is checked and bumped so concurrent edits conflict deterministically with 409.
