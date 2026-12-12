@@ -80,6 +80,7 @@ describe("JokeDetails", () => {
 
   afterEach(() => {
     vi.resetAllMocks();
+    vi.useRealTimers();
   });
 
   it("renders two independent textareas loaded from the API", async () => {
@@ -1295,5 +1296,174 @@ describe("JokeDetails", () => {
     expect(
       screen.queryByText(/Wskazówka: wpisz oryginalną puentę/),
     ).not.toBeInTheDocument();
+  });
+
+  // ─── Progress indicator tests ──────────────────────────────────────────────
+
+  it("shows spinner and loading text when streaming starts with no proposals yet", async () => {
+    captureStream();
+    const { view } = renderDetails();
+    const { container } = view;
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Anuluj" })).toBeInTheDocument(),
+    );
+
+    expect(container.querySelector(".ai-spinner")).toBeInTheDocument();
+    expect(screen.getByText("Generowanie propozycji…")).toBeInTheDocument();
+  });
+
+  it("spinner and loading text disappear when first proposal arrives", async () => {
+    const stream = captureStream();
+    const { view } = renderDetails();
+    const { container } = view;
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    await waitFor(() =>
+      expect(container.querySelector(".ai-spinner")).toBeInTheDocument(),
+    );
+
+    await act(async () => {
+      stream.callbacks.onProposal("Propozycja 1");
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector(".ai-spinner")).not.toBeInTheDocument();
+    expect(screen.queryByText("Generowanie propozycji…")).not.toBeInTheDocument();
+  });
+
+  it("spinner and loading text disappear when stream ends without proposals", async () => {
+    const stream = captureStream();
+    const { view } = renderDetails();
+    const { container } = view;
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    await waitFor(() =>
+      expect(container.querySelector(".ai-spinner")).toBeInTheDocument(),
+    );
+
+    await act(async () => {
+      stream.callbacks.onEnd();
+      stream.end();
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector(".ai-spinner")).not.toBeInTheDocument();
+    expect(screen.queryByText("Generowanie propozycji…")).not.toBeInTheDocument();
+  });
+
+  it("elapsed counter increments every second during streaming", async () => {
+    // Fake only setInterval/clearInterval so RTL's internal setTimeout still works.
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
+    captureStream();
+    const { view } = renderDetails();
+    const { container } = view;
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    await waitFor(() =>
+      expect(container.querySelector(".ai-loading-row")).toBeInTheDocument(),
+    );
+
+    const loadingRow = container.querySelector(".ai-loading-row")!;
+    expect(loadingRow.textContent).toContain("0s");
+
+    await act(async () => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(loadingRow.textContent).toContain("3s");
+
+    vi.useRealTimers();
+  });
+
+  it("elapsed counter resets to 0 when a new stream starts", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
+    captureStream();
+    const { view } = renderDetails();
+    const { container } = view;
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    await waitFor(() =>
+      expect(container.querySelector(".ai-loading-row")).toBeInTheDocument(),
+    );
+
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(container.querySelector(".ai-loading-row")!.textContent).toContain("5s");
+
+    captureStream();
+    fireEvent.click(screen.getByRole("button", { name: "Anuluj" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+
+    await waitFor(() =>
+      expect(container.querySelector(".ai-loading-row")).toBeInTheDocument(),
+    );
+    expect(container.querySelector(".ai-loading-row")!.textContent).toContain("0s");
+
+    vi.useRealTimers();
+  });
+
+  it("timer is cleared on cancel — no setState calls after cancel", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    captureStream();
+    const { view } = renderDetails();
+    const { container } = view;
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    await waitFor(() =>
+      expect(container.querySelector(".ai-loading-row")).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Anuluj" }));
+
+    // Loading row gone immediately after cancel
+    expect(container.querySelector(".ai-loading-row")).not.toBeInTheDocument();
+
+    // Advance time — the interval must be cleared, no state updates should occur
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+    });
+
+    view.unmount();
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+    vi.useRealTimers();
+  });
+
+  it("timer is cleared on unmount during streaming — no setState after unmount", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    captureStream();
+    const { view } = renderDetails();
+    const { container } = view;
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    await waitFor(() =>
+      expect(container.querySelector(".ai-loading-row")).toBeInTheDocument(),
+    );
+
+    view.unmount();
+
+    // Advance time — the interval must be cleared after unmount
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+    });
+
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+    vi.useRealTimers();
   });
 });
