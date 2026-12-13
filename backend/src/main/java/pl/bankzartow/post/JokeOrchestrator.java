@@ -6,6 +6,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -108,31 +109,59 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
 
         return doctor.reviseAll(request, toRevise, analysis)
                 .flatMap(doctorResults -> {
-                    List<AlternateEnding> finalList =
-                            buildFinalList(accepted, toRevise, doctorResults, byId, cr);
-                    if (finalList.isEmpty()) {
-                        // Everything was REJECTed by the Critic or DISCARDed by the Doctor.
-                        // Fail like NO_SUITABLE_PUNCHLINE instead of completing with an empty
-                        // stream, so the UI gets an explicit error rather than silent nothing.
-                        return Mono.error(new NoUsablePunchlineException(
-                                "No usable punchline after Critic/Doctor review"));
-                    }
-                    return Mono.just(finalList);
+                    List<WriterRole.WriterProposal> syntheticCandidates =
+                            buildSyntheticCandidates(toRevise, doctorResults);
+
+                    // Skip second Critic call entirely when Doctor produced no usable versions
+                    // (all DISCARD or empty lists) — zero additional cost in that case.
+                    Mono<CriticRole.CriticResponse> reReviewMono = syntheticCandidates.isEmpty()
+                            ? Mono.just(new CriticRole.CriticResponse(List.of()))
+                            : critic.evaluate(request, syntheticCandidates, analysis);
+
+                    return reReviewMono.flatMap(reReviewCr -> {
+                        List<AlternateEnding> finalList =
+                                buildFinalList(accepted, byId, toRevise, doctorResults, reReviewCr);
+                        if (finalList.isEmpty()) {
+                            return Mono.error(new NoUsablePunchlineException(
+                                    "No usable punchline after Critic/Doctor review"));
+                        }
+                        return Mono.just(finalList);
+                    });
                 });
+    }
+
+    /**
+     * Builds synthetic WriterProposals from Doctor-improved versions so they can be
+     * passed to a second Critic call. Synthetic id = proposalId + "::" + variant.
+     * Only OK results with non-empty versions produce candidates.
+     */
+    private static List<WriterRole.WriterProposal> buildSyntheticCandidates(
+            List<DoctorRole.ReviseItem> toRevise,
+            List<DoctorRole.DoctorResult> doctorResults) {
+        Map<String, DoctorRole.DoctorResult> doctorById = doctorResults.stream()
+                .collect(Collectors.toMap(DoctorRole.DoctorResult::id, d -> d));
+        List<WriterRole.WriterProposal> candidates = new ArrayList<>();
+        for (DoctorRole.ReviseItem item : toRevise) {
+            DoctorRole.DoctorResult result = doctorById.get(item.proposalId());
+            if (result != null && "OK".equals(result.status()) && !result.versions().isEmpty()) {
+                for (DoctorRole.DoctorVersion version : result.versions()) {
+                    candidates.add(new WriterRole.WriterProposal(
+                            item.proposalId() + "::" + version.variant(),
+                            version.text(),
+                            version.variant(),
+                            8));
+                }
+            }
+        }
+        return candidates;
     }
 
     private static List<AlternateEnding> buildFinalList(
             List<CriticRole.CriticReview> accepted,
+            Map<String, WriterRole.WriterProposal> proposalsById,
             List<DoctorRole.ReviseItem> toRevise,
             List<DoctorRole.DoctorResult> doctorResults,
-            Map<String, WriterRole.WriterProposal> proposalsById,
-            CriticRole.CriticResponse cr) {
-
-        Map<String, Double> compositeById = cr.reviews().stream()
-                .collect(Collectors.toMap(CriticRole.CriticReview::id, CriticRole.CriticReview::composite));
-
-        Map<String, DoctorRole.DoctorResult> doctorById = doctorResults.stream()
-                .collect(Collectors.toMap(DoctorRole.DoctorResult::id, d -> d));
+            CriticRole.CriticResponse reReviewCr) {
 
         List<Map.Entry<Double, AlternateEnding>> scored = new ArrayList<>();
 
@@ -143,30 +172,39 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
             }
         }
 
-        // Doctor-improved proposals use original Critic composite as sorting proxy.
+        Map<String, DoctorRole.DoctorResult> doctorById = doctorResults.stream()
+                .collect(Collectors.toMap(DoctorRole.DoctorResult::id, d -> d));
+        Map<String, CriticRole.CriticReview> reReviewById = reReviewCr.reviews().stream()
+                .collect(Collectors.toMap(CriticRole.CriticReview::id, r -> r));
+
         for (DoctorRole.ReviseItem item : toRevise) {
             DoctorRole.DoctorResult result = doctorById.get(item.proposalId());
-            if (result != null && "OK".equals(result.status()) && !result.versions().isEmpty()) {
-                String bestText = chooseBestVersion(result.versions());
-                double composite = compositeById.getOrDefault(item.proposalId(), 0.0);
-                scored.add(Map.entry(composite, new AlternateEnding(bestText)));
+            if (result == null || !"OK".equals(result.status()) || result.versions().isEmpty()) {
+                continue;
             }
+            String prefix = item.proposalId() + "::";
+            // Data-driven selection: pick the non-REJECTed variant with the highest fresh composite.
+            // If all variants are REJECTed in the re-review, the item is excluded entirely.
+            result.versions().stream()
+                    .filter(v -> {
+                        CriticRole.CriticReview r = reReviewById.get(prefix + v.variant());
+                        return r != null && !"REJECT".equals(r.decision());
+                    })
+                    .max(Comparator.comparingDouble(v -> {
+                        CriticRole.CriticReview r = reReviewById.get(prefix + v.variant());
+                        return r != null ? r.composite() : 0.0;
+                    }))
+                    .ifPresent(bestVersion -> {
+                        CriticRole.CriticReview bestReview = reReviewById.get(prefix + bestVersion.variant());
+                        if (bestReview != null) {
+                            scored.add(Map.entry(bestReview.composite(),
+                                    new AlternateEnding(bestVersion.text())));
+                        }
+                    });
         }
 
         scored.sort((a, b) -> Double.compare(b.getKey(), a.getKey()));
         return scored.stream().map(Map.Entry::getValue).toList();
-    }
-
-    /**
-     * Heuristic: prefer stronger_surprise for maximum comedic impact.
-     * Fallback to first available version.
-     */
-    private static String chooseBestVersion(List<DoctorRole.DoctorVersion> versions) {
-        return versions.stream()
-                .filter(v -> "stronger_surprise".equals(v.variant()))
-                .map(DoctorRole.DoctorVersion::text)
-                .findFirst()
-                .orElse(versions.get(0).text());
     }
 
     /**
