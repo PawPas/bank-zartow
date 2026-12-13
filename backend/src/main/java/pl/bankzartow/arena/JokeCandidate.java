@@ -20,8 +20,10 @@ import java.time.Instant;
  * deletions without cascades (see V6__create_joke_candidate.sql).
  *
  * <p>{@code content_hash} is computed by the write service (trim + lowercase +
- * collapse spaces on {@code setup + "\\u0000" + punchline}) and stored here for
- * deduplication; not computed by the entity itself.
+ * collapse spaces on {@code setup + U+001F + punchline}, see
+ * {@code CandidateWriteService} for the exact separator rationale — U+0000 is
+ * rejected by PostgreSQL UTF-8 text columns) and stored here for deduplication;
+ * not computed by the entity itself.
  */
 @Entity
 @Table(name = "joke_candidate")
