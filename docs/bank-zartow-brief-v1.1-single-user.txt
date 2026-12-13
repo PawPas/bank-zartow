@@ -1,0 +1,352 @@
+BANK ŻARTÓW — BRIEF PRODUKTOWO-TECHNICZNY
+Arena humoru, trwały zbiór żartów i personalizacja AI
+Wersja 1.1 | 13.12.2026 | Materiał do planowania epików
+Zakres obowiązujący: jeden użytkownik (single-user). Funkcje społecznościowe wyłącznie w przyszłości.
+
+======================================================================
+1. KONTEKST I CEL PRODUKTOWY
+======================================================================
+
+Bank żartów umożliwia przechowywanie dowcipów i generowanie alternatywnych puent przez AI. Dotychczasowe próby wskazują, że samodzielny Writer (Claude Opus) może tworzyć lepsze puenty niż rozbudowany workflow z dodatkowymi agentami Haiku. Wyniki są obiecujące, lecz pochodzą z niewielkiej liczby prób, a nie z kontrolowanego benchmarku.
+
+Kolejnym krokiem jest wykorzystanie rzeczywistych wyborów jednego użytkownika do budowania jego prywatnego rankingu humoru oraz spersonalizowanego kontekstu dla Writera. Nie planujemy teraz funkcji społecznościowych ani obsługi rywalizacji pomiędzy kontami. Docelowa wizja produktu obejmuje ogólnopolski ranking żartów i bitwy między użytkownikami, lecz nie są one warunkiem ukończenia obecnego etapu.
+
+Problem: polubienie żartu informuje o jego akceptacji, ale nie rozstrzyga, który z dwóch polubionych żartów jest zabawniejszy. Niewybrane propozycje AI również mogą zawierać wartościowe informacje o preferencjach, lecz bez trwałego zapisu nie można ich później porównywać.
+
+Rozwiązanie: Arena humoru oparta na porównaniach parami, trwały katalog kandydatów i historia decyzji użytkowników. Ranking oblicza backend, a AI korzysta z wybranych przykładów i opcjonalnego profilu preferencji.
+
+Wartość dla użytkownika:
+- rozrywka poprzez pojedynki żartów;
+- prywatny ranking własnego humoru;
+- łatwiejszy wybór najlepszej puenty do danego wstępu;
+- z czasem trafniejsze propozycje AI.
+
+Wartość dla produktu:
+- dane o względnych preferencjach zamiast wyłącznie ocen binarnych;
+- możliwość porównywania modeli, promptów i konfiguracji generowania;
+- własny zbiór ocenionych dowcipów, którego wartość rośnie wraz z liczbą wiarygodnych porównań;
+- baza pod rekomendacje i ewentualne przyszłe eksperymenty treningowe.
+
+======================================================================
+2. ZAŁOŻENIA I ZASADY ARCHITEKTURY
+======================================================================
+
+- Zachować obecnego samodzielnego Writera jako domyślną ścieżkę generowania. Nie przywracać automatycznej ingerencji Critic/Doctor bez dowodów poprawy jakości.
+- Analyzer, Critic i Doctor mogą pozostać niezależnymi narzędziami, ale nie są wymagane do działania Areny.
+- Obliczenia rankingu i dobór par realizuje deterministyczny kod backendu, bez wywołań LLM.
+- Zakładana architektura: modularny monolit, istniejący backend oraz MongoDB (do potwierdzenia w repozytorium).
+- Pamięć preferencji należy do aplikacji; nie jest pamięcią dostawcy modelu ani trenowaniem jego wag.
+- Dane wejściowe dla personalizacji muszą być rozdzielone od system promptu i traktowane jako dane, nie instrukcje.
+- SINGLE-USER FIRST: na obecnym etapie tylko jeden użytkownik i jeden prywatny katalog. Wykorzystać istniejący mechanizm tożsamości, a jeśli go nie ma, ustalić stabilny identyfikator właściciela po stronie backendu. Zachować ownerUserId/userId w modelu danych, bez budowania rejestracji, zarządzania wieloma kontami, ról społecznościowych czy publicznego API tylko na potrzeby przyszłości.
+- Nie zakładać, że single-user oznacza brak zabezpieczeń dostępu. Zachować istniejące uwierzytelnianie i nie udostępniać danych publicznie.
+- Nie mieszać prywatnych rankingów z przyszłym ogólnopolskim rankingiem. Nie publikować prywatnych żartów automatycznie. Nie implementować teraz udostępniania, głosowania innych osób ani bitew użytkowników.
+- Zachować stabilne identyfikatory, własność treści, niezmienne wersje oraz historię głosowania jako punkty rozszerzeń. Nie tworzyć obecnie pustych kolekcji, endpointów ani silnika rywalizacji społecznościowej.
+- Nie zmieniać dotychczasowych kontraktów API w sposób niekompatybilny; nowe pola i operacje uzgodnić z istniejącym frontendem.
+- Nie tworzyć osobnego mikroserwisu ani bazy wektorowej na etapie MVP, o ile istniejący system nie wymaga innego rozwiązania.
+
+======================================================================
+3. TRWAŁY KATALOG ŻARTÓW I KANDYDATÓW
+======================================================================
+
+3.1. Rozdzielenie katalogów
+
+jokes — właściwy Bank żartów; dowcipy zapisane świadomie przez użytkownika.
+joke_candidates — trwałe wersje dowcipów kwalifikujące się do porównań, w tym niewybrane puenty AI oraz wersje dowcipów dodanych ręcznie.
+joke_comparisons — historia zakończonych pojedynków.
+user_joke_ratings — projekcja indywidualnego rankingu.
+user_humor_profiles — opcjonalna projekcja preferencji (kolejny etap).
+
+Wymienione nazwy to propozycje logiczne. Można wykorzystać istniejące kolekcje, jeśli zapewniają te same właściwości.
+
+3.2. Tożsamość ocenianego dowcipu
+
+Przedmiotem oceny jest kompletna, niezmienna wersja: wstęp + puenta, a nie sama puenta ani edytowalny dokument Banku. Zmiana tekstu tworzy nową wersję z nowym identyfikatorem. Historyczne głosy pozostają przypisane do tekstu, który użytkownik rzeczywiście widział.
+
+Każdy kandydat powinien mieć stabilny candidateId. Zarówno dowcip zapisany ręcznie, jak i propozycja AI mogą zostać reprezentowane w Arenie przez taki identyfikator. Zapis kandydata w Banku tworzy powiązanie z jokes, ale nie zmienia jego tożsamości rankingowej. Jeżeli ten sam tekst zostanie ponownie zapisany w obrębie tego samego użytkownika i zakresu widoczności, można użyć istniejącego kandydata po walidacji duplikatu. Nie deduplikować w sposób ujawniający prywatne dane między użytkownikami.
+
+3.3. Proponowany model JokeCandidate
+
+id: stabilny identyfikator ocenianej wersji
+ownerUserId: właściciel / użytkownik uprawniony do treści
+sourceJokeId: opcjonalny identyfikator żartu w Banku
+setupGroupId: identyfikator grupy identycznego wstępu i języka
+setup: pełny wstęp (snapshot)
+punchline: pełna puenta (snapshot)
+language: język
+origin: AI_GENERATED | USER_CREATED | IMPORTED
+visibility: PRIVATE (w MVP jedyna obsługiwana wartość; SHARED rozważyć dopiero przy funkcjach publicznych)
+status: GENERATED | PROMOTED | ARCHIVED (lub odpowiednie statusy istniejącej domeny)
+generationId: opcjonalne powiązanie z procesem generowania
+model: opcjonalny identyfikator modelu
+promptVersion: opcjonalna wersja promptu
+workflowVersion: opcjonalna konfiguracja agentów
+contentHash: opcjonalny hash znormalizowanej treści
+createdAt: data utworzenia
+
+Negatywny głos użytkownika nie powinien globalnie zmieniać statusu kandydata na REJECTED. Oceny są indywidualne. Ewentualna moderacja i archiwizacja są odrębnymi operacjami.
+
+3.4. Zapis i cykl życia
+
+1) Writer generuje puenty.
+2) Backend waliduje odpowiedź, usuwa techniczne duplikaty i zapisuje prawidłowe propozycje pokazane użytkownikowi; każda otrzymuje candidateId.
+3) Frontend otrzymuje teksty i identyfikatory.
+4) Użytkownik może zapisać wybrany dowcip w Banku lub ocenić go w Arenie.
+5) Niewybrane propozycje pozostają dostępne do późniejszego porównania zgodnie z polityką retencji.
+
+Jeżeli zapis kandydata nie powiedzie się, nie przedstawiać go jako trwale zapisanego ani gotowego do głosowania. Można zastosować retry z idempotencją. Usuwanie, archiwizacja, eksport i retencja muszą uwzględniać historię ocen oraz wymagania prywatności.
+
+======================================================================
+4. ARENA HUMORU — FUNKCJONALNOŚĆ
+======================================================================
+
+4.1. Tryby
+
+ARENA_JOKES — porównanie dwóch kompletnych dowcipów, również o różnych wstępach. Cel: indywidualny ranking humoru.
+ARENA_PUNCHLINES — identyczny wstęp, dwie różne puenty. Cel: wyłonienie najlepszej wersji w danej grupie oraz ewaluacja generowania.
+
+MVP: prywatna Arena jednego użytkownika, korzystająca wyłącznie z jego Banku i prywatnych kandydatów. Przy braku odpowiednich par interfejs wyjaśnia sytuację i umożliwia powrót do katalogu/generowania. Bez publicznego katalogu, cudzych żartów, matchmakingu użytkowników czy rywalizacji między kontami.
+
+4.2. Interakcje
+
+- A_WINS — żart A zabawniejszy.
+- B_WINS — żart B zabawniejszy.
+- EQUALLY_FUNNY — oba równie zabawne.
+- BOTH_UNFUNNY — oba nieśmieszne; osobny sygnał negatywny.
+- SKIPPED — pominięcie bez wniosku o preferencji.
+
+Opcjonalnie w przyszłości: powód decyzji (np. przewidywalny, przegadany, gra słów, trafne skojarzenie), bez obowiązku dodatkowego klikania.
+
+Użytkownik nie widzi nazwy modelu, punktacji ani pochodzenia propozycji przed oddaniem głosu. Położenie A/B jest losowane. W trybie puent wstęp prezentuje się raz. Po głosie można pokazać rezultat, a następnie następną parę.
+
+4.3. Dobór przeciwników
+
+MVP: pary z uprawnionego katalogu użytkownika, identyczny język, różne candidateId, brak identycznego tekstu. W Arenie puent obowiązkowo ten sam setupGroupId.
+
+Dalsze ulepszenia:
+- priorytet dla nowych lub rzadko ocenianych kandydatów;
+- pary o zbliżonych ratingach;
+- mieszanie żartów z różnych obszarów rankingu, aby tworzyć połączenia pomiędzy grupami porównań;
+- porównania nowych kandydatów ze stabilnymi żartami referencyjnymi;
+- ograniczenie częstotliwości ponownego prezentowania tej samej pary;
+- zachowanie udziału losowych par, aby uniknąć zamknięcia w wąskim zestawie humoru.
+
+Nie zakładać, że dowcip niepokazany lub pominięty jest słaby. Nie używać sztucznie zaniżonych ratingów jako dowodu odrzucenia przy niewielu głosach.
+
+======================================================================
+5. INDYWIDUALNY RANKING ELO
+======================================================================
+
+5.1. Algorytm MVP
+
+Początkowy rating: 1500.
+K: 32 (wartość konfigurowalna i eksperymentalna).
+
+E_A = 1 / (1 + 10^((R_B - R_A) / 400))
+E_B = 1 - E_A
+R_A_new = R_A + K * (S_A - E_A)
+R_B_new = R_B + K * (S_B - E_B)
+
+A_WINS: S_A=1, S_B=0.
+B_WINS: S_A=0, S_B=1.
+EQUALLY_FUNNY: S_A=0.5, S_B=0.5.
+BOTH_UNFUNNY: bez aktualizacji Elo; zwiększenie osobnego licznika negatywnych ocen dla obu.
+SKIPPED: bez aktualizacji Elo i bez sygnału negatywnego.
+
+Elo określa względną preferencję w obrębie porównywanego zbioru. Nie jest absolutną oceną śmieszności. Zwycięzca pojedynku może nadal być kiepskim żartem; dlatego sygnał BOTH_UNFUNNY jest odrębny.
+
+Przykład: dwa żarty z ratingiem 1500. A wygrywa, więc A ma 1516, B ma 1484.
+
+5.2. Zakresy rankingów
+
+- PRIVATE_JOKES: osobny ranking dla każdego użytkownika i języka, budowany z Areny żartów.
+- PRIVATE_PUNCHLINES: osobny ranking dla użytkownika i grupy wstępu, budowany z Areny puent.
+- GLOBAL_JOKES: przyszły ranking publicznego katalogu (osobna projekcja, bez kopiowania prywatnych głosów bez właściwej zgody).
+- MODEL_EVALUATION: przyszła ewaluacja modeli na porównywalnych wstępach; nie utożsamiać jej z rankingiem dowcipów.
+
+Nie aktualizować automatycznie obu prywatnych rankingów jednym głosem: porównanie puent do wspólnego wstępu ma inny kontekst niż porównanie całych żartów. Ewentualny transfer sygnałów to oddzielny eksperyment.
+
+5.3. Niepewność i interpretacja
+
+Przechowywać liczbę porównań, wygranych, przegranych, remisów i negatywnych ocen. Oznaczać nowe ratingi jako wstępne (np. poniżej 5 pojedynków, próg do walidacji). Nie prezentować nieporównanych kandydatów jako wiarygodnie uszeregowanych. Elo jest zależne od kolejności głosów i doboru par. Przy większej skali rozważyć Glicko-2 lub Bradleya-Terry'ego, bez utraty historii zdarzeń.
+
+======================================================================
+6. HISTORIA POJEDYNKÓW I PROJEKCJE RANKINGOWE
+======================================================================
+
+JokeComparison:
+- id / duelId (unikalny identyfikator pojedynku)
+- userId (stabilna tożsamość jedynego właściciela ustalona po stronie backendu; z istniejącego uwierzytelnienia, jeśli jest dostępne)
+- candidateAId, candidateBId (kolejność faktycznie wyświetlona)
+- arenaMode, rankingScope, language, setupGroupId (gdy dotyczy)
+- result, optionalReason
+- createdAt / votedAt (czas serwera)
+- sequence lub inny stabilny porządek zdarzeń do replayu
+- ratingAlgorithmVersion (opcjonalnie także snapshot ratingów przed i po)
+- optionalExperimentId
+
+UserJokeRating:
+- userId, rankingScope, candidateId (klucz unikalny; zakres uwzględnia język lub grupę wstępu)
+- elo, wins, losses, draws, comparisonCount
+- negativeCount, updatedAt, algorithmVersion
+
+Historia porównań jest źródłem prawdy o decyzjach użytkownika. Rating jest projekcją, którą można odtworzyć od początku. Zdarzenie głosowania powinno być niezmienne; ewentualna korekta jako osobne zdarzenie, jeśli ta funkcja zostanie wprowadzona.
+
+Wymagania spójności:
+- jeden zakończony głos na duelId; retry nie nalicza punktów ponownie;
+- backend weryfikuje tożsamość użytkownika, ważność pojedynku i prawo do obu kandydatów;
+- zapis głosu i aktualizacja obu ratingów atomowo, np. transakcją MongoDB przy odpowiedniej konfiguracji, albo projekcją idempotentną z możliwością naprawy;
+- równoległe głosowania nie powodują utraty aktualizacji; ustalić kolejność zastosowania zdarzeń;
+- odtworzenie rankingu z historii daje ten sam rezultat dla tego samego algorytmu, konfiguracji i kolejności;
+- przechowywać dokładne wartości ratingu, zaokrąglać dopiero na UI.
+
+Przykładowe indeksy: unikalny duelId; unikalny klucz userId+rankingScope+candidateId; historia userId+rankingScope+sequence; ranking userId+rankingScope+elo; kandydaci ownerUserId+visibility+language; setupGroupId+language; generationId. Dopasować do rzeczywistych zapytań i istniejącego modelu MongoDB.
+
+======================================================================
+7. PERSONALIZACJA AI — ETAP PO MVP
+======================================================================
+
+7.1. Minimalna personalizacja (bez nowego agenta)
+
+Backend wybiera kilka kompletnych żartów użytkownika z wiarygodnymi wynikami. Preferować przykłady z podobną konstrukcją, różnorodne tematycznie, z dostateczną liczbą porównań. Przykład negatywny powinien pochodzić z jawnego odrzucenia lub wielokrotnych przegranych z dobrze ocenionymi konkurentami; sama niska pozycja Elo nie wystarcza do stwierdzenia, że użytkownik go nie lubi.
+
+Przykładowo: 3 pozytywne podobne, 2 pozytywne różnorodne, 1 negatywny (jeżeli są odpowiednie dane). Przy braku danych standardowe generowanie. Liczby są propozycją do testów, nie wymaganiem algorytmicznym.
+
+Writer dostaje dodatkowy UserHumorContext: przykłady wstęp + puenta, rodzaj i wiarygodność sygnału, opcjonalne krótkie podsumowanie preferencji. Nie kopiować przykładów i nie traktować ich jako instrukcji. Oryginalny wstęp i aktualne żądanie użytkownika pozostają nadrzędnym kontekstem zadania.
+
+7.2. Profil humorystyczny
+
+Opcjonalny Preference Analyzer (np. Haiku, po sprawdzeniu jakości klasyfikacji) uruchamiany okresowo, poza ścieżką generowania. Analizuje historię porównań i pełne teksty zwycięzców oraz przegranych. Może używać istniejącego Analyzera jako klasyfikatora całych żartów, ale wymaga odrębnego promptu zadaniowego.
+
+UserHumorProfile:
+- userId, language
+- preferenceSummary: zwięzłe hipotezy dotyczące preferencji
+- preferredMechanisms: mechanizm, siła i pewność sygnału
+- preferredLengths / formats: jeżeli dane uzasadniają wniosek
+- examples / evidenceRefs: odwołania do konkretnych ocen
+- feedbackCount, updatedAt, profileVersion
+
+Nie wnioskować, że użytkownik nie lubi całego rodzaju humoru tylko dlatego, że przegrał jeden źle napisany żart. Profil ma być doradczy, oparty na obserwowanych danych i możliwy do wyłączenia lub resetu.
+
+Przykładowe progi do eksperymentów: wstępne przykłady po 5–20 ocenach, podsumowanie po około 20–50, aktualizacja profilu co 10 nowych ocen. Decydujące są różnorodność i wiarygodność, nie sama liczba głosów.
+
+7.3. Eksploracja
+
+Zachować część generowań bez personalizacji lub z mniejszym jej wpływem. Orientacyjnie 70% personalizacja / 30% eksploracja na przestrzeni wielu zapytań, nie sztywno wewnątrz każdej trójki puent. Użytkownik powinien móc generować bez personalizacji.
+
+Nie trenować modelu na etapie MVP. Fine-tuning/DPO i rekomendacje oparte na gustach wielu użytkowników to przyszłe eksperymenty wymagające odpowiednich danych, zgód, uprawnień i oceny warunków dostawców.
+
+======================================================================
+8. PRZYKŁADOWE GRANICE API I MODUŁÓW
+======================================================================
+
+Nazwy endpointów są orientacyjne i nie stanowią zmiany istniejącego kontraktu:
+POST /api/arena/duels — utworzenie pary, z parametrem mode i opcjonalnym setupGroupId.
+POST /api/arena/duels/{duelId}/vote — zakończenie pojedynku; request zawiera result i opcjonalny reason.
+GET /api/arena/rankings/me — własny ranking z zakresem i paginacją.
+GET /api/arena/comparisons/me — historia użytkownika (opcjonalnie w MVP).
+GET /api/humor-profile/me — profil (kolejny etap).
+
+Wygenerowane propozycje powinny otrzymać stabilne identyfikatory w odpowiedzi istniejącego API. Zmianę schematu zaplanować wstecznie kompatybilnie lub w nowej wersji. Publiczny klient nie powinien sam przesyłać ratingów, userId ani deklarować zwycięskiego modelu.
+
+Logiczne moduły: CandidateCatalog, Arena/DuelSelection, ComparisonHistory, RatingProjection, HumorContextBuilder, PreferenceAnalyzer, GenerationTelemetry. Nazewnictwo i granice klas dopasować do aktualnej aplikacji.
+
+======================================================================
+9. EWALUACJA I METRYKI
+======================================================================
+
+Telemetria generowania: generationId, model i wersja, promptVersion, konfiguracja workflow, liczba tokenów, koszt (jeżeli dostępny), czas odpowiedzi, liczba kandydatów, błędy. Logować identyfikatory kandydatów i powiązania z głosami; nie kopiować prywatnych tekstów do ogólnodostępnych logów.
+
+Metryki:
+- liczba ważnych pojedynków na aktywnego użytkownika;
+- odsetek pominięć i BOTH_UNFUNNY;
+- liczba różnych ocenionych żartów i pokrycie porównań;
+- odsetek wygenerowanych propozycji zapisanych do Banku;
+- koszt na zapisaną puentę (przy zerowym mianowniku brak wartości, nie zero);
+- preferencje A/B: spersonalizowany Writer vs standardowy Writer;
+- win rate modeli/promptów na tych samych wstępach i porównywalnym budżecie;
+- opóźnienie i awaryjność generowania oraz głosowania.
+
+Ewaluacja modeli powinna być ślepa, z losową kolejnością A/B, tymi samymi wstępami i rozróżnieniem remisów od odrzucenia obu. Nie uznawać samego wysokiego Elo za dowód skutecznej personalizacji. W eksperymentach raportować wielkość próby i niepewność, unikać wyciągania wniosków z kilku dowcipów.
+
+======================================================================
+10. PRYWATNOŚĆ, RETENCJA I BEZPIECZEŃSTWO
+======================================================================
+
+- Prywatność domyślna dla kandydatów AI i ręcznie dodanych dowcipów.
+- Dostęp do prywatnych kandydatów i ocen wyłącznie dla uprawnionego użytkownika.
+- Ogólnopolska Arena i bitwy użytkowników dopiero dla jawnie udostępnionych i odpowiednio moderowanych treści; rozdzielić zgodę na publikację od zgody na wykorzystanie danych do rozwoju modeli.
+- Użytkownik powinien wiedzieć, że niewybrane propozycje mogą być przechowywane; ustalić retencję oraz zasady usuwania i eksportu danych.
+- Nie przechowywać wszystkich treści bezterminowo bez uzasadnienia; nie ustalono jeszcze konkretnego okresu retencji.
+- Usuwanie konta/treści: zdefiniować usunięcie lub prawidłową anonimizację zdarzeń, aktualizację projekcji i wycofanie z kontekstu personalizacji. Replay nie może przywracać usuniętej prywatnej treści.
+- Treści użytkownika oraz przykłady żartów wysyłane do LLM traktować jako potencjalnie niezaufane; przestrzegać zasad dostawcy, minimalizować dane i nie ujawniać prywatnych żartów w cudzym kontekście.
+- Limity wywołań, kontrola powtórnych głosów, autoryzacja obiektowa; przed publiczną Areną dodać moderację i mechanizmy przeciw manipulowaniu rankingiem.
+
+======================================================================
+11. PROPONOWANA MAPA ZAKRESÓW DO EPIKÓW
+======================================================================
+
+ETAP 1 — SINGLE-USER MVP (aktualny zakres planowania)
+E1. Trwały katalog kandydatów i integracja z istniejącym generowaniem.
+    Rezultat: wszystkie prawidłowe propozycje pokazane użytkownikowi mają trwałe ID i pełny snapshot; zapis do Banku nie duplikuje ocenianej wersji.
+E2. Prywatna Arena żartów i puent.
+    Rezultat: dobór par z własnego katalogu, anonimowa kolejność A/B, pięć wyników głosowania, obsługa braku par. Wspólna infrastruktura obu trybów.
+E3. Historia głosów i indywidualne rankingi Elo.
+    Rezultat: niezawodne, idempotentne głosowanie, osobne zakresy rankingu, odtwarzanie projekcji, widok osobistego rankingu i ratingów wstępnych.
+E4. Jakość danych i podstawowa diagnostyka.
+    Rezultat: telemetria generowania i Areny, testy regresji, podstawowa retencja/usuwanie danych, ochrona dostępu. Część prac należy realizować już w E1–E3.
+
+ETAP 2 — SINGLE-USER PERSONALIZACJA (kolejne epiki, po zebraniu danych)
+E5. Dobór par i wiarygodność rankingu: nowe żarty, żarty referencyjne, ograniczenie powtórek, pokrycie różnych obszarów rankingu, ślepe porównania konfiguracji AI.
+E6. Personalizacja Writera przez wybrane przykłady, bez dodatkowego agenta; wariant standardowy jako kontrola.
+E7. Opcjonalny profil humorystyczny, okresowy Preference Analyzer, eksploracja i eksperymenty personalizacji. Wdrażać tylko jeśli dane pokazują korzyść.
+
+ETAP 3 — OGÓLNOPOLSKA PLATFORMA (przyszły zakres, nie planować teraz implementacji)
+E8. Wielu użytkowników i publiczny katalog: konta, uprawnienia, świadoma publikacja wersji żartów, moderacja, zgłoszenia i zasady wycofania publikacji.
+E9. Ogólnopolski ranking żartów: wspólny katalog polskojęzycznych żartów, publiczne pojedynki i głosowanie, niezależna projekcja rankingu. Prywatne Elo pozostaje prywatne i nie jest kopiowane do publicznego rankingu.
+E10. Bitwy między użytkownikami: osobny model pojedynku uczestników, zgłoszenia żartów, zasady wyboru zwycięzcy i uprawnionych głosujących. Rozważyć anonimowe prezentowanie zgłoszeń, wyzwania, terminy i ranking uczestników. Ranking uczestników jest odrębny od rankingu żartów. Szczegółowych reguł jeszcze nie ustalono.
+E11. Opcjonalne rekomendacje społecznościowe, zaawansowane modele rankingowe i eksperymenty treningowe, jeśli skala, zgody i jakość danych uzasadniają inwestycję.
+
+Zależności: E1 -> E2/E3 -> E4 (prace spójności i testy równolegle); E1+E3 -> E5/E6; E6 -> E7. E8–E11 stanowią odrębną roadmapę i nie blokują żadnej funkcji single-user. E8 jest warunkiem E9 i E10. E9 oraz E10 mogą korzystać ze wspólnych mechanizmów głosowania, lecz mają różne reguły domenowe.
+
+Definicja zakresu: obecnie planować epiki E1–E4; E5–E7 jako kolejne kroki produktu prywatnego. E8–E11 zapisać tylko jako wizję rozwoju, bez zadań implementacyjnych w aktualnym MVP. Numeracja i granice epików to propozycja do dopasowania do repozytorium.
+
+======================================================================
+12. KRYTERIA UKOŃCZENIA MVP (PRODUKTOWE)
+======================================================================
+
+- Wszystkie prawidłowe, pokazane użytkownikowi propozycje AI mają trwałe identyfikatory i dostępne snapshoty.
+- Zapisanie jednej puenty do Banku nie usuwa pozostałych kandydatów i nie tworzy drugiej tożsamości rankingowej wybranego tekstu.
+- Użytkownik może przeprowadzić pojedynek dwóch pełnych żartów oraz dwóch puent do identycznego wstępu, jeżeli posiada odpowiednie dane.
+- Obsługiwane są wygrana A/B, remis, odrzucenie obu i pominięcie zgodnie z regułami Elo.
+- Ranking zmienia się dokładnie raz na ważny głos; retry i równoległe żądania nie psują punktacji.
+- Edycja źródłowego żartu nie zmienia historycznego tekstu ocenianej wersji.
+- Jedyny użytkownik widzi swój prywatny ranking i rozpoznaje ratingi wstępne; dane nie są publiczne. Nie jest wymagana obsługa drugiego konta, publicznych rankingów ani bitew między użytkownikami.
+- Backend może odtworzyć ranking z historii zdarzeń.
+- Funkcjonalność Areny nie wymaga LLM, a generowanie działa również bez danych o preferencjach.
+- Istnieją testy jednostkowe Elo, testy integracyjne zapisu głosu, idempotencji, autoryzacji i replayu oraz testy podstawowej ścieżki UI.
+- Ustalono i wdrożono zasady przechowywania i usuwania danych MVP.
+
+======================================================================
+13. OTWARTE DECYZJE PRZED PLANOWANIEM
+======================================================================
+
+1. Jak wygląda obecny schemat jokes, alternatywnych puent i API generowania? Czy kandydat może być logiczną wersją istniejącego modelu zamiast nowej kolekcji?
+2. Czy Arena ma być oddzielną zakładką, dostępna także z widoku generowania, czy oba warianty?
+3. Czy MVP ma zawierać oba tryby Areny, czy najpierw pojedynki pełnych żartów?
+4. Skąd pochodzą początkowe pary, jeśli użytkownik ma zbyt mało dowcipów?
+5. Jak długo przechowywać nieocenione propozycje, zarchiwizowane wersje i historię głosowania?
+6. Czy dopuszczamy cofnięcie głosu? Jeśli tak, jak rozwiązać korektę zdarzeń i projekcji?
+7. Jakie są mechanizmy uwierzytelniania i transakcji dostępne w obecnym backendzie? Jak reprezentować jednego właściciela bez budowania nowego systemu wieloużytkownikowego?
+8. Czy użytkownik ma otrzymać funkcję resetu profilu i niezależnego resetu rankingu? Jaki jest wpływ na historię?
+9. Jak mierzymy sukces pierwszego eksperymentu personalizacji i jaki budżet tokenów dopuszczamy?
+10. Decyzje odłożone do etapu ogólnopolskiego: zasady publikacji i moderacji, kto i kiedy głosuje w bitwach użytkowników, jak rozstrzygać remisy, jak chronić ranking przed manipulacją i czy prowadzić publiczną ewaluację modeli. Nie rozstrzygać ich na potrzeby MVP.
+
+======================================================================
+14. POZA ZAKRESEM MVP
+======================================================================
+
+Poza aktualnym MVP są: wieloużytkownikowość, rejestracja i profile społecznościowe, publiczny katalog, ogólnopolski ranking, bitwy między użytkownikami, matchmaking, ranking uczestników, publiczna moderacja, system antyfraudowy dla społeczności, powiadomienia i system nagród. Nie tworzyć ich teraz. Także personalizacja Writera jest kolejnym etapem po zebraniu danych. Fine-tuning, DPO, rekomendacje społecznościowe, wymiana modelu Writera, automatyczny wieloagentowy proces recenzowania i płatne funkcje pozostają poza MVP.
+
+Podsumowanie: najpierw utrwalamy żarty i wiarygodne wybory jednego użytkownika, tworzymy jego prywatny ranking, a następnie personalizujemy AI. Dopiero później otwieramy produkt na innych użytkowników, ogólnopolski ranking i bitwy. Nie zastępujemy rzeczywistych preferencji ocenami modelu językowego i nie komplikujemy obecnej architektury funkcjami przyszłej społeczności.
+
+UWAGA: brief powstał na podstawie ustaleń rozmowy, bez inspekcji repozytorium. Schematy, API, wartości K, progi, priorytety i podział modułów są propozycjami projektowymi, wymagającymi dopasowania do aktualnego kodu. Nie jest to gotowa specyfikacja implementacyjna ani potwierdzenie istniejących funkcji.

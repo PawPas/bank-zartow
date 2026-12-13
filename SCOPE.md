@@ -1,7 +1,8 @@
 # SCOPE: Bank żartów (pilot)
 
 Status: **do zatwierdzenia** (bramka 1)
-Wersja: 0.5, 2026-11-28 (dodano epik E-ML wg zaakceptowanej propozycji `docs/MAGIC-LINK-SCOPE-PROPOSAL.md`; decyzja właściciela D-ML1 z 2026-11-28, zapis wykonany mechanicznie na jego zlecenie)
+Wersja: 0.6, 2026-12-13 (dodano epik E-AR wg briefu właściciela `docs/bank-zartow-brief-v1.1-single-user.txt`, zweryfikowanego wobec kodu przez niezależną analizę Opusa; decyzje D-AR-1..6 podjęte przez właściciela 2026-12-13)
+Wersja poprzednia: 0.5, 2026-11-28 (dodano epik E-ML wg zaakceptowanej propozycji `docs/MAGIC-LINK-SCOPE-PROPOSAL.md`; decyzja właściciela D-ML1 z 2026-11-28, zapis wykonany mechanicznie na jego zlecenie)
 Wersja poprzednia: 0.4, 2026-11-02 (dodano epik E-RX jako rozszerzenie E2, autoryzowane przez właściciela)
 
 ## 1. Cel
@@ -175,6 +176,31 @@ Kryteria akceptacji:
 - realny dostawca e-mail podłączany wyłącznie po decyzji właściciela; testy działają
   na mocku, sekrety poza repozytorium
 
+### Epik E-AR: Arena humoru, trwały katalog kandydatów i personalizacja (single-user)
+
+Rozbudowa Banku żartów o trwały, oceniany katalog kandydatów (snapshoty wstęp+puenta,
+AI i ręczne), prywatną Arenę porównań parami (MVP: tylko `ARENA_JOKES`, pełne żarty) i
+indywidualny ranking Elo. Oparte na `docs/bank-zartow-brief-v1.1-single-user.txt`
+(brief właściciela) i jego weryfikacji wobec realnego kodu. Realizują go taski
+T-037..T-050 (wszystkie `manual_review: true` poza T-041, T-045, T-048, T-050).
+
+Decyzje właściciela obowiązujące ten epik:
+- D-AR-1: `owner_user_id` = `Principal.getName()` (e-mail magic-link), bez nowego systemu
+  wieloużytkownikowego.
+- D-AR-2: MVP = tylko tryb `ARENA_JOKES` (pełne żarty); `ARENA_PUNCHLINES` poza zakresem
+  Etapu 1, model danych pozostaje na niego gotowy.
+- D-AR-3: `language` = stała `"pl"`.
+- D-AR-4: brak cofania/korekty głosu w MVP.
+- D-AR-5: retencja niewybranych propozycji — do ustalenia przed T-049, nie blokuje T-037..T-048.
+- D-AR-6: Arena jako osobna zakładka w nawigacji.
+
+Epik E-AR jest niezależny od E0-E3/E-RX/E-ML (inna przestrzeń numeracji, inny obszar
+kodu — nowe tabele `joke_candidate`/`joke_comparison`/`user_joke_rating`, nowy moduł
+`arena`), ale zależy od istniejącego modelu `joke`/`punchline` i pipeline'u generowania
+(moduł `post`) jako źródła propozycji AI. Etap 2 (personalizacja Writera, profil
+humorystyczny, E5-E7 briefu) i Etap 3 (platforma ogólnopolska, E8-E11 briefu) są poza
+zakresem obecnego planowania.
+
 ## 5. Poza zakresem
 
 - wielu użytkowników, role, rejestracja
@@ -197,6 +223,15 @@ Kolejność wewnątrz epiku: T-020, następnie T-021 i T-022 równolegle, potem 
 i T-024, T-025 po wyborze dostawcy e-mail, T-026 na końcu — po zielonym realnym
 wdrożeniu i decyzjach właściciela. Dopisanie tasków E-ML nie autoryzuje żadnych
 zmian w pozostałych epikach.
+
+Epik E-AR jest niezależny od epików produktowych (E1–E3, E-RX, E-ML): nowe tabele
+i nowy moduł `arena`, zależny tylko od istniejącego modelu `joke`/`punchline` i
+pipeline'u generowania (`post`). Kolejność wewnątrz epiku: T-037 najpierw (model
+kandydata), potem równolegle T-038/T-039 (persystencja) i T-040/T-041 (model
+historii + Elo), następnie T-042/T-043 (zapis głosu + replay), potem T-044 (dobór
+par) i T-045 (odczyt rankingu), na końcu T-046/T-047 (UI), T-048 (telemetria),
+T-049 (retencja — wymaga D-AR-5) i T-050 (domknięcie testów regresji). Dopisanie
+tasków E-AR nie autoryzuje żadnych zmian w pozostałych epikach.
 
 ## 7. Decyzje do podjęcia przy zatwierdzeniu
 
