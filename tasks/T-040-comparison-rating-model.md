@@ -2,7 +2,7 @@
 id: T-040
 epic: E-AR
 title: Model historii joke_comparison i projekcji user_joke_rating
-status: todo
+status: done
 depends_on: [T-037]
 manual_review: true
 ---

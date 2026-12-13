@@ -2,7 +2,7 @@
 id: T-041
 epic: E-AR
 title: Algorytm Elo jako czysta funkcja + testy jednostkowe
-status: todo
+status: done
 depends_on: []
 manual_review: false
 ---

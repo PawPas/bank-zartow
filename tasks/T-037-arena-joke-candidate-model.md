@@ -2,7 +2,7 @@
 id: T-037
 epic: E-AR
 title: Model joke_candidate (migracja + encja + repozytorium)
-status: todo
+status: done
 depends_on: []
 manual_review: true
 ---
