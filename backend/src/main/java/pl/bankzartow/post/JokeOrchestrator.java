@@ -42,14 +42,22 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
     private final WriterRole writer;
     private final CriticRole critic;
     private final DoctorRole doctor;
+    private final boolean analyzerEnabled;
+    private final boolean criticEnabled;
+    private final boolean doctorEnabled;
 
-    JokeOrchestrator(LlmClient mainClient, LlmClient analyzerClient) {
+    JokeOrchestrator(LlmClient writerClient, LlmClient mainClient, LlmClient analyzerClient,
+                     boolean analyzerEnabled, boolean criticEnabled, boolean doctorEnabled) {
+        Objects.requireNonNull(writerClient, "writerClient");
         Objects.requireNonNull(mainClient, "mainClient");
         Objects.requireNonNull(analyzerClient, "analyzerClient");
         this.analyzer = new JokeAnalyzerRole(analyzerClient);
-        this.writer = new WriterRole(mainClient);
+        this.writer = new WriterRole(writerClient);
         this.critic = new CriticRole(mainClient);
         this.doctor = new DoctorRole(mainClient);
+        this.analyzerEnabled = analyzerEnabled;
+        this.criticEnabled = criticEnabled;
+        this.doctorEnabled = doctorEnabled;
     }
 
     @Override
@@ -57,14 +65,19 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
         Objects.requireNonNull(request, "request");
         log.debug("JokeOrchestrator: starting generation");
 
-        Mono<Optional<JokeAnalyzerRole.JokeAnalysis>> analysisStage = analyzer.analyze(request)
-                .map(Optional::of)
-                .onErrorResume(e -> {
-                    log.debug("JokeOrchestrator: analyzer failed, continuing without analysis: {}",
-                            e.getClass().getSimpleName());
-                    return Mono.just(Optional.<JokeAnalyzerRole.JokeAnalysis>empty());
-                })
-                .defaultIfEmpty(Optional.empty());
+        Mono<Optional<JokeAnalyzerRole.JokeAnalysis>> analysisStage;
+        if (analyzerEnabled) {
+            analysisStage = analyzer.analyze(request)
+                    .map(Optional::of)
+                    .onErrorResume(e -> {
+                        log.debug("JokeOrchestrator: analyzer failed, continuing without analysis: {}",
+                                e.getClass().getSimpleName());
+                        return Mono.just(Optional.<JokeAnalyzerRole.JokeAnalysis>empty());
+                    })
+                    .defaultIfEmpty(Optional.empty());
+        } else {
+            analysisStage = Mono.just(Optional.empty());
+        }
 
         return analysisStage.flatMap(opt -> {
             JokeAnalyzerRole.JokeAnalysis analysis = opt.orElse(null);
@@ -77,6 +90,12 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
                         if (wr.proposals().isEmpty()) {
                             return Mono.<List<AlternateEnding>>error(
                                     new NoUsablePunchlineException("Writer returned no proposals"));
+                        }
+                        if (!criticEnabled) {
+                            List<AlternateEnding> results = wr.proposals().stream()
+                                    .map(p -> new AlternateEnding(p.text()))
+                                    .toList();
+                            return Mono.just(results);
                         }
                         return critic.evaluate(request, wr.proposals(), analysis)
                                 .flatMap(cr -> orchestrate(request, wr, cr, analysis));
@@ -97,6 +116,22 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
 
         List<CriticRole.CriticReview> accepted = cr.reviews().stream()
                 .filter(r -> "ACCEPT".equals(r.decision())).toList();
+
+        if (!doctorEnabled) {
+            List<AlternateEnding> finalList = accepted.stream()
+                    .sorted(Comparator.comparingDouble(CriticRole.CriticReview::composite).reversed())
+                    .map(r -> {
+                        WriterRole.WriterProposal p = byId.get(r.id());
+                        return p != null ? new AlternateEnding(p.text()) : null;
+                    })
+                    .filter(Objects::nonNull)
+                    .toList();
+            if (finalList.isEmpty()) {
+                return Mono.error(new NoUsablePunchlineException(
+                        "No usable punchline after Critic review"));
+            }
+            return Mono.just(finalList);
+        }
 
         List<DoctorRole.ReviseItem> toRevise = cr.reviews().stream()
                 .filter(r -> "REVISE".equals(r.decision()))

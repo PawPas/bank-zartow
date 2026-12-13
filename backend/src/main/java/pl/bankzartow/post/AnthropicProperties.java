@@ -24,6 +24,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 public record AnthropicProperties(
         @DefaultValue("false") boolean enabled,
         @DefaultValue("claude-haiku-5-5") String model,
+        @DefaultValue("claude-opus-5-5") String writerModel,
         @DefaultValue("https://api.anthropic.com") String baseUrl,
         @DefaultValue("2023-06-01") String apiVersion) {
 }

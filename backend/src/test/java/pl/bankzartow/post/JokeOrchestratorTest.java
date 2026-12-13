@@ -20,8 +20,8 @@ import static org.mockito.Mockito.when;
  * Unit tests for {@link JokeOrchestrator} using Mockito to mock {@link LlmClient}.
  * No real Anthropic API is called.
  *
- * The same mock is passed for both the analyzer client and the main client so that
- * sequential thenReturn stubs cover all roles in pipeline order:
+ * The same mock is passed for all three clients (writerClient, mainClient, analyzerClient)
+ * so that sequential thenReturn stubs cover all roles in pipeline order:
  * Analyzer (1st call) → Writer (2nd) → Critic1 (3rd) → Doctor (4th, if needed)
  * → Critic2/re-review (5th, only when Doctor produced usable versions).
  */
@@ -38,7 +38,7 @@ class JokeOrchestratorTest {
 
     @BeforeEach
     void setUp() {
-        orchestrator = new JokeOrchestrator(mockClient, mockClient);
+        orchestrator = new JokeOrchestrator(mockClient, mockClient, mockClient, true, true, true);
     }
 
     // ---- JSON helpers ----
@@ -572,6 +572,116 @@ class JokeOrchestratorTest {
                 .verifyComplete();
 
         // Analyzer + Writer + Critic1 only — no Doctor, no second Critic
+        verify(mockClient, org.mockito.Mockito.times(3)).call(any(), any(), anyInt(), any());
+    }
+
+    // ---- Pipeline toggle tests (T-034) ----
+
+    @Test
+    void analyzerDisabledSkipsAnalyzerCall() {
+        JokeOrchestrator orch = new JokeOrchestrator(
+                mockClient, mockClient, mockClient, false, true, true);
+        when(mockClient.call(any(), any(), anyInt(), any()))
+                .thenReturn(
+                        Mono.just(writerOkJson("Puenta bez analizy")),
+                        Mono.just(criticJson("w1", "ACCEPT"))
+                );
+
+        StepVerifier.create(orch.generate(REQUEST))
+                .consumeNextWith(e -> assertThat(e.text()).isEqualTo("Puenta bez analizy"))
+                .verifyComplete();
+
+        verify(mockClient, never()).call(eq(JokeAnalyzerRole.SYSTEM_PROMPT), any(), anyInt(), any());
+        verify(mockClient, org.mockito.Mockito.times(2)).call(any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void criticDisabledReturnsRawWriterProposals() {
+        JokeOrchestrator orch = new JokeOrchestrator(
+                mockClient, mockClient, mockClient, true, false, true);
+        when(mockClient.call(any(), any(), anyInt(), any()))
+                .thenReturn(
+                        analyzerJson(),
+                        Mono.just(writerOkJson("Puenta A", "Puenta B"))
+                );
+
+        StepVerifier.create(orch.generate(REQUEST))
+                .expectNextCount(2)
+                .verifyComplete();
+
+        verify(mockClient, never()).call(eq(CriticRole.SYSTEM_PROMPT), any(), anyInt(), any());
+        verify(mockClient, never()).call(eq(DoctorRole.SYSTEM_PROMPT), any(), anyInt(), any());
+        verify(mockClient, org.mockito.Mockito.times(2)).call(any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void criticDisabledPreservesWriterProposalOrder() {
+        JokeOrchestrator orch = new JokeOrchestrator(
+                mockClient, mockClient, mockClient, false, false, true);
+        when(mockClient.call(any(), any(), anyInt(), any()))
+                .thenReturn(Mono.just(writerOkJson("First", "Second", "Third")));
+
+        java.util.List<String> emitted = new java.util.ArrayList<>();
+        StepVerifier.create(orch.generate(REQUEST).doOnNext(e -> emitted.add(e.text())))
+                .expectNextCount(3)
+                .verifyComplete();
+
+        assertThat(emitted).containsExactly("First", "Second", "Third");
+        verify(mockClient, org.mockito.Mockito.times(1)).call(any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void doctorDisabledDiscardsReviseKeepsOnlyAccept() {
+        JokeOrchestrator orch = new JokeOrchestrator(
+                mockClient, mockClient, mockClient, true, true, false);
+        when(mockClient.call(any(), any(), anyInt(), any()))
+                .thenReturn(
+                        analyzerJson(),
+                        Mono.just(writerOkJson("Zaakceptowana", "Do rewizji")),
+                        Mono.just(criticJson("w1", "ACCEPT", "w2", "REVISE"))
+                );
+
+        StepVerifier.create(orch.generate(REQUEST))
+                .consumeNextWith(e -> assertThat(e.text()).isEqualTo("Zaakceptowana"))
+                .verifyComplete();
+
+        verify(mockClient, never()).call(eq(DoctorRole.SYSTEM_PROMPT), any(), anyInt(), any());
+        verify(mockClient, org.mockito.Mockito.times(3)).call(any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void doctorDisabledAllReviseProducesError() {
+        JokeOrchestrator orch = new JokeOrchestrator(
+                mockClient, mockClient, mockClient, true, true, false);
+        when(mockClient.call(any(), any(), anyInt(), any()))
+                .thenReturn(
+                        analyzerJson(),
+                        Mono.just(writerOkJson("Do rewizji")),
+                        Mono.just(criticJson("w1", "REVISE"))
+                );
+
+        StepVerifier.create(orch.generate(REQUEST))
+                .expectError(JokeOrchestrator.NoUsablePunchlineException.class)
+                .verify();
+
+        verify(mockClient, never()).call(eq(DoctorRole.SYSTEM_PROMPT), any(), anyInt(), any());
+        verify(mockClient, org.mockito.Mockito.times(3)).call(any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void allFlagsEnabledSameAsBefore() {
+        // Regression: all flags true behaves identically to the full pipeline.
+        when(mockClient.call(any(), any(), anyInt(), any()))
+                .thenReturn(
+                        analyzerJson(),
+                        Mono.just(writerOkJson("Puenta pierwsza", "Puenta druga")),
+                        Mono.just(criticJson("w1", "ACCEPT", "w2", "ACCEPT"))
+                );
+
+        StepVerifier.create(orchestrator.generate(REQUEST))
+                .expectNextCount(2)
+                .verifyComplete();
+
         verify(mockClient, org.mockito.Mockito.times(3)).call(any(), any(), anyInt(), any());
     }
 }
