@@ -173,8 +173,8 @@ class WriterRoleTest {
     // ---- SYSTEM_PROMPT: content checks ----
 
     @Test
-    void systemPromptSpecifiesMaxSevenProposals() {
-        assertThat(WriterRole.SYSTEM_PROMPT).contains("maksymalnie 7");
+    void systemPromptSpecifiesMaxTenProposals() {
+        assertThat(WriterRole.SYSTEM_PROMPT).contains("maksymalnie 10");
     }
 
     @Test

@@ -68,6 +68,20 @@ class JokeOrchestratorTest {
         return sb.toString();
     }
 
+    private static String writerOkJsonWithScores(String[] proposals, int[] selfScores) {
+        StringBuilder sb = new StringBuilder("{\"status\":\"OK\",\"proposals\":[");
+        for (int i = 0; i < proposals.length; i++) {
+            if (i > 0) sb.append(",");
+            String id = "w" + (i + 1);
+            String technique = TECHNIQUES[i % TECHNIQUES.length];
+            sb.append("{\"id\":\"").append(id).append("\",\"text\":\"")
+              .append(proposals[i]).append("\",\"technique\":\"").append(technique)
+              .append("\",\"selfScore\":").append(selfScores[i]).append("}");
+        }
+        sb.append("]}");
+        return sb.toString();
+    }
+
     private static String criticJson(String... decisionsAndIds) {
         // pairs: id, decision, scores all 7 → composite = 7.0
         StringBuilder sb = new StringBuilder("{\"reviews\":[");
@@ -628,6 +642,42 @@ class JokeOrchestratorTest {
 
         assertThat(emitted).containsExactly("First", "Second", "Third");
         verify(mockClient, org.mockito.Mockito.times(1)).call(any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void criticDisabledSortsBySelfScoreDescending() {
+        JokeOrchestrator orch = new JokeOrchestrator(
+                mockClient, mockClient, mockClient, false, false, true);
+        when(mockClient.call(any(), any(), anyInt(), any()))
+                .thenReturn(Mono.just(writerOkJsonWithScores(
+                        new String[] {"Weak", "Strongest", "Medium"},
+                        new int[] {7, 10, 8})));
+
+        java.util.List<String> emitted = new java.util.ArrayList<>();
+        StepVerifier.create(orch.generate(REQUEST).doOnNext(e -> emitted.add(e.text())))
+                .expectNextCount(3)
+                .verifyComplete();
+
+        assertThat(emitted).containsExactly("Strongest", "Medium", "Weak");
+    }
+
+    @Test
+    void criticDisabledCapsAtThreeProposalsEvenWithMoreGeneratedByWriter() {
+        JokeOrchestrator orch = new JokeOrchestrator(
+                mockClient, mockClient, mockClient, false, false, true);
+        when(mockClient.call(any(), any(), anyInt(), any()))
+                .thenReturn(Mono.just(writerOkJsonWithScores(
+                        new String[] {"A", "B", "C", "D", "E"},
+                        new int[] {7, 10, 9, 8, 7})));
+
+        java.util.List<String> emitted = new java.util.ArrayList<>();
+        StepVerifier.create(orch.generate(REQUEST).doOnNext(e -> emitted.add(e.text())))
+                .expectNextCount(3)
+                .verifyComplete();
+
+        // Top 3 by selfScore: B(10), C(9), D(8) — never exceeds AlternateEndingsService.maxCount
+        // (default 5), so no trailing LimitExceeded error event.
+        assertThat(emitted).containsExactly("B", "C", "D");
     }
 
     @Test
