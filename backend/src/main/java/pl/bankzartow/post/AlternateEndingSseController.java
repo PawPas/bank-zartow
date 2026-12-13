@@ -1,13 +1,18 @@
 package pl.bankzartow.post;
 
 import java.io.IOException;
+import java.security.Principal;
 import java.time.Duration;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import pl.bankzartow.arena.CandidateWriteService;
+import pl.bankzartow.arena.JokeCandidate;
 import pl.bankzartow.joke.Joke;
 import pl.bankzartow.joke.JokeService;
 import reactor.core.Disposable;
@@ -30,22 +35,27 @@ import reactor.core.publisher.Flux;
  *       never silently.</li>
  * </ul>
  *
- * <p>This endpoint niczego nie zapisuje (writes nothing): the original joke content and
- * selected punchline are untouched. Saving a proposal is an explicit user action (T-018/T-019).
+ * <p>Each proposal emitted in SSE is persisted as a {@code JokeCandidate} (T-038). A write
+ * failure degrades gracefully: the SSE event is still sent with {@code candidateId=null}.
  */
 @RestController
 @RequestMapping("/api/jokes")
 public class AlternateEndingSseController {
 
+    private static final Logger log = LoggerFactory.getLogger(AlternateEndingSseController.class);
+
     private final JokeService jokeService;
     private final AlternateEndingsService alternateEndingsService;
+    private final CandidateWriteService candidateWriteService;
     private final Duration heartbeatInterval;
 
     public AlternateEndingSseController(JokeService jokeService,
                                         AlternateEndingsService alternateEndingsService,
+                                        CandidateWriteService candidateWriteService,
                                         AlternateEndingsProperties properties) {
         this.jokeService = jokeService;
         this.alternateEndingsService = alternateEndingsService;
+        this.candidateWriteService = candidateWriteService;
         this.heartbeatInterval = properties.heartbeatInterval();
     }
 
@@ -57,19 +67,21 @@ public class AlternateEndingSseController {
      * {@code ProblemDetail} in the normal HTTP response (not as an SSE event on an open stream).
      *
      * @param id joke id
+     * @param principal authenticated owner; name is the owner's email (D-AR-1)
      * @return SSE emitter producing {@code proposal} and {@code error} events
      */
     @GetMapping(value = "/{id}/alternate-endings/stream",
                 produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter stream(@PathVariable long id) {
+    public SseEmitter stream(@PathVariable long id, Principal principal) {
         Joke joke = jokeService.get(id);
         AlternateEndingsRequest request = buildRequest(joke);
+        String ownerUserId = principal.getName();
 
         SseEmitter emitter = new SseEmitter(0L); // timeout managed by AlternateEndingsService
 
         Disposable subscription = alternateEndingsService.generate(request)
                 .subscribe(
-                        ending -> sendProposal(emitter, ending),
+                        ending -> sendProposal(emitter, ending, ownerUserId, joke.getId(), request.intro()),
                         error -> handleError(emitter, error),
                         emitter::complete);
 
@@ -114,11 +126,21 @@ public class AlternateEndingSseController {
         }
     }
 
-    private static void sendProposal(SseEmitter emitter, AlternateEnding ending) {
+    private void sendProposal(SseEmitter emitter, AlternateEnding ending,
+                               String ownerUserId, long sourceJokeId, String setup) {
+        Long candidateId = null;
+        try {
+            JokeCandidate candidate = candidateWriteService.saveOrFind(
+                    ownerUserId, sourceJokeId, setup, ending.text());
+            candidateId = candidate.getId();
+        } catch (Exception e) {
+            log.warn("Failed to persist AI proposal candidate ({}); sending without candidateId",
+                    e.getClass().getSimpleName());
+        }
         try {
             emitter.send(SseEmitter.event()
                     .name("proposal")
-                    .data(new AlternateEndingProposalEvent(ending.text()),
+                    .data(new AlternateEndingProposalEvent(ending.text(), candidateId),
                             MediaType.APPLICATION_JSON));
         } catch (IOException | IllegalStateException e) {
             // Client disconnected; onCompletion fires and cancels the subscription.
