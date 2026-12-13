@@ -108,6 +108,22 @@ class JokeAnalyzerRole {
             + "- PARODY\n"
             + "- DARK_HUMOR\n\n"
             + "Wybieraj mechanizmy na podstawie rzeczywistego potencjału wstępu. Nie wybieraj ich losowo. Nie wymuszaj maksymalnej liczby mechanizmów. Nie ograniczaj się do najbardziej oczywistego rozwiązania. Uporządkuj mechanizmy od najbardziej do najmniej obiecującego. Lista mechanizmów jest rekomendacją, a nie zamkniętym katalogiem możliwości.\n\n"
+            + "ETAP 4b – OCZEKIWANY TYP ODPOWIEDZI\n\n"
+            + "Określ expectedAnswerType wyłącznie gdy wstęp ma strukturę pytającą lub jednoznacznie oczekuje konkretnego rodzaju odpowiedzi (głównie dla RIDDLE, QUESTION_ANSWER, KNOCK_KNOCK).\n\n"
+            + "Dla innych typów konstrukcji (ONE_LINER, STORY, ANECDOTE, OBSERVATIONAL, SITUATIONAL, THREE_PART, DIALOGUE, COMPARISON, OTHER) zazwyczaj nie dotyczy – NIE zwracaj tego pola w JSON (pomiń), zamiast zgadywać.\n\n"
+            + "Dostępne wartości:\n"
+            + "- NAME_OR_LABEL – \"Jak nazywa się...?\"\n"
+            + "- REASON – \"Dlaczego...?\"\n"
+            + "- DIFFERENCE – \"Czym różni się...?\"\n"
+            + "- DIALOGUE_REPLY – \"Co powiedział...?\"\n"
+            + "- DEFINITION – \"Co to jest...?\"\n"
+            + "- QUANTITY – \"Ilu potrzeba...?\"\n"
+            + "- LOCATION – \"Gdzie...?\"\n"
+            + "- ACTION – \"Co robi...?\"\n"
+            + "- NARRATIVE_CONTINUATION – \"Pewnego dnia...\" (ciąg dalszy narracji, nie pytanie wprost)\n"
+            + "- FREE_FORM – dowolna konstrukcja, brak jednoznacznego oczekiwanego typu odpowiedzi\n"
+            + "- UNKNOWN – niejednoznaczny format, nie da się wiarygodnie określić\n\n"
+            + "Jeżeli nie możesz wiarygodnie określić typu odpowiedzi, użyj UNKNOWN lub pomiń pole.\n\n"
             + "ETAP 5 – SKOJARZENIA SEMANTYCZNE\n\n"
             + "Przygotuj maksymalnie 15 istotnych skojarzeń semantycznych.\n\n"
             + "Mogą obejmować:\n"
@@ -159,10 +175,12 @@ class JokeAnalyzerRole {
             + "W przypadku niepewności stosuj UNKNOWN, OTHER lub krótsze listy zamiast wymyślania nieuzasadnionych informacji.\n\n"
             + "Twoim priorytetem jest trafność analizy, a nie jej obszerność.\n\n"
             + "Zwróć wyłącznie JSON w formacie: "
-            + "{\"jokeType\":\"...\",\"language\":\"...\",\"keywords\":[...],"
+            + "{\"jokeType\":\"...\",\"language\":\"...\",\"expectedAnswerType\":\"...\","
+            + "\"keywords\":[...],"
             + "\"preferredMechanisms\":[...],\"semanticAssociations\":[...],"
             + "\"constraints\":{\"preferredMaxWords\":0,\"preserveDialogue\":true,"
-            + "\"preserveSetup\":true,\"avoidForeignLanguageWordplay\":true}}";
+            + "\"preserveSetup\":true,\"avoidForeignLanguageWordplay\":true}}"
+            + " (pole expectedAnswerType jest opcjonalne – pomiń je, jeżeli nie dotyczy)";
 
     private final LlmClient client;
 
@@ -189,6 +207,15 @@ class JokeAnalyzerRole {
             String language = root.path("language").asText();
             if (language.isBlank()) {
                 throw new LlmClient.LlmCallException("Analyzer response missing language");
+            }
+
+            JsonNode expectedAnswerTypeNode = root.path("expectedAnswerType");
+            String expectedAnswerType = null;
+            if (!expectedAnswerTypeNode.isMissingNode() && !expectedAnswerTypeNode.isNull()) {
+                String val = expectedAnswerTypeNode.asText();
+                if (!val.isBlank()) {
+                    expectedAnswerType = val;
+                }
             }
 
             List<String> keywords = parseStringList(root.path("keywords"));
@@ -224,8 +251,8 @@ class JokeAnalyzerRole {
             boolean avoidForeignLanguageWordplay =
                     constraintsNode.path("avoidForeignLanguageWordplay").asBoolean();
 
-            return new JokeAnalysis(jokeType, language, keywords, preferredMechanisms,
-                    semanticAssociations,
+            return new JokeAnalysis(jokeType, language, expectedAnswerType, keywords,
+                    preferredMechanisms, semanticAssociations,
                     new Constraints(preferredMaxWords, preserveDialogue, preserveSetup,
                             avoidForeignLanguageWordplay));
         } catch (LlmClient.LlmCallException e) {
@@ -251,6 +278,7 @@ class JokeAnalyzerRole {
     record JokeAnalysis(
             String jokeType,
             String language,
+            String expectedAnswerType,
             List<String> keywords,
             List<String> preferredMechanisms,
             List<String> semanticAssociations,

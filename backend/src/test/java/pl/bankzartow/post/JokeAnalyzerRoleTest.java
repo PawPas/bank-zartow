@@ -40,6 +40,53 @@ class JokeAnalyzerRoleTest {
         assertThat(result.constraints().avoidForeignLanguageWordplay()).isTrue();
     }
 
+    @Test
+    void parseResponse_happyPath_expectedAnswerTypeIsNullWhenAbsent() {
+        JokeAnalyzerRole.JokeAnalysis result = JokeAnalyzerRole.parseResponse(FULL_VALID_JSON);
+
+        assertThat(result.expectedAnswerType()).isNull();
+    }
+
+    // ---- parseResponse: expectedAnswerType ----
+
+    @Test
+    void parseResponse_expectedAnswerTypePresent_returnedCorrectly() {
+        String json = "{\"jokeType\":\"RIDDLE\",\"language\":\"pl\","
+                + "\"expectedAnswerType\":\"REASON\","
+                + "\"keywords\":[],\"preferredMechanisms\":[],\"semanticAssociations\":[],"
+                + "\"constraints\":{\"preferredMaxWords\":10,\"preserveDialogue\":false,"
+                + "\"preserveSetup\":true,\"avoidForeignLanguageWordplay\":true}}";
+
+        JokeAnalyzerRole.JokeAnalysis result = JokeAnalyzerRole.parseResponse(json);
+
+        assertThat(result.expectedAnswerType()).isEqualTo("REASON");
+    }
+
+    @Test
+    void parseResponse_expectedAnswerTypeMissing_returnsNull() {
+        String json = "{\"jokeType\":\"ONE_LINER\",\"language\":\"pl\","
+                + "\"keywords\":[],\"preferredMechanisms\":[],\"semanticAssociations\":[],"
+                + "\"constraints\":{\"preferredMaxWords\":15,\"preserveDialogue\":false,"
+                + "\"preserveSetup\":true,\"avoidForeignLanguageWordplay\":true}}";
+
+        JokeAnalyzerRole.JokeAnalysis result = JokeAnalyzerRole.parseResponse(json);
+
+        assertThat(result.expectedAnswerType()).isNull();
+    }
+
+    @Test
+    void parseResponse_expectedAnswerTypeEmpty_returnsNull() {
+        String json = "{\"jokeType\":\"QUESTION_ANSWER\",\"language\":\"pl\","
+                + "\"expectedAnswerType\":\"\","
+                + "\"keywords\":[],\"preferredMechanisms\":[],\"semanticAssociations\":[],"
+                + "\"constraints\":{\"preferredMaxWords\":20,\"preserveDialogue\":false,"
+                + "\"preserveSetup\":true,\"avoidForeignLanguageWordplay\":true}}";
+
+        JokeAnalyzerRole.JokeAnalysis result = JokeAnalyzerRole.parseResponse(json);
+
+        assertThat(result.expectedAnswerType()).isNull();
+    }
+
     // ---- parseResponse: fail-soft truncation ----
 
     @Test
@@ -215,6 +262,15 @@ class JokeAnalyzerRoleTest {
         assertThat(JokeAnalyzerRole.SYSTEM_PROMPT).contains("preferredMechanisms");
         assertThat(JokeAnalyzerRole.SYSTEM_PROMPT).contains("semanticAssociations");
         assertThat(JokeAnalyzerRole.SYSTEM_PROMPT).contains("preferredMaxWords");
+    }
+
+    @Test
+    void systemPromptContainsExpectedAnswerTypeValues() {
+        assertThat(JokeAnalyzerRole.SYSTEM_PROMPT).contains("NAME_OR_LABEL");
+        assertThat(JokeAnalyzerRole.SYSTEM_PROMPT).contains("REASON");
+        assertThat(JokeAnalyzerRole.SYSTEM_PROMPT).contains("NARRATIVE_CONTINUATION");
+        assertThat(JokeAnalyzerRole.SYSTEM_PROMPT).contains("FREE_FORM");
+        assertThat(JokeAnalyzerRole.SYSTEM_PROMPT).contains("expectedAnswerType");
     }
 
     @Test
