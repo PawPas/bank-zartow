@@ -32,11 +32,13 @@ class PostConfigurationTest {
         assertThat(generator).isInstanceOf(MockAlternateEndingsGenerator.class);
     }
 
+    private static final PipelineProperties ALL_ENABLED = new PipelineProperties(true, true, true);
+
     @Test
     void anthropicEnabledWithNullKeyThrowsIllegalStateException() {
         AnthropicProperties anthropicProps = new AnthropicProperties(
-                true, "claude-haiku-5-5", "https://api.anthropic.com", "2023-06-01");
-        assertThatThrownBy(() -> configuration.jokeOrchestrator(anthropicProps, null))
+                true, "claude-haiku-5-5", "claude-opus-5-5", "https://api.anthropic.com", "2023-06-01");
+        assertThatThrownBy(() -> configuration.jokeOrchestrator(anthropicProps, ALL_ENABLED, null))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("ANTHROPIC_API_KEY");
     }
@@ -44,17 +46,17 @@ class PostConfigurationTest {
     @Test
     void anthropicEnabledWithBlankKeyThrowsIllegalStateException() {
         AnthropicProperties anthropicProps = new AnthropicProperties(
-                true, "claude-haiku-5-5", "https://api.anthropic.com", "2023-06-01");
-        assertThatThrownBy(() -> configuration.jokeOrchestrator(anthropicProps, "   "))
+                true, "claude-haiku-5-5", "claude-opus-5-5", "https://api.anthropic.com", "2023-06-01");
+        assertThatThrownBy(() -> configuration.jokeOrchestrator(anthropicProps, ALL_ENABLED, "   "))
                 .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
     void anthropicEnabledWithValidKeyRegistersJokeOrchestrator() {
         AnthropicProperties anthropicProps = new AnthropicProperties(
-                true, "claude-haiku-5-5", "https://api.anthropic.com", "2023-06-01");
+                true, "claude-haiku-5-5", "claude-opus-5-5", "https://api.anthropic.com", "2023-06-01");
         AlternateEndingsGenerator result = configuration.jokeOrchestrator(
-                anthropicProps, "test-api-key");
+                anthropicProps, ALL_ENABLED, "test-api-key");
         assertThat(result).isInstanceOf(JokeOrchestrator.class);
     }
 
@@ -136,6 +138,27 @@ class PostConfigurationTest {
                     assertThat(root)
                             .isInstanceOf(IllegalStateException.class)
                             .hasMessageContaining("ANTHROPIC_API_KEY");
+                });
+    }
+
+    @Test
+    void writerModelDefaultsToOpus55AndModelDefaultsToHaiku55() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(PostConfiguration.class)
+                .run(ctx -> {
+                    AnthropicProperties props = ctx.getBean(AnthropicProperties.class);
+                    assertThat(props.writerModel()).isEqualTo("claude-opus-5-5");
+                    assertThat(props.model()).isEqualTo("claude-haiku-5-5");
+                });
+    }
+
+    @Test
+    void alternateEndingsTimeoutDefaultsTo225s() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(PostConfiguration.class)
+                .run(ctx -> {
+                    AlternateEndingsProperties props = ctx.getBean(AlternateEndingsProperties.class);
+                    assertThat(props.timeout()).isEqualTo(java.time.Duration.ofSeconds(225));
                 });
     }
 

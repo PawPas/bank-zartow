@@ -1,0 +1,25 @@
+package pl.bankzartow.post;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
+
+/**
+ * Feature-flags for the JokeOrchestrator pipeline roles.
+ *
+ * <p>All three roles are enabled by default; flags exist so individual roles can be
+ * disabled via configuration for testing and cost control — without changing code.
+ *
+ * <p>Writer cannot be disabled: without it there are no proposals to review.
+ * Disabling Critic also implicitly skips Doctor (no REVISE items without Critic).
+ *
+ * <p>Separated from {@link AlternateEndingsProperties} intentionally: that record
+ * governs tunable limits and timeouts; this record governs role selection. Mixing
+ * them would blur the responsibility boundary and make both records harder to
+ * document and test.
+ */
+@ConfigurationProperties(prefix = "app.post.pipeline")
+public record PipelineProperties(
+        @DefaultValue("true") boolean analyzerEnabled,
+        @DefaultValue("true") boolean criticEnabled,
+        @DefaultValue("true") boolean doctorEnabled) {
+}
