@@ -11,6 +11,7 @@ import reactor.test.StepVerifier;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -18,6 +19,10 @@ import static org.mockito.Mockito.when;
 /**
  * Unit tests for {@link JokeOrchestrator} using Mockito to mock {@link LlmClient}.
  * No real Anthropic API is called.
+ *
+ * The same mock is passed for both the analyzer client and the main client so that
+ * sequential thenReturn stubs cover all roles in pipeline order:
+ * Analyzer (1st call) → Writer (2nd) → Critic (3rd) → Doctor (4th, if needed).
  */
 @ExtendWith(MockitoExtension.class)
 class JokeOrchestratorTest {
@@ -32,13 +37,21 @@ class JokeOrchestratorTest {
 
     @BeforeEach
     void setUp() {
-        orchestrator = new JokeOrchestrator(mockClient);
+        orchestrator = new JokeOrchestrator(mockClient, mockClient);
     }
 
     // ---- JSON helpers ----
 
     private static final String[] TECHNIQUES =
             {"irony", "absurd", "misdirection", "sarcasm", "wordplay", "observation", "inversion"};
+
+    private static Mono<String> analyzerJson() {
+        return Mono.just("{\"jokeType\":\"ANECDOTE\",\"language\":\"pl\","
+                + "\"keywords\":[\"droga\"],\"preferredMechanisms\":[\"MISDIRECTION\"],"
+                + "\"semanticAssociations\":[\"podróż\"],"
+                + "\"constraints\":{\"preferredMaxWords\":20,\"preserveDialogue\":false,"
+                + "\"preserveSetup\":true,\"avoidForeignLanguageWordplay\":true}}");
+    }
 
     private static String writerOkJson(String... proposals) {
         StringBuilder sb = new StringBuilder("{\"status\":\"OK\",\"proposals\":[");
@@ -108,6 +121,7 @@ class JokeOrchestratorTest {
     void happyPathAllAccepted() {
         when(mockClient.call(any(), any(), anyInt(), any()))
                 .thenReturn(
+                        analyzerJson(),
                         Mono.just(writerOkJson("Puenta pierwsza", "Puenta druga")),
                         Mono.just(criticJson("w1", "ACCEPT", "w2", "ACCEPT"))
                 );
@@ -117,13 +131,14 @@ class JokeOrchestratorTest {
                 .verifyComplete();
 
         // Doctor should NOT be called when all proposals are ACCEPT
-        verify(mockClient, org.mockito.Mockito.times(2)).call(any(), any(), anyInt(), any());
+        verify(mockClient, org.mockito.Mockito.times(3)).call(any(), any(), anyInt(), any());
     }
 
     @Test
     void revisePath() {
         when(mockClient.call(any(), any(), anyInt(), any()))
                 .thenReturn(
+                        analyzerJson(),
                         Mono.just(writerOkJson("Puenta pierwsza")),
                         Mono.just(criticJson("w1", "REVISE")),
                         Mono.just(doctorOkJson("w1", "stronger_surprise", "Poprawiona puenta"))
@@ -139,6 +154,7 @@ class JokeOrchestratorTest {
     void rejectPath() {
         when(mockClient.call(any(), any(), anyInt(), any()))
                 .thenReturn(
+                        analyzerJson(),
                         Mono.just(writerOkJson("Puenta odrzucona")),
                         Mono.just(criticJson("w1", "REJECT"))
                 );
@@ -153,7 +169,10 @@ class JokeOrchestratorTest {
     @Test
     void noSuitablePunchlineEndsStreamWithError() {
         when(mockClient.call(any(), any(), anyInt(), any()))
-                .thenReturn(Mono.just("{\"status\":\"NO_SUITABLE_PUNCHLINE\",\"proposals\":[]}"));
+                .thenReturn(
+                        analyzerJson(),
+                        Mono.just("{\"status\":\"NO_SUITABLE_PUNCHLINE\",\"proposals\":[]}")
+                );
 
         StepVerifier.create(orchestrator.generate(REQUEST))
                 .expectErrorMatches(e -> e.getMessage().contains("NO_SUITABLE_PUNCHLINE"))
@@ -163,7 +182,10 @@ class JokeOrchestratorTest {
     @Test
     void writerCallFailureEndsStreamWithError() {
         when(mockClient.call(any(), any(), anyInt(), any()))
-                .thenReturn(Mono.error(new LlmClient.LlmCallException("Writer failed")));
+                .thenReturn(
+                        analyzerJson(),
+                        Mono.error(new LlmClient.LlmCallException("Writer failed"))
+                );
 
         StepVerifier.create(orchestrator.generate(REQUEST))
                 .expectError(LlmClient.LlmCallException.class)
@@ -174,6 +196,7 @@ class JokeOrchestratorTest {
     void criticCallFailureEndsStreamWithError() {
         when(mockClient.call(any(), any(), anyInt(), any()))
                 .thenReturn(
+                        analyzerJson(),
                         Mono.just(writerOkJson("Puenta")),
                         Mono.error(new LlmClient.LlmCallException("Critic failed"))
                 );
@@ -187,6 +210,7 @@ class JokeOrchestratorTest {
     void doctorCallFailureEndsStreamWithError() {
         when(mockClient.call(any(), any(), anyInt(), any()))
                 .thenReturn(
+                        analyzerJson(),
                         Mono.just(writerOkJson("Puenta")),
                         Mono.just(criticJson("w1", "REVISE")),
                         Mono.error(new LlmClient.LlmCallException("Doctor failed"))
@@ -220,6 +244,7 @@ class JokeOrchestratorTest {
 
         when(mockClient.call(any(), any(), anyInt(), any()))
                 .thenReturn(
+                        analyzerJson(),
                         Mono.just(writerResp),
                         Mono.just(criticResp)
                 );
@@ -236,6 +261,7 @@ class JokeOrchestratorTest {
     void emitsAsFluxInOrder() {
         when(mockClient.call(any(), any(), anyInt(), any()))
                 .thenReturn(
+                        analyzerJson(),
                         Mono.just(writerOkJson("A", "B", "C")),
                         Mono.just(criticJson("w1", "ACCEPT", "w2", "ACCEPT", "w3", "ACCEPT"))
                 );
@@ -253,6 +279,7 @@ class JokeOrchestratorTest {
     void doctorDiscardsAreExcludedFromResult() {
         when(mockClient.call(any(), any(), anyInt(), any()))
                 .thenReturn(
+                        analyzerJson(),
                         Mono.just(writerOkJson("Puenta do odrzucenia")),
                         Mono.just(criticJson("w1", "REVISE")),
                         Mono.just(doctorDiscardJson("w1"))
@@ -269,6 +296,7 @@ class JokeOrchestratorTest {
     void mixedAcceptAndReviseProducesCorrectResults() {
         when(mockClient.call(any(), any(), anyInt(), any()))
                 .thenReturn(
+                        analyzerJson(),
                         Mono.just(writerOkJson("Zaakceptowana", "Do rewizji")),
                         Mono.just(criticJson("w1", "ACCEPT", "w2", "REVISE")),
                         Mono.just(doctorOkJson("w2", "shorter", "Shorter version",
@@ -285,7 +313,10 @@ class JokeOrchestratorTest {
     @Test
     void emptyWriterProposalsEndsWithError() {
         when(mockClient.call(any(), any(), anyInt(), any()))
-                .thenReturn(Mono.just("{\"status\":\"OK\",\"proposals\":[]}"));
+                .thenReturn(
+                        analyzerJson(),
+                        Mono.just("{\"status\":\"OK\",\"proposals\":[]}")
+                );
 
         StepVerifier.create(orchestrator.generate(REQUEST))
                 .expectErrorMatches(e -> e.getMessage().contains("no proposals"))
@@ -296,6 +327,7 @@ class JokeOrchestratorTest {
     void doctorFallsBackToFirstVersionWhenNoStrongerSurprise() {
         when(mockClient.call(any(), any(), anyInt(), any()))
                 .thenReturn(
+                        analyzerJson(),
                         Mono.just(writerOkJson("Original")),
                         Mono.just(criticJson("w1", "REVISE")),
                         Mono.just(doctorOkJson("w1", "shorter", "Shorter version"))
@@ -311,6 +343,7 @@ class JokeOrchestratorTest {
     void doctorNotCalledWhenNoRevisals() {
         when(mockClient.call(any(), any(), anyInt(), any()))
                 .thenReturn(
+                        analyzerJson(),
                         Mono.just(writerOkJson("Puenta")),
                         Mono.just(criticJson("w1", "REJECT"))
                 );
@@ -320,8 +353,8 @@ class JokeOrchestratorTest {
                 .expectError(JokeOrchestrator.NoUsablePunchlineException.class)
                 .verify();
 
-        // Only Writer and Critic called — Doctor not called (no REVISE items)
-        verify(mockClient, org.mockito.Mockito.times(2)).call(any(), any(), anyInt(), any());
+        // Analyzer, Writer and Critic called — Doctor not called (no REVISE items)
+        verify(mockClient, org.mockito.Mockito.times(3)).call(any(), any(), anyInt(), any());
     }
 
     @Test
@@ -347,11 +380,47 @@ class JokeOrchestratorTest {
                 + "]}";
 
         when(mockClient.call(any(), any(), anyInt(), any()))
-                .thenReturn(Mono.just(writerResp), Mono.just(criticResp));
+                .thenReturn(
+                        analyzerJson(),
+                        Mono.just(writerResp),
+                        Mono.just(criticResp)
+                );
 
         StepVerifier.create(orchestrator.generate(REQUEST))
                 .consumeNextWith(first -> assertThat(first.text()).isEqualTo("Puenta mocna"))
                 .consumeNextWith(second -> assertThat(second.text()).isEqualTo("Puenta slaba"))
                 .verifyComplete();
+    }
+
+    @Test
+    void analyzerFailureContinuesPipelineWithoutAnalysis() {
+        when(mockClient.call(any(), any(), anyInt(), any()))
+                .thenReturn(
+                        Mono.error(new LlmClient.LlmCallException("Analyzer failed")),
+                        Mono.just(writerOkJson("Puenta bez analizy")),
+                        Mono.just(criticJson("w1", "ACCEPT"))
+                );
+
+        // Pipeline continues despite analyzer failure — result is produced normally
+        StepVerifier.create(orchestrator.generate(REQUEST))
+                .consumeNextWith(e -> assertThat(e.text()).isEqualTo("Puenta bez analizy"))
+                .verifyComplete();
+    }
+
+    @Test
+    void analyzerCalledExactlyOncePerGeneration() {
+        when(mockClient.call(any(), any(), anyInt(), any()))
+                .thenReturn(
+                        analyzerJson(),
+                        Mono.just(writerOkJson("Puenta")),
+                        Mono.just(criticJson("w1", "ACCEPT"))
+                );
+
+        StepVerifier.create(orchestrator.generate(REQUEST))
+                .expectNextCount(1)
+                .verifyComplete();
+
+        verify(mockClient, org.mockito.Mockito.times(1))
+                .call(eq(JokeAnalyzerRole.SYSTEM_PROMPT), any(), anyInt(), any());
     }
 }

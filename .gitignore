@@ -1,6 +1,9 @@
 # Secrets
 .env
 
+# Working reference docs (not part of repo)
+.ai-docs-reference/
+
 # Build output
 target/
 

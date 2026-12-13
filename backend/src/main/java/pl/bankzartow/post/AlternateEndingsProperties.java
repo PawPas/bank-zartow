@@ -15,7 +15,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 public record AlternateEndingsProperties(
         @DefaultValue("5") int maxCount,
         @DefaultValue("280") int maxLength,
-        @DefaultValue("150s") Duration timeout,
+        @DefaultValue("165s") Duration timeout,
         @DefaultValue("3") int mockCount,
         @DefaultValue("150ms") Duration mockInterval,
         @DefaultValue("10s") Duration heartbeatInterval) {

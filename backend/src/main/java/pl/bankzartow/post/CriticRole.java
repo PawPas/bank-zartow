@@ -49,7 +49,8 @@ class CriticRole {
             + "Dla każdej puenty zwróć: Oceny cząstkowe. Zwięzłe uzasadnienie. Najmocniejszy element. Największe słabości. Konkretne wskazówki do poprawy. Decyzję: ACCEPT, REVISE lub REJECT.\n"
             + "Jeżeli puenta nie pasuje do wstępu lub zawiera fundamentalny błąd logiczny, nie akceptuj jej niezależnie od pozostałych ocen.\n"
             + "Nie zakładaj, że każda puenta musi być możliwa do uratowania.\n"
-            + "Zwróć wyłącznie dane zgodne ze schematem JSON.";
+            + "Zwróć wyłącznie dane zgodne ze schematem JSON.\n"
+            + "Analiza wstępna jest materiałem pomocniczym — jeśli jest błędna lub nietrafna, zignoruj ją i oceniaj na podstawie wstępu i puenty.";
 
     private final LlmClient client;
 
@@ -58,7 +59,8 @@ class CriticRole {
     }
 
     Mono<CriticResponse> evaluate(AlternateEndingsRequest request,
-                                   List<WriterRole.WriterProposal> proposals) {
+                                   List<WriterRole.WriterProposal> proposals,
+                                   JokeAnalyzerRole.JokeAnalysis analysis) {
         StringBuilder sb = new StringBuilder();
         sb.append("Wstęp żartu: ").append(request.intro()).append("\n\n");
         sb.append("Oceń następujące propozycje puent:\n");
@@ -72,6 +74,14 @@ class CriticRole {
                 + "\"oryginalnosc\":0,\"naturalnosc\":0,\"rytm\":0},"
                 + "\"composite\":0.0,\"justification\":\"\",\"strongest\":\"\","
                 + "\"weaknesses\":\"\",\"suggestions\":\"\",\"decision\":\"ACCEPT|REVISE|REJECT\"}]}");
+        if (analysis != null) {
+            try {
+                sb.append("\nAnaliza kontekstu (materiał pomocniczy, nie wiążący):\n");
+                sb.append(LlmClient.JSON_MAPPER.writeValueAsString(analysis));
+            } catch (Exception ignored) {
+                // Serialization of analysis unexpectedly failed — proceed without it
+            }
+        }
         return client.call(SYSTEM_PROMPT, sb.toString(), MAX_TOKENS, THINKING)
                 .map(CriticRole::parseResponse);
     }

@@ -8,6 +8,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.reactive.function.client.WebClient;
 
+import java.time.Duration;
+
 /**
  * Wires the alternate-endings core.
  *
@@ -45,8 +47,10 @@ public class PostConfiguration {
         WebClient webClient = WebClient.builder()
                 .baseUrl(properties.baseUrl())
                 .build();
-        LlmClient llmClient = new LlmClient(webClient, apiKey, properties.model(), properties.apiVersion());
-        return new JokeOrchestrator(llmClient);
+        LlmClient mainClient = new LlmClient(webClient, apiKey, properties.model(), properties.apiVersion());
+        LlmClient analyzerClient = new LlmClient(webClient, apiKey, properties.model(),
+                properties.apiVersion(), Duration.ofSeconds(15));
+        return new JokeOrchestrator(mainClient, analyzerClient);
     }
 
     @Bean
