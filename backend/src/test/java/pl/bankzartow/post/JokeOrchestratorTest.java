@@ -22,7 +22,8 @@ import static org.mockito.Mockito.when;
  *
  * The same mock is passed for both the analyzer client and the main client so that
  * sequential thenReturn stubs cover all roles in pipeline order:
- * Analyzer (1st call) → Writer (2nd) → Critic (3rd) → Doctor (4th, if needed).
+ * Analyzer (1st call) → Writer (2nd) → Critic1 (3rd) → Doctor (4th, if needed)
+ * → Critic2/re-review (5th, only when Doctor produced usable versions).
  */
 @ExtendWith(MockitoExtension.class)
 class JokeOrchestratorTest {
@@ -96,6 +97,31 @@ class JokeOrchestratorTest {
                 + "\"decision\":\"" + decision + "\"}]}";
     }
 
+    /** Builds one review object (not wrapped in {"reviews":[...]}) with uniform scores. */
+    private static String criticReviewJson(String id, String decision, int uniformScore) {
+        return "{\"id\":\"" + id + "\","
+                + "\"scores\":{\"potencjal_komediowy\":" + uniformScore
+                + ",\"zaskoczenie\":" + uniformScore
+                + ",\"spojnosc\":" + uniformScore
+                + ",\"oryginalnosc\":" + uniformScore
+                + ",\"naturalnosc\":" + uniformScore
+                + ",\"rytm\":" + uniformScore + "},"
+                + "\"composite\":0.0,\"justification\":\"ok\",\"strongest\":\"s\","
+                + "\"weaknesses\":\"w\",\"suggestions\":\"s\","
+                + "\"decision\":\"" + decision + "\"}";
+    }
+
+    /** Wraps one or more review objects into a full Critic JSON response. */
+    private static String criticJsonMultiple(String... reviewObjects) {
+        StringBuilder sb = new StringBuilder("{\"reviews\":[");
+        for (int i = 0; i < reviewObjects.length; i++) {
+            if (i > 0) sb.append(",");
+            sb.append(reviewObjects[i]);
+        }
+        sb.append("]}");
+        return sb.toString();
+    }
+
     private static String doctorOkJson(String proposalId, String... versions) {
         StringBuilder sb = new StringBuilder("{\"results\":[{\"status\":\"OK\",\"id\":\"")
                 .append(proposalId).append("\",\"versions\":[");
@@ -130,7 +156,7 @@ class JokeOrchestratorTest {
                 .expectNextCount(2)
                 .verifyComplete();
 
-        // Doctor should NOT be called when all proposals are ACCEPT
+        // Doctor should NOT be called when all proposals are ACCEPT; second Critic neither
         verify(mockClient, org.mockito.Mockito.times(3)).call(any(), any(), anyInt(), any());
     }
 
@@ -141,13 +167,17 @@ class JokeOrchestratorTest {
                         analyzerJson(),
                         Mono.just(writerOkJson("Puenta pierwsza")),
                         Mono.just(criticJson("w1", "REVISE")),
-                        Mono.just(doctorOkJson("w1", "stronger_surprise", "Poprawiona puenta"))
+                        Mono.just(doctorOkJson("w1", "stronger_surprise", "Poprawiona puenta")),
+                        Mono.just(criticJson("w1::stronger_surprise", "ACCEPT"))
                 );
 
         StepVerifier.create(orchestrator.generate(REQUEST))
                 .consumeNextWith(ending ->
                         assertThat(ending.text()).isEqualTo("Poprawiona puenta"))
                 .verifyComplete();
+
+        // Analyzer + Writer + Critic1 + Doctor + Critic2(re-review) = 5 calls
+        verify(mockClient, org.mockito.Mockito.times(5)).call(any(), any(), anyInt(), any());
     }
 
     @Test
@@ -285,29 +315,41 @@ class JokeOrchestratorTest {
                         Mono.just(doctorDiscardJson("w1"))
                 );
 
-        // The single REVISE proposal is DISCARDed by the Doctor → final list empty →
-        // error instead of silent empty completion.
+        // The single REVISE proposal is DISCARDed by the Doctor → syntheticCandidates empty
+        // → second Critic not called → final list empty → error.
         StepVerifier.create(orchestrator.generate(REQUEST))
                 .expectError(JokeOrchestrator.NoUsablePunchlineException.class)
                 .verify();
+
+        // Doctor DISCARD → no syntheticCandidates → second Critic skipped: 4 calls total
+        verify(mockClient, org.mockito.Mockito.times(4)).call(any(), any(), anyInt(), any());
     }
 
     @Test
     void mixedAcceptAndReviseProducesCorrectResults() {
+        // Doctor returns two versions; re-review gives stronger_surprise higher composite
+        // so it beats the shorter version.
+        String reReviewResp = criticJsonMultiple(
+                criticReviewJson("w2::shorter", "ACCEPT", 5),          // composite 5.0
+                criticReviewJson("w2::stronger_surprise", "ACCEPT", 9)  // composite 9.0
+        );
+
         when(mockClient.call(any(), any(), anyInt(), any()))
                 .thenReturn(
                         analyzerJson(),
                         Mono.just(writerOkJson("Zaakceptowana", "Do rewizji")),
                         Mono.just(criticJson("w1", "ACCEPT", "w2", "REVISE")),
                         Mono.just(doctorOkJson("w2", "shorter", "Shorter version",
-                                "stronger_surprise", "Surprise version"))
+                                "stronger_surprise", "Surprise version")),
+                        Mono.just(reReviewResp)
                 );
 
-        // Doctor returns stronger_surprise variant — that should be chosen
         StepVerifier.create(orchestrator.generate(REQUEST))
                 .consumeNextWith(e -> assertThat(e.text()).isIn("Zaakceptowana", "Surprise version"))
                 .consumeNextWith(e -> assertThat(e.text()).isIn("Zaakceptowana", "Surprise version"))
                 .verifyComplete();
+
+        verify(mockClient, org.mockito.Mockito.times(5)).call(any(), any(), anyInt(), any());
     }
 
     @Test
@@ -324,19 +366,23 @@ class JokeOrchestratorTest {
     }
 
     @Test
-    void doctorFallsBackToFirstVersionWhenNoStrongerSurprise() {
+    void doctorSingleVersionSelectedByReReview() {
+        // Doctor returns only one version (no stronger_surprise); second Critic evaluates it
+        // and accepts it — that is the final result.
         when(mockClient.call(any(), any(), anyInt(), any()))
                 .thenReturn(
                         analyzerJson(),
                         Mono.just(writerOkJson("Original")),
                         Mono.just(criticJson("w1", "REVISE")),
-                        Mono.just(doctorOkJson("w1", "shorter", "Shorter version"))
+                        Mono.just(doctorOkJson("w1", "shorter", "Shorter version")),
+                        Mono.just(criticJson("w1::shorter", "ACCEPT"))
                 );
 
-        // No stronger_surprise — should fallback to first version: "Shorter version"
         StepVerifier.create(orchestrator.generate(REQUEST))
                 .consumeNextWith(e -> assertThat(e.text()).isEqualTo("Shorter version"))
                 .verifyComplete();
+
+        verify(mockClient, org.mockito.Mockito.times(5)).call(any(), any(), anyInt(), any());
     }
 
     @Test
@@ -422,5 +468,110 @@ class JokeOrchestratorTest {
 
         verify(mockClient, org.mockito.Mockito.times(1))
                 .call(eq(JokeAnalyzerRole.SYSTEM_PROMPT), any(), anyInt(), any());
+    }
+
+    // ---- New tests for Doctor re-review (T-031) ----
+
+    @Test
+    void doctorReReviewFreshScoreDrivesOrdering() {
+        // w1 ACCEPT composite 8.0, w2 REVISE composite 7.0 (old code would use 7.0 as proxy).
+        // Doctor improves w2 → re-review gives composite 9.0 (fresh score).
+        // New code: w2 (9.0) sorted before w1 (8.0).
+        // Old code: w2 (7.0 stale) sorted after w1 (8.0) — wrong.
+        String writerResp = "{\"status\":\"OK\",\"proposals\":["
+                + "{\"id\":\"w1\",\"text\":\"Puenta z w1\",\"technique\":\"irony\",\"selfScore\":8},"
+                + "{\"id\":\"w2\",\"text\":\"Puenta z w2\",\"technique\":\"absurd\",\"selfScore\":8}"
+                + "]}";
+        String firstCriticResp = criticJsonMultiple(
+                criticReviewJson("w1", "ACCEPT", 8),   // composite 8.0
+                criticReviewJson("w2", "REVISE", 7)    // composite 7.0
+        );
+        String reReviewResp = criticJsonMultiple(
+                criticReviewJson("w2::stronger_surprise", "ACCEPT", 9)  // fresh composite 9.0
+        );
+
+        when(mockClient.call(any(), any(), anyInt(), any()))
+                .thenReturn(
+                        analyzerJson(),
+                        Mono.just(writerResp),
+                        Mono.just(firstCriticResp),
+                        Mono.just(doctorOkJson("w2", "stronger_surprise", "Poprawiona w2")),
+                        Mono.just(reReviewResp)
+                );
+
+        StepVerifier.create(orchestrator.generate(REQUEST))
+                .consumeNextWith(first -> assertThat(first.text()).isEqualTo("Poprawiona w2"))
+                .consumeNextWith(second -> assertThat(second.text()).isEqualTo("Puenta z w1"))
+                .verifyComplete();
+
+        verify(mockClient, org.mockito.Mockito.times(5)).call(any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void doctorReReviewRejectAllVariantsOmitsItem() {
+        // w1 ACCEPT, w2 REVISE → Doctor OK → re-review REJECTs all w2 variants.
+        // Expected: only w1 appears in final result (w2 doctor version dropped entirely).
+        when(mockClient.call(any(), any(), anyInt(), any()))
+                .thenReturn(
+                        analyzerJson(),
+                        Mono.just(writerOkJson("Zaakceptowana", "Do rewizji")),
+                        Mono.just(criticJson("w1", "ACCEPT", "w2", "REVISE")),
+                        Mono.just(doctorOkJson("w2", "shorter", "Shorter version")),
+                        Mono.just(criticJson("w2::shorter", "REJECT"))
+                );
+
+        StepVerifier.create(orchestrator.generate(REQUEST))
+                .consumeNextWith(e -> assertThat(e.text()).isEqualTo("Zaakceptowana"))
+                .verifyComplete();
+
+        verify(mockClient, org.mockito.Mockito.times(5)).call(any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void doctorReReviewPicksHighestCompositeVariant() {
+        // Doctor returns 3 variants; re-review assigns different composites:
+        // shorter=5.0, stronger_surprise=9.0, different_mechanism=7.0.
+        // Expected: stronger_surprise wins by composite, NOT by heuristic name preference.
+        String reReviewResp = criticJsonMultiple(
+                criticReviewJson("w1::shorter", "ACCEPT", 5),              // composite 5.0
+                criticReviewJson("w1::stronger_surprise", "ACCEPT", 9),    // composite 9.0
+                criticReviewJson("w1::different_mechanism", "ACCEPT", 7)   // composite 7.0
+        );
+
+        when(mockClient.call(any(), any(), anyInt(), any()))
+                .thenReturn(
+                        analyzerJson(),
+                        Mono.just(writerOkJson("Original")),
+                        Mono.just(criticJson("w1", "REVISE")),
+                        Mono.just(doctorOkJson("w1",
+                                "shorter", "Krótsza wersja",
+                                "stronger_surprise", "Silniejsze zaskoczenie",
+                                "different_mechanism", "Inny mechanizm")),
+                        Mono.just(reReviewResp)
+                );
+
+        StepVerifier.create(orchestrator.generate(REQUEST))
+                .consumeNextWith(e -> assertThat(e.text()).isEqualTo("Silniejsze zaskoczenie"))
+                .verifyComplete();
+
+        verify(mockClient, org.mockito.Mockito.times(5)).call(any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void noReviseItemsSkipsSecondCriticCall() {
+        // Mix of ACCEPT and REJECT — no REVISE items → Doctor not called, second Critic not called.
+        when(mockClient.call(any(), any(), anyInt(), any()))
+                .thenReturn(
+                        analyzerJson(),
+                        Mono.just(writerOkJson("Zaakceptowana", "Odrzucona")),
+                        Mono.just(criticJson("w1", "ACCEPT", "w2", "REJECT"))
+                );
+
+        StepVerifier.create(orchestrator.generate(REQUEST))
+                .consumeNextWith(e -> assertThat(e.text()).isEqualTo("Zaakceptowana"))
+                .verifyComplete();
+
+        // Analyzer + Writer + Critic1 only — no Doctor, no second Critic
+        verify(mockClient, org.mockito.Mockito.times(3)).call(any(), any(), anyInt(), any());
     }
 }
