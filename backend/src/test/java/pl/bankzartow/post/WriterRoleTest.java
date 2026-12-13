@@ -173,8 +173,8 @@ class WriterRoleTest {
     // ---- SYSTEM_PROMPT: content checks ----
 
     @Test
-    void systemPromptSpecifiesMaxTenProposals() {
-        assertThat(WriterRole.SYSTEM_PROMPT).contains("maksymalnie 10");
+    void systemPromptLimitsToThreeBestProposals() {
+        assertThat(WriterRole.SYSTEM_PROMPT).contains("maksymalnie trzy");
     }
 
     @Test
@@ -183,15 +183,8 @@ class WriterRoleTest {
     }
 
     @Test
-    void systemPromptRequiresUniqueTechniques() {
-        assertThat(WriterRole.SYSTEM_PROMPT).contains("unikalną techniką");
-    }
-
-    @Test
-    void systemPromptContainsFewShotExamples() {
-        assertThat(WriterRole.SYSTEM_PROMPT).contains("PRZYKŁAD 1");
-        assertThat(WriterRole.SYSTEM_PROMPT).contains("PRZYKŁAD 2");
-        assertThat(WriterRole.SYSTEM_PROMPT).contains("PRZYKŁAD 3");
+    void systemPromptDoesNotForceProposalCount() {
+        assertThat(WriterRole.SYSTEM_PROMPT).contains("Nie wymuszaj liczby propozycji");
     }
 
     // ---- parseResponse: invalid JSON ----
