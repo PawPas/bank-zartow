@@ -92,7 +92,15 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
                                     new NoUsablePunchlineException("Writer returned no proposals"));
                         }
                         if (!criticEnabled) {
+                            // Critic disabled (testing): rank by the Writer's own selfScore
+                            // (highest first) instead of generation order, and cap at 3 so
+                            // downstream AlternateEndingsService.maxCount (default 5) is never
+                            // exceeded — avoids emitting a few good proposals followed by a
+                            // trailing LimitExceeded error event.
                             List<AlternateEnding> results = wr.proposals().stream()
+                                    .sorted(Comparator.comparingInt(
+                                            WriterRole.WriterProposal::selfScore).reversed())
+                                    .limit(3)
                                     .map(p -> new AlternateEnding(p.text()))
                                     .toList();
                             return Mono.just(results);
