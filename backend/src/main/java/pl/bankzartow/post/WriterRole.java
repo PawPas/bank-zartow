@@ -53,14 +53,24 @@ class WriterRole {
         this.client = Objects.requireNonNull(client, "client");
     }
 
-    Mono<WriterResponse> generate(AlternateEndingsRequest request) {
-        String userMessage = "Wstęp żartu: " + request.intro() + "\n"
-                + "Oryginalna puenta: " + request.originalEnding() + "\n\n"
-                + "Zaproponuj alternatywne puenty zgodnie z instrukcjami. "
-                + "Zwróć wyłącznie JSON w formacie: "
-                + "{\"status\":\"OK\",\"proposals\":[{\"id\":\"w1\",\"text\":\"...\",\"technique\":\"...\",\"selfScore\":<int 1-10>}]} "
-                + "lub {\"status\":\"NO_SUITABLE_PUNCHLINE\",\"proposals\":[]}";
-        return client.call(SYSTEM_PROMPT, userMessage, MAX_TOKENS, THINKING)
+    Mono<WriterResponse> generate(AlternateEndingsRequest request,
+                                   JokeAnalyzerRole.JokeAnalysis analysis) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Wstęp żartu: ").append(request.intro()).append("\n");
+        sb.append("Oryginalna puenta: ").append(request.originalEnding()).append("\n\n");
+        sb.append("Zaproponuj alternatywne puenty zgodnie z instrukcjami. ");
+        sb.append("Zwróć wyłącznie JSON w formacie: ");
+        sb.append("{\"status\":\"OK\",\"proposals\":[{\"id\":\"w1\",\"text\":\"...\",\"technique\":\"...\",\"selfScore\":<int 1-10>}]} ");
+        sb.append("lub {\"status\":\"NO_SUITABLE_PUNCHLINE\",\"proposals\":[]}");
+        if (analysis != null) {
+            try {
+                sb.append("\nAnaliza kontekstu (materiał pomocniczy, nie wiążący):\n");
+                sb.append(LlmClient.JSON_MAPPER.writeValueAsString(analysis));
+            } catch (Exception ignored) {
+                // Serialization of analysis unexpectedly failed — proceed without it
+            }
+        }
+        return client.call(SYSTEM_PROMPT, sb.toString(), MAX_TOKENS, THINKING)
                 .map(WriterRole::parseResponse);
     }
 

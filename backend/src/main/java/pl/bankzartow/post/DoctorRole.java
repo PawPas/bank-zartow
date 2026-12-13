@@ -35,7 +35,8 @@ class DoctorRole {
      * The user message lists each proposal+review; the response is {"results":[...]}.
      */
     Mono<List<DoctorResult>> reviseAll(AlternateEndingsRequest request,
-                                        List<ReviseItem> items) {
+                                        List<ReviseItem> items,
+                                        JokeAnalyzerRole.JokeAnalysis analysis) {
         if (items.isEmpty()) {
             return Mono.just(List.of());
         }
@@ -53,6 +54,14 @@ class DoctorRole {
         sb.append("Zwróć wyniki jako JSON: {\"results\":[{\"status\":\"OK|DISCARD\","
                 + "\"id\":\"w1\",\"versions\":[{\"variant\":\"shorter|stronger_surprise|different_mechanism\","
                 + "\"text\":\"...\"}]}]}");
+        if (analysis != null) {
+            try {
+                sb.append("\nAnaliza kontekstu (materiał pomocniczy, nie wiążący):\n");
+                sb.append(LlmClient.JSON_MAPPER.writeValueAsString(analysis));
+            } catch (Exception ignored) {
+                // Serialization of analysis unexpectedly failed — proceed without it
+            }
+        }
         return client.call(SYSTEM_PROMPT, sb.toString(), MAX_TOKENS, THINKING)
                 .map(DoctorRole::parseBatchedResponse);
     }
