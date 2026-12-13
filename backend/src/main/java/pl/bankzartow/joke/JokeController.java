@@ -1,6 +1,7 @@
 package pl.bankzartow.joke;
 
 import jakarta.validation.Valid;
+import java.security.Principal;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -37,8 +38,8 @@ public class JokeController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public JokeResponse create(@Valid @RequestBody JokeCreateRequest request) {
-        return JokeResponse.from(service.create(request.content()));
+    public JokeResponse create(@Valid @RequestBody JokeCreateRequest request, Principal principal) {
+        return JokeResponse.from(service.create(request.content(), principal.getName()));
     }
 
     @GetMapping
@@ -72,8 +73,8 @@ public class JokeController {
     @PostMapping("/{id}/punchlines")
     @ResponseStatus(HttpStatus.CREATED)
     public JokeDetail addPunchline(@PathVariable long id,
-            @Valid @RequestBody AddPunchlineRequest request) {
-        return punchlineService.addPunchline(id, request.content(), request.version());
+            @Valid @RequestBody AddPunchlineRequest request, Principal principal) {
+        return punchlineService.addPunchline(id, request.content(), request.version(), principal.getName());
     }
 
     /**
