@@ -1,7 +1,7 @@
 # SCOPE: Bank żartów (pilot)
 
 Status: **do zatwierdzenia** (bramka 1)
-Wersja: 0.6, 2026-12-13 (dodano epik E-AR wg briefu właściciela `docs/bank-zartow-brief-v1.1-single-user.txt`, zweryfikowanego wobec kodu przez niezależną analizę Opusa; decyzje D-AR-1..6 podjęte przez właściciela 2026-12-13)
+Wersja: 0.6, 2026-12-13 (dodano epik E-AR wg briefu właściciela `docs/bank-zartow-brief-v1.1-single-user.txt`, zweryfikowanego wobec kodu przez niezależną analizę Opusa; decyzje D-AR-1..6 podjęte przez właściciela 2026-12-13, zapis wykonany mechanicznie na jego zlecenie)
 Wersja poprzednia: 0.5, 2026-11-28 (dodano epik E-ML wg zaakceptowanej propozycji `docs/MAGIC-LINK-SCOPE-PROPOSAL.md`; decyzja właściciela D-ML1 z 2026-11-28, zapis wykonany mechanicznie na jego zlecenie)
 Wersja poprzednia: 0.4, 2026-11-02 (dodano epik E-RX jako rozszerzenie E2, autoryzowane przez właściciela)
 
@@ -182,7 +182,7 @@ Rozbudowa Banku żartów o trwały, oceniany katalog kandydatów (snapshoty wst�
 AI i ręczne), prywatną Arenę porównań parami (MVP: tylko `ARENA_JOKES`, pełne żarty) i
 indywidualny ranking Elo. Oparte na `docs/bank-zartow-brief-v1.1-single-user.txt`
 (brief właściciela) i jego weryfikacji wobec realnego kodu. Realizują go taski
-T-037..T-050 (wszystkie `manual_review: true` poza T-041, T-045, T-048, T-050).
+T-037..T-050 (wszystkie `manual_review: true` poza T-041, T-045, T-047, T-048, T-050).
 
 Decyzje właściciela obowiązujące ten epik:
 - D-AR-1: `owner_user_id` = `Principal.getName()` (e-mail magic-link), bez nowego systemu
