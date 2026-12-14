@@ -2,7 +2,7 @@
 id: T-038
 epic: E-AR
 title: Persystencja propozycji AI przy generowaniu (candidateId w SSE)
-status: todo
+status: done
 depends_on: [T-037]
 manual_review: true
 ---
