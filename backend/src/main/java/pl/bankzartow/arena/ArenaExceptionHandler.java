@@ -19,4 +19,21 @@ class ArenaExceptionHandler {
         problem.setTitle("Nie znaleziono kandydata");
         return problem;
     }
+
+    @ExceptionHandler(NoPairsAvailableException.class)
+    ProblemDetail handleNoPairsAvailable(NoPairsAvailableException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.NOT_FOUND, "Brak wystarczającej liczby kandydatów do pojedynku.");
+        problem.setTitle("Brak par");
+        problem.setProperty("code", "NO_PAIRS_AVAILABLE");
+        return problem;
+    }
+
+    @ExceptionHandler(UnsupportedArenaModeException.class)
+    ProblemDetail handleUnsupportedMode(UnsupportedArenaModeException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST, "Tryb areny nie jest obsługiwany w tej wersji. Użyj ARENA_JOKES.");
+        problem.setTitle("Nieobsługiwany tryb areny");
+        return problem;
+    }
 }
