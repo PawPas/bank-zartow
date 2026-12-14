@@ -1,0 +1,298 @@
+package pl.bankzartow.arena;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import pl.bankzartow.TestcontainersConfiguration;
+import pl.bankzartow.auth.AuthTestFixtures;
+import pl.bankzartow.auth.GateFullPrerequisitesConfiguration;
+import pl.bankzartow.auth.LoginTokenService;
+
+/**
+ * Integration tests for POST /api/arena/duels/{duelId}/vote (task T-042).
+ * Covers atomicity, idempotency, authorization, and all ComparisonResult branches.
+ */
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+@Import({TestcontainersConfiguration.class, GateFullPrerequisitesConfiguration.class})
+class VoteIT {
+
+    private static final Instant NOW = Instant.parse("2026-12-14T10:00:00Z");
+    private static final String OWNER = AuthTestFixtures.EMAIL;
+    private static final String OTHER_OWNER = "other@example.test";
+    private static final String SCOPE = "pl-jokes-v1";
+    private static final String RATING_VERSION = "elo-v1";
+
+    @LocalServerPort
+    private int port;
+
+    @Autowired
+    private JokeCandidateRepository candidateRepository;
+    @Autowired
+    private JokeComparisonRepository comparisonRepository;
+    @Autowired
+    private UserJokeRatingRepository ratingRepository;
+    @Autowired
+    private LoginTokenService tokenService;
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        AuthTestFixtures.registerMagicLinkProperties(registry);
+        registry.add("app.magic-link.rate.confirm-ip-max", () -> "1000");
+        registry.add("app.magic-link.rate.issue-ip-max", () -> "1000");
+        registry.add("app.magic-link.rate.issue-address-max", () -> "1000");
+        registry.add("app.post.anthropic.enabled", () -> "false");
+    }
+
+    @BeforeEach
+    void clearData() {
+        ratingRepository.deleteAll();
+        comparisonRepository.deleteAll();
+        candidateRepository.deleteAll();
+    }
+
+    private ArenaHttpClient authenticatedClient() throws Exception {
+        ArenaHttpClient http = new ArenaHttpClient(port);
+        http.loginViaMagicLink(tokenService.issue().token());
+        return http;
+    }
+
+    private long createCandidate(String owner) {
+        JokeCandidate c = new JokeCandidate(
+                owner, null, "group-test",
+                "Setup testu", "Puenta testu",
+                "pl", CandidateOrigin.USER_CREATED,
+                CandidateVisibility.PRIVATE, CandidateStatus.GENERATED,
+                null, null, null, null, NOW);
+        return candidateRepository.saveAndFlush(c).getId();
+    }
+
+    private long createCandidateB(String owner) {
+        JokeCandidate c = new JokeCandidate(
+                owner, null, "group-test",
+                "Setup B", "Puenta B",
+                "pl", CandidateOrigin.USER_CREATED,
+                CandidateVisibility.PRIVATE, CandidateStatus.GENERATED,
+                null, null, null, null, NOW);
+        return candidateRepository.saveAndFlush(c).getId();
+    }
+
+    private String voteBody(long aId, long bId, String result) {
+        return "{\"candidateAId\":" + aId + ",\"candidateBId\":" + bId
+                + ",\"result\":\"" + result + "\"}";
+    }
+
+    // -------------------------------------------------------------------------
+    // Elo update: A_WINS from 1500 vs 1500 → 1516 / 1484
+
+    @Test
+    void aWinsUpdatesEloFrom1500to1516And1484() throws Exception {
+        long aId = createCandidate(OWNER);
+        long bId = createCandidateB(OWNER);
+        UUID duelId = UUID.randomUUID();
+        ArenaHttpClient http = authenticatedClient();
+
+        int status = http.postJson("/api/arena/duels/" + duelId + "/vote",
+                voteBody(aId, bId, "A_WINS")).statusCode();
+
+        assertThat(status).isEqualTo(204);
+        UserJokeRating ratingA = ratingRepository
+                .findByOwnerUserIdAndRankingScopeAndCandidateId(OWNER, SCOPE, aId).orElseThrow();
+        UserJokeRating ratingB = ratingRepository
+                .findByOwnerUserIdAndRankingScopeAndCandidateId(OWNER, SCOPE, bId).orElseThrow();
+        assertThat(ratingA.getElo()).isEqualByComparingTo(BigDecimal.valueOf(1516.0));
+        assertThat(ratingB.getElo()).isEqualByComparingTo(BigDecimal.valueOf(1484.0));
+        assertThat(ratingA.getWins()).isEqualTo(1);
+        assertThat(ratingA.getLosses()).isZero();
+        assertThat(ratingB.getWins()).isZero();
+        assertThat(ratingB.getLosses()).isEqualTo(1);
+        assertThat(ratingA.getComparisonCount()).isEqualTo(1);
+        assertThat(ratingB.getComparisonCount()).isEqualTo(1);
+    }
+
+    // -------------------------------------------------------------------------
+    // SKIPPED → no UserJokeRating rows created, one JokeComparison with SKIPPED
+
+    @Test
+    void skippedDoesNotCreateOrUpdateAnyRating() throws Exception {
+        long aId = createCandidate(OWNER);
+        long bId = createCandidateB(OWNER);
+        UUID duelId = UUID.randomUUID();
+        ArenaHttpClient http = authenticatedClient();
+
+        int status = http.postJson("/api/arena/duels/" + duelId + "/vote",
+                voteBody(aId, bId, "SKIPPED")).statusCode();
+
+        assertThat(status).isEqualTo(204);
+        assertThat(ratingRepository.count()).isZero();
+        assertThat(comparisonRepository.findByDuelId(duelId)).isPresent();
+        assertThat(comparisonRepository.findByDuelId(duelId).get().getResult())
+                .isEqualTo(ComparisonResult.SKIPPED);
+    }
+
+    // -------------------------------------------------------------------------
+    // BOTH_UNFUNNY → negative_count++, elo unchanged (stays 1500)
+
+    @Test
+    void bothUnfunnyIncrementsNegativeCountWithoutChangingElo() throws Exception {
+        long aId = createCandidate(OWNER);
+        long bId = createCandidateB(OWNER);
+        UUID duelId = UUID.randomUUID();
+        ArenaHttpClient http = authenticatedClient();
+
+        int status = http.postJson("/api/arena/duels/" + duelId + "/vote",
+                voteBody(aId, bId, "BOTH_UNFUNNY")).statusCode();
+
+        assertThat(status).isEqualTo(204);
+        UserJokeRating ratingA = ratingRepository
+                .findByOwnerUserIdAndRankingScopeAndCandidateId(OWNER, SCOPE, aId).orElseThrow();
+        UserJokeRating ratingB = ratingRepository
+                .findByOwnerUserIdAndRankingScopeAndCandidateId(OWNER, SCOPE, bId).orElseThrow();
+        assertThat(ratingA.getElo()).isEqualByComparingTo(BigDecimal.valueOf(1500.0));
+        assertThat(ratingB.getElo()).isEqualByComparingTo(BigDecimal.valueOf(1500.0));
+        assertThat(ratingA.getNegativeCount()).isEqualTo(1);
+        assertThat(ratingB.getNegativeCount()).isEqualTo(1);
+        assertThat(ratingA.getWins()).isZero();
+        assertThat(ratingB.getWins()).isZero();
+    }
+
+    // -------------------------------------------------------------------------
+    // Retry with same duelId → second call is no-op, rating not updated twice
+
+    @Test
+    void retryWithSameDuelIdDoesNotChangeRatingSecondTime() throws Exception {
+        long aId = createCandidate(OWNER);
+        long bId = createCandidateB(OWNER);
+        UUID duelId = UUID.randomUUID();
+        ArenaHttpClient http = authenticatedClient();
+        String body = voteBody(aId, bId, "A_WINS");
+
+        http.postJson("/api/arena/duels/" + duelId + "/vote", body);
+        int secondStatus = http.postJson("/api/arena/duels/" + duelId + "/vote", body).statusCode();
+
+        assertThat(secondStatus).isEqualTo(204);
+        UserJokeRating ratingA = ratingRepository
+                .findByOwnerUserIdAndRankingScopeAndCandidateId(OWNER, SCOPE, aId).orElseThrow();
+        // Applied once: 1500 + 16 = 1516. If applied twice it would be ~1531.
+        assertThat(ratingA.getElo()).isEqualByComparingTo(BigDecimal.valueOf(1516.0));
+        assertThat(comparisonRepository.count())
+                .as("only one JokeComparison row for the same duelId")
+                .isEqualTo(1);
+    }
+
+    // -------------------------------------------------------------------------
+    // Concurrency: two parallel requests for the same duelId → one rating update
+
+    @Test
+    void concurrentRequestsWithSameDuelIdResultInOnlyOneRatingUpdate() throws Exception {
+        long aId = createCandidate(OWNER);
+        long bId = createCandidateB(OWNER);
+        UUID duelId = UUID.randomUUID();
+        String body = voteBody(aId, bId, "A_WINS");
+
+        // Two clients authenticated as the same user
+        ArenaHttpClient http1 = authenticatedClient();
+        ArenaHttpClient http2 = authenticatedClient();
+
+        CountDownLatch startGate = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(2);
+        AtomicInteger[] statusCodes = {new AtomicInteger(), new AtomicInteger()};
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        pool.submit(() -> {
+            try {
+                startGate.await();
+                statusCodes[0].set(http1.postJson("/api/arena/duels/" + duelId + "/vote", body).statusCode());
+            } catch (Exception e) {
+                statusCodes[0].set(-1);
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+        pool.submit(() -> {
+            try {
+                startGate.await();
+                statusCodes[1].set(http2.postJson("/api/arena/duels/" + duelId + "/vote", body).statusCode());
+            } catch (Exception e) {
+                statusCodes[1].set(-1);
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        startGate.countDown();
+        assertThat(doneLatch.await(10, TimeUnit.SECONDS)).isTrue();
+        pool.shutdown();
+
+        assertThat(statusCodes[0].get()).isEqualTo(204);
+        assertThat(statusCodes[1].get()).isEqualTo(204);
+
+        assertThat(comparisonRepository.count())
+                .as("exactly one JokeComparison must exist for the duelId")
+                .isEqualTo(1);
+
+        UserJokeRating ratingA = ratingRepository
+                .findByOwnerUserIdAndRankingScopeAndCandidateId(OWNER, SCOPE, aId).orElseThrow();
+        // After exactly one A_WINS from 1500 vs 1500: 1516.0
+        assertThat(ratingA.getElo()).isEqualByComparingTo(BigDecimal.valueOf(1516.0));
+        assertThat(ratingA.getComparisonCount())
+                .as("comparison counted exactly once")
+                .isEqualTo(1);
+    }
+
+    // -------------------------------------------------------------------------
+    // Authorization: vote on a candidate belonging to another owner → 404
+
+    @Test
+    void voteOnCandidateOwnedByOtherUserReturns404() throws Exception {
+        long ownCandidate = createCandidate(OWNER);
+        long otherCandidate = createCandidate(OTHER_OWNER); // different owner
+        UUID duelId = UUID.randomUUID();
+        ArenaHttpClient http = authenticatedClient();
+
+        int status = http.postJson("/api/arena/duels/" + duelId + "/vote",
+                voteBody(ownCandidate, otherCandidate, "A_WINS")).statusCode();
+
+        assertThat(status).isEqualTo(404);
+        assertThat(ratingRepository.count())
+                .as("no rating must be updated when authorization fails")
+                .isZero();
+        assertThat(comparisonRepository.count())
+                .as("no comparison must be recorded when authorization fails")
+                .isZero();
+    }
+
+    // -------------------------------------------------------------------------
+    // Authorization: unauthenticated request → 401
+
+    @Test
+    void unauthenticatedVoteReturns401() throws Exception {
+        long aId = createCandidate(OWNER);
+        long bId = createCandidateB(OWNER);
+        UUID duelId = UUID.randomUUID();
+        ArenaHttpClient anonymous = new ArenaHttpClient(port);
+        // Bootstrap CSRF cookie but do NOT log in
+        anonymous.get("/api/auth/session");
+
+        int status = anonymous.postJson("/api/arena/duels/" + duelId + "/vote",
+                voteBody(aId, bId, "A_WINS")).statusCode();
+
+        assertThat(status).isEqualTo(401);
+        assertThat(ratingRepository.count()).isZero();
+    }
+}

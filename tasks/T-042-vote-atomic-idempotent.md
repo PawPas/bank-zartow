@@ -2,7 +2,7 @@
 id: T-042
 epic: E-AR
 title: Zapis głosu atomowo, idempotentnie i z autoryzacją obiektową
-status: todo
+status: done
 depends_on: [T-040, T-041]
 manual_review: true
 ---
@@ -33,12 +33,12 @@ i tylko dla kandydatów należących do zalogowanego właściciela.
 - Cofanie głosu (poza MVP, D-AR-4).
 
 ## Kryteria akceptacji
-- [ ] test współbieżności: dwa równoległe żądania dla tego samego `duelId` → tylko jedna
+- [x] test współbieżności: dwa równoległe żądania dla tego samego `duelId` → tylko jedna
       aktualizacja ratingu się liczy
-- [ ] retry po sukcesie nie zmienia ratingu drugi raz
-- [ ] głos na kandydata innego właściciela (symulowany w teście) → odmowa, brak zmiany ratingu
-- [ ] SKIPPED nie zmienia żadnego ratingu ani licznika negatywnego
-- [ ] BOTH_UNFUNNY aktualizuje `negative_count`, nie zmienia `elo`
+- [x] retry po sukcesie nie zmienia ratingu drugi raz
+- [x] głos na kandydata innego właściciela (symulowany w teście) → odmowa, brak zmiany ratingu
+- [x] SKIPPED nie zmienia żadnego ratingu ani licznika negatywnego
+- [x] BOTH_UNFUNNY aktualizuje `negative_count`, nie zmienia `elo`
 
 ## Testy
 - Test integracyjny transakcyjności (Testcontainers), test współbieżności (dwa wątki/żądania),
