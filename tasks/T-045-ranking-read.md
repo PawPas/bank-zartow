@@ -2,7 +2,7 @@
 id: T-045
 epic: E-AR
 title: Odczyt prywatnego rankingu (GET /api/arena/rankings/me)
-status: todo
+status: done
 depends_on: [T-042]
 manual_review: false
 ---
