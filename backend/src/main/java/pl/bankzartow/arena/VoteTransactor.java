@@ -1,6 +1,5 @@
 package pl.bankzartow.arena;
 
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -14,14 +13,11 @@ import org.springframework.transaction.annotation.Transactional;
  * DataIntegrityViolationException (concurrent duplicate duelId) and treat it as an
  * idempotent success without poisoning the calling transaction.
  *
- * <p>K-factor is fixed at 32 for all votes in this service. Configurability of K is
- * out of scope for T-042.
+ * <p>Rating mutation logic lives in {@link RatingUpdater} and is shared with
+ * {@link RatingReplayService} to guarantee bit-identical results.
  */
 @Service
 class VoteTransactor {
-
-    private static final double K = 32.0;
-    private static final String RATING_ALGORITHM_VERSION = "elo-v1";
 
     private final JokeComparisonRepository comparisonRepository;
     private final UserJokeRatingRepository ratingRepository;
@@ -50,61 +46,15 @@ class VoteTransactor {
                 duelId, ownerUserId, a.getId(), b.getId(),
                 ArenaMode.ARENA_JOKES, rankingScope, a.getLanguage(),
                 a.getSetupGroupId(), request.result(), request.reason(),
-                now, RATING_ALGORITHM_VERSION);
+                now, RatingUpdater.ALGORITHM_VERSION);
         comparisonRepository.saveAndFlush(comparison);
 
         if (request.result() == ComparisonResult.SKIPPED) {
             return;
         }
 
-        UserJokeRating ratingA = getOrCreate(ownerUserId, rankingScope, a.getId(), now);
-        UserJokeRating ratingB = getOrCreate(ownerUserId, rankingScope, b.getId(), now);
-
-        if (request.result() == ComparisonResult.BOTH_UNFUNNY) {
-            ratingA.setNegativeCount(ratingA.getNegativeCount() + 1);
-            ratingB.setNegativeCount(ratingB.getNegativeCount() + 1);
-        } else {
-            EloVote eloVote = switch (request.result()) {
-                case A_WINS -> EloVote.A_WINS;
-                case B_WINS -> EloVote.B_WINS;
-                case EQUALLY_FUNNY -> EloVote.EQUALLY_FUNNY;
-                default -> throw new IllegalStateException("unreachable: " + request.result());
-            };
-            EloRating.Result elo = EloRating.update(
-                    ratingA.getElo().doubleValue(),
-                    ratingB.getElo().doubleValue(),
-                    eloVote, K);
-            ratingA.setElo(BigDecimal.valueOf(elo.newRatingA()));
-            ratingB.setElo(BigDecimal.valueOf(elo.newRatingB()));
-            switch (request.result()) {
-                case A_WINS -> {
-                    ratingA.setWins(ratingA.getWins() + 1);
-                    ratingB.setLosses(ratingB.getLosses() + 1);
-                }
-                case B_WINS -> {
-                    ratingB.setWins(ratingB.getWins() + 1);
-                    ratingA.setLosses(ratingA.getLosses() + 1);
-                }
-                case EQUALLY_FUNNY -> {
-                    ratingA.setDraws(ratingA.getDraws() + 1);
-                    ratingB.setDraws(ratingB.getDraws() + 1);
-                }
-                default -> throw new IllegalStateException("unreachable: " + request.result());
-            }
-        }
-        ratingA.setComparisonCount(ratingA.getComparisonCount() + 1);
-        ratingB.setComparisonCount(ratingB.getComparisonCount() + 1);
-        ratingA.setUpdatedAt(now);
-        ratingB.setUpdatedAt(now);
-    }
-
-    private UserJokeRating getOrCreate(String ownerUserId, String rankingScope,
-                                       Long candidateId, Instant now) {
-        return ratingRepository
-                .findByOwnerUserIdAndRankingScopeAndCandidateId(ownerUserId, rankingScope, candidateId)
-                .orElseGet(() -> ratingRepository.save(new UserJokeRating(
-                        ownerUserId, rankingScope, candidateId,
-                        BigDecimal.valueOf(EloRating.DEFAULT_INITIAL_RATING), now,
-                        RATING_ALGORITHM_VERSION)));
+        UserJokeRating ratingA = RatingUpdater.getOrCreate(ratingRepository, ownerUserId, rankingScope, a.getId(), now);
+        UserJokeRating ratingB = RatingUpdater.getOrCreate(ratingRepository, ownerUserId, rankingScope, b.getId(), now);
+        RatingUpdater.applyResult(ratingA, ratingB, request.result(), now);
     }
 }
