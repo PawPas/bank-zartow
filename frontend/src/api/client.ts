@@ -78,6 +78,26 @@ export class TooManyRequestsError extends Error {
   }
 }
 
+/** Thrown when the arena has no eligible candidate pairs for the user. */
+export class NoPairsAvailableError extends Error {
+  constructor() {
+    super("No pairs available");
+    this.name = "NoPairsAvailableError";
+  }
+}
+
+export interface CandidateSlot {
+  id: number;
+  setup: string;
+  punchline: string;
+}
+
+export interface DuelResponse {
+  duelId: string;
+  candidateA: CandidateSlot;
+  candidateB: CandidateSlot;
+}
+
 /**
  * Thrown when a magic-link confirm is rejected (401). The message is generic
  * on purpose: expired, used, and non-existent tokens all look the same.
@@ -456,6 +476,61 @@ export async function streamAlternateEndings(
     }
   } finally {
     reader.releaseLock();
+  }
+}
+
+/** Selects a random pair of arena candidates and returns a duel proposal. */
+export async function createDuel(): Promise<DuelResponse> {
+  const response = await fetch(`${baseUrl}/api/arena/duels`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...csrfHeaders(),
+    },
+    body: JSON.stringify({ mode: "ARENA_JOKES" }),
+  });
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
+  if (response.status === 404) {
+    let code: unknown = null;
+    try {
+      const body = (await response.json()) as Record<string, unknown>;
+      code = body.code;
+    } catch {}
+    if (code === "NO_PAIRS_AVAILABLE") {
+      throw new NoPairsAvailableError();
+    }
+    throw new NotFoundError();
+  }
+  if (!response.ok) {
+    throw new Error(`Creating duel failed with status ${response.status}`);
+  }
+  return (await response.json()) as DuelResponse;
+}
+
+/** Records the result of an arena duel. */
+export async function castVote(
+  duelId: string,
+  candidateAId: number,
+  candidateBId: number,
+  result: string,
+): Promise<void> {
+  const response = await fetch(`${baseUrl}/api/arena/duels/${duelId}/vote`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...csrfHeaders(),
+    },
+    body: JSON.stringify({ candidateAId, candidateBId, result }),
+  });
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
+  if (!response.ok) {
+    throw new Error(`Casting vote failed with status ${response.status}`);
   }
 }
 

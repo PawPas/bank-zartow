@@ -2,7 +2,7 @@
 id: T-046
 epic: E-AR
 title: UI Areny humoru (zakładka, pojedynek, głosowanie)
-status: todo
+status: done
 depends_on: [T-044, T-042]
 manual_review: true
 ---
@@ -32,10 +32,10 @@ głosowania, bez ujawniania pochodzenia przed głosem.
 - Animacje/zaawansowany UX poza podstawową funkcjonalnością.
 
 ## Kryteria akceptacji
-- [ ] użytkownik nie widzi niczego wskazującego pochodzenie/model/score przed oddaniem głosu
-- [ ] wszystkie 5 wyników głosowania dostępne i poprawnie mapowane na backend
-- [ ] obsłużony przypadek braku par (nie biały ekran/crash)
-- [ ] testy Vitest/RTL podstawowej ścieżki (render, głos, kolejna para)
+- [x] użytkownik nie widzi niczego wskazującego pochodzenie/model/score przed oddaniem głosu
+- [x] wszystkie 5 wyników głosowania dostępne i poprawnie mapowane na backend
+- [x] obsłużony przypadek braku par (nie biały ekran/crash)
+- [x] testy Vitest/RTL podstawowej ścieżki (render, głos, kolejna para)
 
 ## Testy
 - Vitest/RTL: render pojedynku, kliknięcie każdego z 5 wyników wywołuje poprawne żądanie,

@@ -975,6 +975,167 @@
   margin: 0;
 }
 
+/* ─── App tabs ────────────────────────────────────────────────────── */
+.app-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.app-tab {
+  flex: 1;
+  height: var(--height-btn-min);
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--color-text-meta);
+  cursor: pointer;
+  margin-bottom: -1px;
+}
+
+.app-tab--active {
+  color: var(--color-text);
+  border-bottom-color: var(--color-text);
+}
+
+.app-tab:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: -2px;
+}
+
+/* ─── Arena duel ──────────────────────────────────────────────────── */
+.arena {
+  padding: 24px var(--pad-x);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.arena-state {
+  color: var(--color-text-meta);
+  font-size: 15px;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.arena-error {
+  color: var(--color-destructive);
+  font-size: 14px;
+  margin: 0;
+}
+
+.arena-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.arena-candidate {
+  padding: 16px;
+  background: var(--color-card);
+  border-radius: var(--radius-card);
+  border: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.arena-candidate-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-chevron);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin: 0;
+}
+
+.arena-candidate-setup {
+  font-size: 16px;
+  line-height: 1.5;
+  margin: 0;
+  color: var(--color-text);
+}
+
+.arena-candidate-punchline {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  margin: 0;
+  color: var(--color-text);
+}
+
+.arena-votes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.arena-vote-btn {
+  height: var(--height-btn-min);
+  background: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+  color: var(--color-text);
+  padding: 0 16px;
+  text-align: center;
+}
+
+.arena-vote-btn:hover {
+  background: var(--color-card);
+}
+
+.arena-vote-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.arena-vote-btn:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.arena-cta {
+  height: var(--height-btn-min);
+  background: var(--color-action-bg);
+  color: var(--color-action-text);
+  border: none;
+  border-radius: var(--radius-card);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 0 20px;
+  align-self: flex-start;
+}
+
+.arena-cta:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.arena-retry-btn {
+  height: var(--height-btn-min);
+  background: none;
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+  padding: 0 20px;
+  align-self: flex-start;
+}
+
+.arena-retry-btn:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
 /* ─── Responsive ──────────────────────────────────────────────────── */
 @media (min-width: 480px) {
   .login-screen {
