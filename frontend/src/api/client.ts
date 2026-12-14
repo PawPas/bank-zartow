@@ -534,6 +534,40 @@ export async function castVote(
   }
 }
 
+export interface RankingEntry {
+  candidateId: number;
+  setup: string;
+  punchline: string;
+  elo: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  comparisonCount: number;
+  negativeCount: number;
+  provisional: boolean;
+}
+
+export interface RankingPage {
+  content: RankingEntry[];
+  last: boolean;
+  number: number;
+  totalElements: number;
+}
+
+export async function fetchRankings(page: number, size: number): Promise<RankingPage> {
+  const params = new URLSearchParams({ page: String(page), size: String(size) });
+  const response = await fetch(`${baseUrl}/api/arena/rankings/me?${params}`, {
+    credentials: "include",
+  });
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
+  if (!response.ok) {
+    throw new Error(`Fetching rankings failed with status ${response.status}`);
+  }
+  return (await response.json()) as RankingPage;
+}
+
 export async function logout(): Promise<void> {
   const response = await fetch(`${baseUrl}/api/auth/logout`, {
     method: "POST",

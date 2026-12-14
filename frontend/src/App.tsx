@@ -5,6 +5,7 @@ import { fetchSession, logout } from "./api/client.ts";
 import ConfirmScreen from "./auth/ConfirmScreen.tsx";
 import LoginScreen from "./auth/LoginScreen.tsx";
 import ArenaDuel from "./arena/ArenaDuel.tsx";
+import ArenaRanking from "./arena/ArenaRanking.tsx";
 import JokeDetails from "./joke/JokeDetails.tsx";
 import JokeList from "./joke/JokeList.tsx";
 
@@ -62,6 +63,7 @@ export default function App() {
   // JokeList, so the list is always re-fetched after an edit or delete.
   const [openJokeId, setOpenJokeId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<"bank" | "arena">("bank");
+  const [arenaView, setArenaView] = useState<"duel" | "ranking">("duel");
 
   const refreshSession = useCallback(async () => {
     try {
@@ -225,10 +227,34 @@ export default function App() {
         </button>
       </nav>
       {activeTab === "arena" ? (
-        <ArenaDuel
-          onSessionExpired={handleSessionExpired}
-          onGoToBank={() => setActiveTab("bank")}
-        />
+        <>
+          <nav className="app-tabs" aria-label="Widoki Areny">
+            <button
+              type="button"
+              className={`app-tab${arenaView === "duel" ? " app-tab--active" : ""}`}
+              onClick={() => setArenaView("duel")}
+              aria-current={arenaView === "duel" ? "page" : undefined}
+            >
+              Pojedynek
+            </button>
+            <button
+              type="button"
+              className={`app-tab${arenaView === "ranking" ? " app-tab--active" : ""}`}
+              onClick={() => setArenaView("ranking")}
+              aria-current={arenaView === "ranking" ? "page" : undefined}
+            >
+              Ranking
+            </button>
+          </nav>
+          {arenaView === "duel" ? (
+            <ArenaDuel
+              onSessionExpired={handleSessionExpired}
+              onGoToBank={() => setActiveTab("bank")}
+            />
+          ) : (
+            <ArenaRanking onSessionExpired={handleSessionExpired} />
+          )}
+        </>
       ) : openJokeId === null ? (
         <JokeList
           draft={draft}
