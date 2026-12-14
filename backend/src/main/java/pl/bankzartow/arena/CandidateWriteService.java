@@ -1,6 +1,7 @@
 package pl.bankzartow.arena;
 
 import java.time.Instant;
+import java.util.Optional;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
@@ -53,6 +54,28 @@ public class CandidateWriteService {
                     .orElseThrow(() -> new IllegalStateException(
                             "Candidate not found after content_hash constraint violation", e));
         }
+    }
+
+    /**
+     * Called when a punchline or joke is explicitly saved to the bank.
+     * Looks up an existing candidate by content hash (AI-generated from SSE) and returns it
+     * — no new row. If none exists (manual entry, no prior SSE), creates a USER_CREATED candidate
+     * with {@code contentHash=null} so it does not compete in the deduplication index.
+     */
+    public JokeCandidate saveOrFindForBankEntry(String ownerUserId, Long sourceJokeId,
+                                                 String setup, String punchline) {
+        String contentHash = computeContentHash(setup, punchline);
+        Optional<JokeCandidate> existing = repository.findByOwnerUserIdAndContentHash(ownerUserId, contentHash);
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+        String setupGroupId = computeSetupGroupId(setup);
+        JokeCandidate candidate = new JokeCandidate(
+                ownerUserId, sourceJokeId, setupGroupId, setup, punchline,
+                LANGUAGE, CandidateOrigin.USER_CREATED,
+                CandidateVisibility.PRIVATE, CandidateStatus.GENERATED,
+                null, null, null, null, Instant.now());
+        return repository.save(candidate);
     }
 
     static String computeContentHash(String setup, String punchline) {

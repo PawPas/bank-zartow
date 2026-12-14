@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import pl.bankzartow.arena.CandidateWriteService;
 import pl.bankzartow.common.TextNormalizer;
 
 /**
@@ -16,10 +17,13 @@ class PunchlineService {
 
     private final JokeRepository jokeRepository;
     private final PunchlineRepository punchlineRepository;
+    private final CandidateWriteService candidateWriteService;
 
-    PunchlineService(JokeRepository jokeRepository, PunchlineRepository punchlineRepository) {
+    PunchlineService(JokeRepository jokeRepository, PunchlineRepository punchlineRepository,
+                     CandidateWriteService candidateWriteService) {
         this.jokeRepository = jokeRepository;
         this.punchlineRepository = punchlineRepository;
+        this.candidateWriteService = candidateWriteService;
     }
 
     @Transactional(readOnly = true)
@@ -39,7 +43,7 @@ class PunchlineService {
      * @throws BlankPunchlineContentException if content is blank after normalization
      */
     @Transactional
-    JokeDetail addPunchline(long jokeId, String rawContent, long jokeVersion) {
+    JokeDetail addPunchline(long jokeId, String rawContent, long jokeVersion, String ownerUserId) {
         Joke joke = jokeRepository.findById(jokeId).orElseThrow(() -> new JokeNotFoundException(jokeId));
         if (joke.getVersion() != jokeVersion) {
             throw new JokeVersionConflictException(jokeId, jokeVersion, joke.getVersion());
@@ -56,8 +60,19 @@ class PunchlineService {
         // joke.getVersion() reflects the bumped value and the SELECT below sees the
         // new punchline row.
         punchlineRepository.flush();
+        candidateWriteService.saveOrFindForBankEntry(ownerUserId, jokeId, extractSetup(joke), content);
         List<Punchline> punchlines = punchlineRepository.findAllByJokeIdOrderByCreatedAtAscIdAsc(jokeId);
         return JokeDetail.from(joke, punchlines);
+    }
+
+    private static String extractSetup(Joke joke) {
+        Integer splitStart = joke.getPunchlineStart();
+        if (splitStart == null) {
+            return joke.getContent();
+        }
+        String content = joke.getContent();
+        int utf16Offset = content.offsetByCodePoints(0, splitStart);
+        return content.substring(0, utf16Offset);
     }
 
     /**

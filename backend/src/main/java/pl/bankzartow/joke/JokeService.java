@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import pl.bankzartow.arena.CandidateWriteService;
 import pl.bankzartow.common.TextNormalizer;
 
 /**
@@ -14,9 +15,11 @@ import pl.bankzartow.common.TextNormalizer;
 public class JokeService {
 
     private final JokeRepository repository;
+    private final CandidateWriteService candidateWriteService;
 
-    public JokeService(JokeRepository repository) {
+    public JokeService(JokeRepository repository, CandidateWriteService candidateWriteService) {
         this.repository = repository;
+        this.candidateWriteService = candidateWriteService;
     }
 
     /**
@@ -26,12 +29,14 @@ public class JokeService {
      * @throws BlankJokeContentException if the content is blank after normalization
      */
     @Transactional
-    public Joke create(String rawContent) {
+    public Joke create(String rawContent, String ownerUserId) {
         String content = TextNormalizer.normalize(rawContent);
         if (content.isEmpty()) {
             throw new BlankJokeContentException();
         }
-        return repository.save(new Joke(content, Instant.now()));
+        Joke joke = repository.save(new Joke(content, Instant.now()));
+        candidateWriteService.saveOrFindForBankEntry(ownerUserId, joke.getId(), content, "");
+        return joke;
     }
 
     @Transactional(readOnly = true)

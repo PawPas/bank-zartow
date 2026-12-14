@@ -2,7 +2,7 @@
 id: T-039
 epic: E-AR
 title: Zapis do Banku wiąże się z istniejącym kandydatem (bez drugiej tożsamości)
-status: todo
+status: done
 depends_on: [T-037, T-038]
 manual_review: true
 ---

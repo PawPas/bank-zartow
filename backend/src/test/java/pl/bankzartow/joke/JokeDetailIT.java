@@ -361,7 +361,7 @@ class JokeDetailIT {
         // A true concurrent-transaction conflict: both transactions read version 0,
         // so the in-service version check passes for both. The one that commits
         // later must fail on the @Version check at flush and roll back.
-        long id = service.create("Oryginal").getId();
+        long id = service.create("Oryginal", AuthTestFixtures.EMAIL).getId();
 
         TransactionTemplate late = new TransactionTemplate(transactionManager);
         TransactionTemplate fast = new TransactionTemplate(transactionManager);
@@ -391,7 +391,7 @@ class JokeDetailIT {
         // Same true-race shape for deletion: the delete transaction reads version 0,
         // a faster transaction edits and commits, and the versioned DELETE at flush
         // (WHERE version = 0) matches nothing — the joke must survive untouched.
-        long id = service.create("Oryginal").getId();
+        long id = service.create("Oryginal", AuthTestFixtures.EMAIL).getId();
 
         TransactionTemplate late = new TransactionTemplate(transactionManager);
         TransactionTemplate fast = new TransactionTemplate(transactionManager);
