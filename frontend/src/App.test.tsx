@@ -28,11 +28,14 @@ vi.mock("./api/client.ts", () => ({
   streamAlternateEndings: vi.fn(),
   requestMagicLink: vi.fn(),
   confirmMagicLink: vi.fn(),
+  createDuel: vi.fn(),
+  castVote: vi.fn(),
   UnauthorizedError: class UnauthorizedError extends Error {},
   VersionConflictError: class VersionConflictError extends Error {},
   NotFoundError: class NotFoundError extends Error {},
   MagicLinkConfirmError: class MagicLinkConfirmError extends Error {},
   TooManyRequestsError: class TooManyRequestsError extends Error {},
+  NoPairsAvailableError: class NoPairsAvailableError extends Error {},
 }));
 
 const fetchSessionMock = vi.mocked(fetchSession);

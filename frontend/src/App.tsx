@@ -4,6 +4,7 @@ import "./App.css";
 import { fetchSession, logout } from "./api/client.ts";
 import ConfirmScreen from "./auth/ConfirmScreen.tsx";
 import LoginScreen from "./auth/LoginScreen.tsx";
+import ArenaDuel from "./arena/ArenaDuel.tsx";
 import JokeDetails from "./joke/JokeDetails.tsx";
 import JokeList from "./joke/JokeList.tsx";
 
@@ -60,6 +61,7 @@ export default function App() {
   // Which joke's details are open; null shows the list. Coming back remounts
   // JokeList, so the list is always re-fetched after an edit or delete.
   const [openJokeId, setOpenJokeId] = useState<number | null>(null);
+  const [activeTab, setActiveTab] = useState<"bank" | "arena">("bank");
 
   const refreshSession = useCallback(async () => {
     try {
@@ -204,7 +206,30 @@ export default function App() {
           {logoutError}
         </p>
       )}
-      {openJokeId === null ? (
+      <nav className="app-tabs" aria-label="Sekcje aplikacji">
+        <button
+          type="button"
+          className={`app-tab${activeTab === "bank" ? " app-tab--active" : ""}`}
+          onClick={() => setActiveTab("bank")}
+          aria-current={activeTab === "bank" ? "page" : undefined}
+        >
+          Bank
+        </button>
+        <button
+          type="button"
+          className={`app-tab${activeTab === "arena" ? " app-tab--active" : ""}`}
+          onClick={() => setActiveTab("arena")}
+          aria-current={activeTab === "arena" ? "page" : undefined}
+        >
+          Arena
+        </button>
+      </nav>
+      {activeTab === "arena" ? (
+        <ArenaDuel
+          onSessionExpired={handleSessionExpired}
+          onGoToBank={() => setActiveTab("bank")}
+        />
+      ) : openJokeId === null ? (
         <JokeList
           draft={draft}
           onDraftChange={setDraft}
