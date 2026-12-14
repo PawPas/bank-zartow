@@ -2,7 +2,7 @@
 id: T-044
 epic: E-AR
 title: Dobór par do pojedynku Areny (backend, bez LLM)
-status: todo
+status: done
 depends_on: [T-037, T-040]
 manual_review: true
 ---
@@ -35,10 +35,10 @@ wywołania LLM, zgodnie z briefem §4.3.
   powtórek tej samej pary — ulepszenia z briefu §4.3, poza MVP (E-AR etap 2).
 
 ## Kryteria akceptacji
-- [ ] para zawiera dwóch różnych kandydatów właściciela, ten sam `language`, różny tekst
-- [ ] brak wystarczających kandydatów → jasna odpowiedź błędu, nie 500
-- [ ] pozycja A/B różni się między wywołaniami (test statystyczny: nie zawsze ten sam układ)
-- [ ] żądanie `mode=ARENA_PUNCHLINES` → 400 (jasno nieobsługiwane w MVP, nie cichy fallback)
+- [x] para zawiera dwóch różnych kandydatów właściciela, ten sam `language`, różny tekst
+- [x] brak wystarczających kandydatów → jasna odpowiedź błędu, nie 500
+- [x] pozycja A/B różni się między wywołaniami (test statystyczny: nie zawsze ten sam układ)
+- [x] żądanie `mode=ARENA_PUNCHLINES` → 400 (jasno nieobsługiwane w MVP, nie cichy fallback)
 
 ## Testy
 - Test doboru par z >=2 kandydatami, test z <2 (błąd), test losowości pozycji A/B

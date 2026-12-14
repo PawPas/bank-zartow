@@ -22,9 +22,23 @@ import org.springframework.web.bind.annotation.RestController;
 public class ArenaController {
 
     private final VoteService voteService;
+    private final DuelPairingService duelPairingService;
 
-    public ArenaController(VoteService voteService) {
+    public ArenaController(VoteService voteService, DuelPairingService duelPairingService) {
         this.voteService = voteService;
+        this.duelPairingService = duelPairingService;
+    }
+
+    /**
+     * Selects a random pair of candidates and returns them as a new duel proposal (T-044).
+     *
+     * <p>The returned duelId is a session token generated server-side. It is not persisted
+     * until the user casts a vote via POST /duels/{duelId}/vote.
+     */
+    @PostMapping("/duels")
+    public CreateDuelResponse createDuel(@Valid @RequestBody CreateDuelRequest request,
+                                         Principal principal) {
+        return duelPairingService.selectPair(request.mode(), principal.getName());
     }
 
     /**
@@ -33,10 +47,6 @@ public class ArenaController {
      * <p>duelId in the path is a client-generated UUID that acts as the idempotency key.
      * Repeating the same request with the same duelId returns 204 without updating ratings
      * a second time.
-     *
-     * <p>candidateAId and candidateBId are part of the request body because T-044
-     * (server-side pair selection) is not yet implemented. When T-044 ships these fields
-     * will be derived from the duelId on the server side.
      */
     @PostMapping("/duels/{duelId}/vote")
     @ResponseStatus(HttpStatus.NO_CONTENT)

@@ -8,5 +8,7 @@ public interface JokeCandidateRepository extends JpaRepository<JokeCandidate, Lo
 
     List<JokeCandidate> findByOwnerUserId(String ownerUserId);
 
+    List<JokeCandidate> findByOwnerUserIdAndLanguage(String ownerUserId, String language);
+
     Optional<JokeCandidate> findByOwnerUserIdAndContentHash(String ownerUserId, String contentHash);
 }
