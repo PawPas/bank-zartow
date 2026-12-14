@@ -2,7 +2,7 @@
 id: T-047
 epic: E-AR
 title: Widok prywatnego rankingu (frontend)
-status: todo
+status: done
 depends_on: [T-045]
 manual_review: false
 ---
@@ -22,9 +22,9 @@ wpisów wstępnych.
   później, poza krytyczną ścieżką MVP.
 
 ## Kryteria akceptacji
-- [ ] ranking wyświetla się sortowany malejąco wg elo
-- [ ] wpisy wstępne jasno oznaczone wizualnie i tekstowo
-- [ ] zaokrąglenie elo tylko na warstwie prezentacji
+- [x] ranking wyświetla się sortowany malejąco wg elo
+- [x] wpisy wstępne jasno oznaczone wizualnie i tekstowo
+- [x] zaokrąglenie elo tylko na warstwie prezentacji
 
 ## Testy
 - Vitest/RTL: render listy, oznaczenie wpisów wstępnych, podstawowa paginacja.
