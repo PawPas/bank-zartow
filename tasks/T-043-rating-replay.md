@@ -2,7 +2,7 @@
 id: T-043
 epic: E-AR
 title: Replay projekcji user_joke_rating z historii joke_comparison
-status: todo
+status: done
 depends_on: [T-042]
 manual_review: true
 ---
@@ -26,9 +26,9 @@ aktualizacja. To domyka kryterium MVP "backend może odtworzyć ranking z histor
   już to przewiduje na przyszłość.
 
 ## Kryteria akceptacji
-- [ ] replay dla dowolnej historii daje identyczne ratingi jak przyrostowa aktualizacja
-- [ ] replay jest idempotentny (dwukrotne wywołanie nie zmienia wyniku drugiego razu)
-- [ ] test z co najmniej 20 losowymi pojedynkami w różnej kolejności
+- [x] replay dla dowolnej historii daje identyczne ratingi jak przyrostowa aktualizacja
+- [x] replay jest idempotentny (dwukrotne wywołanie nie zmienia wyniku drugiego razu)
+- [x] test z co najmniej 20 losowymi pojedynkami w różnej kolejności
 
 ## Testy
 - Test integracyjny replayu z porównaniem przyrostowego i odtworzonego stanu.
