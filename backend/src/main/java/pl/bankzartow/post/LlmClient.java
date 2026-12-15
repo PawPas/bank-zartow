@@ -60,6 +60,10 @@ class LlmClient {
         this.perCallTimeout = Objects.requireNonNull(perCallTimeout, "perCallTimeout");
     }
 
+    String modelName() {
+        return model;
+    }
+
     Mono<String> call(String systemPrompt, String userMessage, int maxTokens, ThinkingConfig thinking) {
         Objects.requireNonNull(systemPrompt, "systemPrompt");
         Objects.requireNonNull(userMessage, "userMessage");

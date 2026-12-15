@@ -19,4 +19,8 @@ import reactor.core.publisher.Flux;
 public interface AlternateEndingsGenerator {
 
     Flux<AlternateEnding> generate(AlternateEndingsRequest request);
+
+    default String writerModelName() {
+        return null;
+    }
 }

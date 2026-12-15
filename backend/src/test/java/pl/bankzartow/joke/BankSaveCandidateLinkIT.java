@@ -93,7 +93,7 @@ class BankSaveCandidateLinkIT {
         String punchlineText = "Wariant puenty z SSE";
         Joke joke = jokeRepository.save(new Joke(jokeContent, Instant.now()));
         JokeCandidate aiCandidate = candidateWriteService.saveOrFind(
-                AuthTestFixtures.EMAIL, joke.getId(), jokeContent, punchlineText);
+                AuthTestFixtures.EMAIL, joke.getId(), jokeContent, punchlineText, null, null);
         long preSavedCandidateId = aiCandidate.getId();
 
         // Save that same proposal text as a punchline to the bank.

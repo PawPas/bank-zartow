@@ -37,7 +37,8 @@ public class CandidateWriteService {
      * transaction so that a rolled-back save attempt does not taint the subsequent lookup.
      */
     public JokeCandidate saveOrFind(String ownerUserId, Long sourceJokeId,
-                                    String setup, String punchline) {
+                                    String setup, String punchline,
+                                    String generationId, String model) {
         String contentHash = computeContentHash(setup, punchline);
         String setupGroupId = computeSetupGroupId(setup);
 
@@ -45,7 +46,7 @@ public class CandidateWriteService {
                 ownerUserId, sourceJokeId, setupGroupId, setup, punchline,
                 LANGUAGE, CandidateOrigin.AI_GENERATED,
                 CandidateVisibility.PRIVATE, CandidateStatus.GENERATED,
-                null, null, null, contentHash, Instant.now());
+                generationId, model, null, contentHash, Instant.now());
 
         try {
             return repository.saveAndFlush(candidate);
