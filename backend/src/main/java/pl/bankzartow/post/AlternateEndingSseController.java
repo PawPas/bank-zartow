@@ -104,14 +104,14 @@ public class AlternateEndingSseController {
                             candidateCount.incrementAndGet();
                         },
                         error -> {
-                            handleError(emitter, error);
                             recordTelemetry(generationId, writerModel, ownerUserId,
                                     candidateCount.get(), startTime, mapErrorType(error));
+                            handleError(emitter, error);
                         },
                         () -> {
-                            emitter.complete();
                             recordTelemetry(generationId, writerModel, ownerUserId,
                                     candidateCount.get(), startTime, null);
+                            emitter.complete();
                         });
 
         Disposable heartbeat = Flux.interval(heartbeatInterval)
