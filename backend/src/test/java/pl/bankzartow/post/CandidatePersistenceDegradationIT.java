@@ -67,7 +67,7 @@ class CandidatePersistenceDegradationIT {
 
     @BeforeEach
     void configureMockToFail() {
-        Mockito.when(candidateWriteService.saveOrFind(anyString(), any(), anyString(), anyString()))
+        Mockito.when(candidateWriteService.saveOrFind(anyString(), any(), anyString(), anyString(), any(), any()))
                 .thenThrow(new RuntimeException("simulated DB failure"));
     }
 

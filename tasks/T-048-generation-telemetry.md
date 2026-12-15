@@ -2,7 +2,7 @@
 id: T-048
 epic: E-AR
 title: Telemetria generowania (powiązana z candidateId)
-status: todo
+status: done
 depends_on: [T-038]
 manual_review: false
 ---

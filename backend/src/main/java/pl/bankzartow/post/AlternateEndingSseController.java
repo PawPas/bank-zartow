@@ -3,6 +3,9 @@ package pl.bankzartow.post;
 import java.io.IOException;
 import java.security.Principal;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -37,6 +40,9 @@ import reactor.core.publisher.Flux;
  *
  * <p>Each proposal emitted in SSE is persisted as a {@code JokeCandidate} (T-038). A write
  * failure degrades gracefully: the SSE event is still sent with {@code candidateId=null}.
+ *
+ * <p>One {@link GenerationTelemetry} row is written per generation run at completion
+ * (success or error) with pipeline metadata only — no joke content (T-048).
  */
 @RestController
 @RequestMapping("/api/jokes")
@@ -47,15 +53,21 @@ public class AlternateEndingSseController {
     private final JokeService jokeService;
     private final AlternateEndingsService alternateEndingsService;
     private final CandidateWriteService candidateWriteService;
+    private final GenerationTelemetryService generationTelemetryService;
+    private final PipelineProperties pipelineProperties;
     private final Duration heartbeatInterval;
 
     public AlternateEndingSseController(JokeService jokeService,
                                         AlternateEndingsService alternateEndingsService,
                                         CandidateWriteService candidateWriteService,
-                                        AlternateEndingsProperties properties) {
+                                        AlternateEndingsProperties properties,
+                                        GenerationTelemetryService generationTelemetryService,
+                                        PipelineProperties pipelineProperties) {
         this.jokeService = jokeService;
         this.alternateEndingsService = alternateEndingsService;
         this.candidateWriteService = candidateWriteService;
+        this.generationTelemetryService = generationTelemetryService;
+        this.pipelineProperties = pipelineProperties;
         this.heartbeatInterval = properties.heartbeatInterval();
     }
 
@@ -77,13 +89,30 @@ public class AlternateEndingSseController {
         AlternateEndingsRequest request = buildRequest(joke);
         String ownerUserId = principal.getName();
 
+        String generationId = UUID.randomUUID().toString();
+        String writerModel = alternateEndingsService.writerModelName();
+        Instant startTime = Instant.now();
+        AtomicInteger candidateCount = new AtomicInteger(0);
+
         SseEmitter emitter = new SseEmitter(0L); // timeout managed by AlternateEndingsService
 
         Disposable subscription = alternateEndingsService.generate(request)
                 .subscribe(
-                        ending -> sendProposal(emitter, ending, ownerUserId, joke.getId(), request.intro()),
-                        error -> handleError(emitter, error),
-                        emitter::complete);
+                        ending -> {
+                            sendProposal(emitter, ending, ownerUserId, joke.getId(), request.intro(),
+                                    generationId, writerModel);
+                            candidateCount.incrementAndGet();
+                        },
+                        error -> {
+                            handleError(emitter, error);
+                            recordTelemetry(generationId, writerModel, ownerUserId,
+                                    candidateCount.get(), startTime, mapErrorType(error));
+                        },
+                        () -> {
+                            emitter.complete();
+                            recordTelemetry(generationId, writerModel, ownerUserId,
+                                    candidateCount.get(), startTime, null);
+                        });
 
         Disposable heartbeat = Flux.interval(heartbeatInterval)
                 .subscribe(tick -> sendHeartbeat(emitter));
@@ -127,11 +156,12 @@ public class AlternateEndingSseController {
     }
 
     private void sendProposal(SseEmitter emitter, AlternateEnding ending,
-                               String ownerUserId, long sourceJokeId, String setup) {
+                               String ownerUserId, long sourceJokeId, String setup,
+                               String generationId, String writerModel) {
         Long candidateId = null;
         try {
             JokeCandidate candidate = candidateWriteService.saveOrFind(
-                    ownerUserId, sourceJokeId, setup, ending.text());
+                    ownerUserId, sourceJokeId, setup, ending.text(), generationId, writerModel);
             candidateId = candidate.getId();
         } catch (Exception e) {
             log.warn("Failed to persist AI proposal candidate ({}); sending without candidateId",
@@ -147,28 +177,32 @@ public class AlternateEndingSseController {
         }
     }
 
+    private static String mapErrorType(Throwable error) {
+        if (error instanceof AlternateEndingsException.Timeout) return "timeout";
+        if (error instanceof AlternateEndingsException.LimitExceeded) return "limitExceeded";
+        if (error instanceof AlternateEndingsException.ProposalTooLong) return "proposalTooLong";
+        if (error instanceof AlternateEndingsException.SourceFailed) return "sourceFailed";
+        return "error";
+    }
+
     private static void handleError(SseEmitter emitter, Throwable error) {
-        String errorType;
-        if (error instanceof AlternateEndingsException.Timeout) {
-            errorType = "timeout";
-        } else if (error instanceof AlternateEndingsException.LimitExceeded) {
-            errorType = "limitExceeded";
-        } else if (error instanceof AlternateEndingsException.ProposalTooLong) {
-            errorType = "proposalTooLong";
-        } else if (error instanceof AlternateEndingsException.SourceFailed) {
-            errorType = "sourceFailed";
-        } else {
-            errorType = "error";
-        }
         try {
             emitter.send(SseEmitter.event()
                     .name("error")
-                    .data(new AlternateEndingErrorEvent(errorType, error.getMessage()),
+                    .data(new AlternateEndingErrorEvent(mapErrorType(error), error.getMessage()),
                             MediaType.APPLICATION_JSON));
         } catch (IOException | IllegalStateException ignored) {
             // Client already disconnected.
         } finally {
             emitter.complete();
         }
+    }
+
+    private void recordTelemetry(String generationId, String writerModel, String ownerUserId,
+                                  int count, Instant startTime, String errorType) {
+        long durationMs = Duration.between(startTime, Instant.now()).toMillis();
+        generationTelemetryService.record(generationId, writerModel,
+                pipelineProperties.analyzerEnabled(), pipelineProperties.criticEnabled(),
+                pipelineProperties.doctorEnabled(), count, durationMs, errorType, ownerUserId);
     }
 }

@@ -45,6 +45,7 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
     private final boolean analyzerEnabled;
     private final boolean criticEnabled;
     private final boolean doctorEnabled;
+    private final String writerModelName;
 
     JokeOrchestrator(LlmClient writerClient, LlmClient mainClient, LlmClient analyzerClient,
                      boolean analyzerEnabled, boolean criticEnabled, boolean doctorEnabled) {
@@ -58,6 +59,12 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
         this.analyzerEnabled = analyzerEnabled;
         this.criticEnabled = criticEnabled;
         this.doctorEnabled = doctorEnabled;
+        this.writerModelName = writerClient.modelName();
+    }
+
+    @Override
+    public String writerModelName() {
+        return writerModelName;
     }
 
     @Override

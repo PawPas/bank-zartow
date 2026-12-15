@@ -63,6 +63,10 @@ public class AlternateEndingsService {
         this.maxLength = maxLength;
     }
 
+    public String writerModelName() {
+        return source.writerModelName();
+    }
+
     public Flux<AlternateEnding> generate(AlternateEndingsRequest request) {
         Objects.requireNonNull(request, "request");
 
