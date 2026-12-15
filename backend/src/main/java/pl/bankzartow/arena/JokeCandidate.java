@@ -171,4 +171,9 @@ public class JokeCandidate {
     public Instant getCreatedAt() {
         return createdAt;
     }
+
+    /** Marks this candidate as saved to the bank. */
+    void promote() {
+        this.status = CandidateStatus.PROMOTED;
+    }
 }

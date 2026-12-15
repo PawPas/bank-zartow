@@ -68,13 +68,15 @@ public class CandidateWriteService {
         String contentHash = computeContentHash(setup, punchline);
         Optional<JokeCandidate> existing = repository.findByOwnerUserIdAndContentHash(ownerUserId, contentHash);
         if (existing.isPresent()) {
-            return existing.get();
+            JokeCandidate candidate = existing.get();
+            candidate.promote();
+            return repository.save(candidate);
         }
         String setupGroupId = computeSetupGroupId(setup);
         JokeCandidate candidate = new JokeCandidate(
                 ownerUserId, sourceJokeId, setupGroupId, setup, punchline,
                 LANGUAGE, CandidateOrigin.USER_CREATED,
-                CandidateVisibility.PRIVATE, CandidateStatus.GENERATED,
+                CandidateVisibility.PRIVATE, CandidateStatus.PROMOTED,
                 null, null, null, null, Instant.now());
         return repository.save(candidate);
     }
