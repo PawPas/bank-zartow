@@ -2,7 +2,7 @@
 id: T-050
 epic: E-AR
 title: Testy regresji i ochrona dostępu Areny (domknięcie kryteriów MVP)
-status: todo
+status: done
 depends_on: [T-042, T-046]
 manual_review: false
 ---
@@ -23,8 +23,8 @@ testami z poszczególnych tasków (T-042, T-043, T-044, T-046).
 - Nowa funkcjonalność — ten task tylko domyka pokrycie testowe istniejącej.
 
 ## Kryteria akceptacji
-- [ ] każde kryterium z briefu §12 ma odpowiadający test (lista w PR z odwołaniem do testu)
-- [ ] `make test` zielony, bez regresji istniejących 245+167 testów
+- [x] każde kryterium z briefu §12 ma odpowiadający test (lista w `docs/T-050-mvp-criteria-coverage.md`, z jawnym oznaczeniem luk funkcjonalnych poza zakresem: ARENA_PUNCHLINES i retencja/T-049)
+- [x] `make test` zielony, bez regresji istniejących testów
 
 ## Testy
 - Jak w zakresie — przegląd i uzupełnienie, nie nowa funkcja.

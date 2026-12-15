@@ -174,6 +174,19 @@ class RankingReadIT {
     }
 
     // -------------------------------------------------------------------------
+    // authorization: unauthenticated request → 401, data not public
+
+    @Test
+    void unauthenticatedRankingRequestReturns401() throws Exception {
+        ArenaHttpClient anonymous = new ArenaHttpClient(port);
+        anonymous.get("/api/auth/session");
+
+        var response = anonymous.get("/api/arena/rankings/me?rankingScope=" + SCOPE + "&page=0&size=20");
+
+        assertThat(response.statusCode()).isEqualTo(401);
+    }
+
+    // -------------------------------------------------------------------------
     // authorization: ranking of another owner is not visible
 
     @Test

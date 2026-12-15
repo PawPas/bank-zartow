@@ -172,6 +172,60 @@ class VoteIT {
     }
 
     // -------------------------------------------------------------------------
+    // B_WINS → 1500/1500 → 1484/1516, A losses++, B wins++
+
+    @Test
+    void bWinsUpdatesEloFrom1500to1484And1516() throws Exception {
+        long aId = createCandidate(OWNER);
+        long bId = createCandidateB(OWNER);
+        UUID duelId = UUID.randomUUID();
+        ArenaHttpClient http = authenticatedClient();
+
+        int status = http.postJson("/api/arena/duels/" + duelId + "/vote",
+                voteBody(aId, bId, "B_WINS")).statusCode();
+
+        assertThat(status).isEqualTo(204);
+        UserJokeRating ratingA = ratingRepository
+                .findByOwnerUserIdAndRankingScopeAndCandidateId(OWNER, SCOPE, aId).orElseThrow();
+        UserJokeRating ratingB = ratingRepository
+                .findByOwnerUserIdAndRankingScopeAndCandidateId(OWNER, SCOPE, bId).orElseThrow();
+        assertThat(ratingA.getElo()).isEqualByComparingTo(BigDecimal.valueOf(1484.0));
+        assertThat(ratingB.getElo()).isEqualByComparingTo(BigDecimal.valueOf(1516.0));
+        assertThat(ratingA.getWins()).isZero();
+        assertThat(ratingA.getLosses()).isEqualTo(1);
+        assertThat(ratingB.getWins()).isEqualTo(1);
+        assertThat(ratingB.getLosses()).isZero();
+        assertThat(ratingB.getComparisonCount()).isEqualTo(1);
+    }
+
+    // -------------------------------------------------------------------------
+    // EQUALLY_FUNNY → Elo 1500 unchanged (symmetric), draws++ for both
+
+    @Test
+    void equallyFunnyLeavesEloUnchangedAndIncrementsDrawsForBoth() throws Exception {
+        long aId = createCandidate(OWNER);
+        long bId = createCandidateB(OWNER);
+        UUID duelId = UUID.randomUUID();
+        ArenaHttpClient http = authenticatedClient();
+
+        int status = http.postJson("/api/arena/duels/" + duelId + "/vote",
+                voteBody(aId, bId, "EQUALLY_FUNNY")).statusCode();
+
+        assertThat(status).isEqualTo(204);
+        UserJokeRating ratingA = ratingRepository
+                .findByOwnerUserIdAndRankingScopeAndCandidateId(OWNER, SCOPE, aId).orElseThrow();
+        UserJokeRating ratingB = ratingRepository
+                .findByOwnerUserIdAndRankingScopeAndCandidateId(OWNER, SCOPE, bId).orElseThrow();
+        assertThat(ratingA.getElo()).isEqualByComparingTo(BigDecimal.valueOf(1500.0));
+        assertThat(ratingB.getElo()).isEqualByComparingTo(BigDecimal.valueOf(1500.0));
+        assertThat(ratingA.getDraws()).isEqualTo(1);
+        assertThat(ratingB.getDraws()).isEqualTo(1);
+        assertThat(ratingA.getWins()).isZero();
+        assertThat(ratingB.getWins()).isZero();
+        assertThat(ratingA.getComparisonCount()).isEqualTo(1);
+    }
+
+    // -------------------------------------------------------------------------
     // Retry with same duelId → second call is no-op, rating not updated twice
 
     @Test
