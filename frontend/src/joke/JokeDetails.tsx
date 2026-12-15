@@ -693,7 +693,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
             onClick={() => void handleStartStream()}
           >
             <Sparkles size={16} aria-hidden="true" />
-            Zaproponuj 3 puenty
+            Zaproponuj puenty
           </button>
         )}
         {streamStatus === "streaming" && (

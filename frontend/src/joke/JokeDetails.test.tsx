@@ -368,7 +368,7 @@ describe("JokeDetails", () => {
     renderDetails();
     const introField = await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
       capturedCallbacks.onProposal("Jakaś puenta");
@@ -924,7 +924,7 @@ describe("JokeDetails", () => {
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
     expect(await screen.findByRole("button", { name: "Anuluj" })).toBeInTheDocument();
 
     await act(async () => {
@@ -945,7 +945,7 @@ describe("JokeDetails", () => {
       stream.end();
       await Promise.resolve();
     });
-    expect(screen.getByRole("button", { name: "Zaproponuj 3 puenty" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Zaproponuj puenty" })).toBeInTheDocument();
   });
 
   it("saves a proposal only after the user clicks the save button, not automatically", async () => {
@@ -954,7 +954,7 @@ describe("JokeDetails", () => {
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
       stream.callbacks.onProposal("Propozycja 1");
@@ -976,12 +976,12 @@ describe("JokeDetails", () => {
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
     expect(await screen.findByRole("button", { name: "Anuluj" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Anuluj" }));
 
-    expect(screen.getByRole("button", { name: "Zaproponuj 3 puenty" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Zaproponuj puenty" })).toBeInTheDocument();
 
     await act(async () => {
       stream.callbacks.onProposal("Spóźniona propozycja");
@@ -995,7 +995,7 @@ describe("JokeDetails", () => {
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
       stream.callbacks.onSseError("timeout");
@@ -1012,7 +1012,7 @@ describe("JokeDetails", () => {
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
       stream.callbacks.onSseError("limitExceeded");
@@ -1027,7 +1027,7 @@ describe("JokeDetails", () => {
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
       stream.callbacks.onSseError("sourceFailed");
@@ -1044,7 +1044,7 @@ describe("JokeDetails", () => {
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
       stream.fail(new TypeError("Network error"));
@@ -1060,7 +1060,7 @@ describe("JokeDetails", () => {
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
       stream.callbacks.onEnd();
@@ -1076,7 +1076,7 @@ describe("JokeDetails", () => {
     const { onSessionExpired } = renderDetails();
     await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
       stream.fail(new UnauthorizedError());
@@ -1092,7 +1092,7 @@ describe("JokeDetails", () => {
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
       stream.callbacks.onProposal("Propozycja konfliktu");
@@ -1109,11 +1109,11 @@ describe("JokeDetails", () => {
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     captureStream();
     fireEvent.click(screen.getByRole("button", { name: "Anuluj" }));
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
       firstStream.callbacks.onProposal("Stara propozycja");
@@ -1129,7 +1129,7 @@ describe("JokeDetails", () => {
     const { view } = renderDetails();
     await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     view.unmount();
 
@@ -1151,7 +1151,7 @@ describe("JokeDetails", () => {
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
       stream.callbacks.onProposal("Propozycja dedup");
@@ -1179,7 +1179,7 @@ describe("JokeDetails", () => {
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
       stream.callbacks.onProposal("Zapisana");
@@ -1206,15 +1206,15 @@ describe("JokeDetails", () => {
     await screen.findByLabelText("Wstęp");
 
     // Start a stream.
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
     expect(await screen.findByRole("button", { name: "Anuluj" })).toBeInTheDocument();
 
     // Save editor fields while stream is active.
     fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
 
-    // Stream is invalidated: "Zaproponuj 3 puenty" button re-appears (not "Anuluj").
+    // Stream is invalidated: "Zaproponuj puenty" button re-appears (not "Anuluj").
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Zaproponuj 3 puenty" })).toBeInTheDocument(),
+      expect(screen.getByRole("button", { name: "Zaproponuj puenty" })).toBeInTheDocument(),
     );
 
     // Late proposal from the old stream must not appear (epoch is stale).
@@ -1250,7 +1250,7 @@ describe("JokeDetails", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
 
     // Start a NEW stream while the PUT is pending.
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
     expect(await screen.findByRole("button", { name: "Anuluj" })).toBeInTheDocument();
 
     // Stream receives a proposal for the old content.
@@ -1270,7 +1270,7 @@ describe("JokeDetails", () => {
     await waitFor(() =>
       expect(screen.queryByText("Propozycja dla starej treści")).not.toBeInTheDocument(),
     );
-    expect(screen.getByRole("button", { name: "Zaproponuj 3 puenty" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Zaproponuj puenty" })).toBeInTheDocument();
 
     // Late events from the cancelled stream are ignored.
     await act(async () => {
@@ -1309,7 +1309,7 @@ describe("JokeDetails", () => {
     const { container } = view;
     await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Anuluj" })).toBeInTheDocument(),
     );
@@ -1324,7 +1324,7 @@ describe("JokeDetails", () => {
     const { container } = view;
     await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
     await waitFor(() =>
       expect(container.querySelector(".ai-spinner")).toBeInTheDocument(),
     );
@@ -1344,7 +1344,7 @@ describe("JokeDetails", () => {
     const { container } = view;
     await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
     await waitFor(() =>
       expect(container.querySelector(".ai-spinner")).toBeInTheDocument(),
     );
@@ -1368,7 +1368,7 @@ describe("JokeDetails", () => {
     const { container } = view;
     await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
     await waitFor(() =>
       expect(container.querySelector(".ai-loading-row")).toBeInTheDocument(),
     );
@@ -1392,7 +1392,7 @@ describe("JokeDetails", () => {
     const { container } = view;
     await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
     await waitFor(() =>
       expect(container.querySelector(".ai-loading-row")).toBeInTheDocument(),
     );
@@ -1404,7 +1404,7 @@ describe("JokeDetails", () => {
 
     captureStream();
     fireEvent.click(screen.getByRole("button", { name: "Anuluj" }));
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await waitFor(() =>
       expect(container.querySelector(".ai-loading-row")).toBeInTheDocument(),
@@ -1423,7 +1423,7 @@ describe("JokeDetails", () => {
     const { container } = view;
     await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
     await waitFor(() =>
       expect(container.querySelector(".ai-loading-row")).toBeInTheDocument(),
     );
@@ -1453,7 +1453,7 @@ describe("JokeDetails", () => {
     const { container } = view;
     await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj 3 puenty" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
     await waitFor(() =>
       expect(container.querySelector(".ai-loading-row")).toBeInTheDocument(),
     );

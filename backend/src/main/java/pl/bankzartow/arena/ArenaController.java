@@ -57,7 +57,7 @@ public class ArenaController {
      */
     @GetMapping("/rankings/me")
     public Page<RankingEntry> getRanking(
-            @RequestParam(defaultValue = "PRIVATE_JOKES") String rankingScope,
+            @RequestParam(defaultValue = RankingScopes.DEFAULT_PRIVATE_JOKES_SCOPE) String rankingScope,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             Principal principal) {
