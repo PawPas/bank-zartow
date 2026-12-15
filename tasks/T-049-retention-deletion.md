@@ -2,7 +2,7 @@
 id: T-049
 epic: E-AR
 title: Retencja i usuwanie danych Areny
-status: todo
+status: done
 depends_on: [T-040, T-043]
 manual_review: true
 ---
@@ -33,9 +33,9 @@ wersji i historii głosowania (brief §10), z zachowaniem integralności replayu
 - UI do ręcznego zarządzania retencją — automatyczny mechanizm w MVP, bez przycisku w UI.
 
 ## Kryteria akceptacji
-- [ ] kandydaci bez historii ocen i poza retencją są usuwani/anonimizowani automatycznie
-- [ ] kandydaci z historią ocen zachowują integralność rankingu po retencji
-- [ ] replay po zadziałaniu retencji wciąż daje spójny wynik
+- [x] kandydaci bez historii ocen i poza retencją są usuwani/anonimizowani automatycznie
+- [x] kandydaci z historią ocen zachowują integralność rankingu po retencji
+- [x] replay po zadziałaniu retencji wciąż daje spójny wynik
 
 ## Testy
 - Test integracyjny: kandydat bez historii → usunięty po retencji; kandydat z historią →
