@@ -33,7 +33,7 @@ class RankingReadIT {
     private static final Instant NOW = Instant.parse("2026-12-14T10:00:00Z");
     private static final String OWNER = AuthTestFixtures.EMAIL;
     private static final String OTHER_OWNER = "other@example.test";
-    private static final String SCOPE = "PRIVATE_JOKES";
+    private static final String SCOPE = RankingScopes.DEFAULT_PRIVATE_JOKES_SCOPE;
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @LocalServerPort
@@ -201,5 +201,38 @@ class RankingReadIT {
         JsonNode json = MAPPER.readTree(response.body());
         assertThat(json.get("content")).isEmpty();
         assertThat(json.get("totalElements").longValue()).isZero();
+    }
+
+    // -------------------------------------------------------------------------
+    // regression: a real vote recorded via POST /vote must be visible when the ranking is
+    // read WITHOUT an explicit rankingScope query param (relying on the controller default).
+    // This is the exact bug class that let the ranking appear permanently empty: the vote
+    // path and the read path computed/defaulted to two different scope strings.
+
+    @Test
+    void voteCastViaApiIsVisibleInRankingReadWithoutExplicitScopeParam() throws Exception {
+        long candidateAId = createCandidate(OWNER, "Setup A", "Punchline A");
+        long candidateBId = createCandidate(OWNER, "Setup B", "Punchline B");
+
+        ArenaHttpClient http = authenticatedClient();
+        var voteResponse = http.postJson(
+                "/api/arena/duels/" + java.util.UUID.randomUUID() + "/vote",
+                "{\"candidateAId\":" + candidateAId + ",\"candidateBId\":" + candidateBId
+                        + ",\"result\":\"A_WINS\"}");
+        assertThat(voteResponse.statusCode()).isEqualTo(204);
+
+        // No rankingScope param here: must fall back to the controller default, which must
+        // match whatever scope the vote was actually recorded under.
+        var response = http.get("/api/arena/rankings/me?page=0&size=20");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        JsonNode json = MAPPER.readTree(response.body());
+        JsonNode content = json.get("content");
+        assertThat(content).hasSize(2);
+        assertThat(json.get("totalElements").longValue()).isEqualTo(2);
+
+        Set<Long> returnedIds = new HashSet<>();
+        content.forEach(node -> returnedIds.add(node.get("candidateId").longValue()));
+        assertThat(returnedIds).containsExactlyInAnyOrder(candidateAId, candidateBId);
     }
 }

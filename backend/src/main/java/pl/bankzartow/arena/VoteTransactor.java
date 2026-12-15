@@ -40,7 +40,7 @@ class VoteTransactor {
     @Transactional
     void applyVote(UUID duelId, String ownerUserId, JokeCandidate a, JokeCandidate b,
                    VoteRequest request, Instant now) {
-        String rankingScope = a.getLanguage() + "-jokes-v1";
+        String rankingScope = RankingScopes.jokesScope(a.getLanguage());
 
         JokeComparison comparison = new JokeComparison(
                 duelId, ownerUserId, a.getId(), b.getId(),
