@@ -11,17 +11,21 @@ manual_review: true
 Ustalić i wdrożyć zasadę przechowywania/usuwania niewybranych kandydatów, zarchiwizowanych
 wersji i historii głosowania (brief §10), z zachowaniem integralności replayu.
 
-## Decyzja właściciela wymagana PRZED tym taskiem
-- D-AR-5: okres retencji niewybranych propozycji AI — do ustalenia przed startem tego taska
-  (nie blokuje T-037..T-048).
+## Decyzja właściciela
+- D-AR-5 (ustalone 2026-12-15): okres retencji niewybranych propozycji AI = **7 dni** od
+  `created_at`.
+- Dopracowanie zakresu po D-AR-5 — trzy kategorie kandydatów:
+  1. **Zapisani do Banku** (powiązani przez T-039: istnieje odpowiadająca `punchline`/`joke` z
+     tym samym `content_hash`, albo świadomie ustalona flaga powiązania) — retencja ich NIE
+     dotyczy, niezależnie od wieku. To świadomie zachowana treść użytkownika.
+  2. **Niezapisani do Banku, bez żadnej historii ocen** (brak `joke_comparison`) — po 7 dniach
+     fizycznie usuwani (`DELETE`), bo nic ich nie referencjonuje.
+  3. **Niezapisani do Banku, z historią ocen** (zagrali w Arenie, ale nie zapisani) — po 7
+     dniach treść jest **anonimizowana** (`setup`/`punchline` → stały placeholder), rating
+     (`user_joke_rating`) pozostaje nienaruszony.
 
-## Zakres (do dopracowania po D-AR-5)
-- Mechanizm usuwania/anonimizacji `joke_candidate` po okresie retencji dla kandydatów, które
-  nigdy nie zostały zapisane do Banku i nie mają żadnego `joke_comparison` (bezpieczne do
-  usunięcia bez wpływu na historię ocen).
-- Dla kandydatów Z historią ocen: usunięcie treści nie może unieważnić `user_joke_rating` —
-  albo zachować treść dopóki istnieje powiązana historia, albo zanonimizować treść a zachować
-  rating (do decyzji z właścicielem przy implementacji).
+## Zakres
+- Mechanizm usuwania/anonimizacji `joke_candidate` po 7 dniach, zgodnie z 3 kategoriami wyżej.
 - Replay (T-043) po usunięciu/anonimizacji musi dawać ten sam wynik rankingu — nie przywracać
   usuniętej prywatnej treści.
 
