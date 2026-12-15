@@ -2,7 +2,7 @@
 id: T-050
 epic: E-AR
 title: Testy regresji i ochrona dostępu Areny (domknięcie kryteriów MVP)
-status: todo
+status: done
 depends_on: [T-042, T-046]
 manual_review: false
 ---

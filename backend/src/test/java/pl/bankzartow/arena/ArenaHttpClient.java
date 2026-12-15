@@ -1,5 +1,6 @@
 package pl.bankzartow.arena;
 
+import com.jayway.jsonpath.JsonPath;
 import java.net.CookieManager;
 import java.net.HttpCookie;
 import java.net.URI;
@@ -7,6 +8,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Thin HTTP client for Arena integration tests. Keeps a cookie jar so the session and
@@ -53,6 +56,35 @@ final class ArenaHttpClient {
                 .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
                 .build();
         return client.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    /**
+     * Opens a streaming SSE endpoint, waits for the server to close the stream
+     * (the mock generator does this after emitting all proposals), and returns
+     * the list of {@code candidateId} values extracted from "proposal" data lines.
+     * Uses the same session cookie as other requests on this client.
+     */
+    List<Long> collectSseProposalCandidateIds(String path) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + path))
+                .header("Accept", "text/event-stream")
+                .GET()
+                .build();
+        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        List<Long> ids = new ArrayList<>();
+        for (String line : response.body().split("\\r?\\n")) {
+            if (line.startsWith("data:")) {
+                String data = line.substring(5).trim();
+                if (!data.isEmpty()) {
+                    try {
+                        Number id = JsonPath.read(data, "$.candidateId");
+                        if (id != null) ids.add(id.longValue());
+                    } catch (Exception ignored) {
+                        // non-proposal events (heartbeat, done) have no candidateId
+                    }
+                }
+            }
+        }
+        return ids;
     }
 
     HttpResponse<String> postJsonWithoutCsrf(String path, String json) throws Exception {
