@@ -1,6 +1,7 @@
 package pl.bankzartow.arena;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,11 +20,14 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class VoteTransactor {
 
+    private final JokeCandidateRepository candidateRepository;
     private final JokeComparisonRepository comparisonRepository;
     private final UserJokeRatingRepository ratingRepository;
 
-    VoteTransactor(JokeComparisonRepository comparisonRepository,
+    VoteTransactor(JokeCandidateRepository candidateRepository,
+                   JokeComparisonRepository comparisonRepository,
                    UserJokeRatingRepository ratingRepository) {
+        this.candidateRepository = candidateRepository;
         this.comparisonRepository = comparisonRepository;
         this.ratingRepository = ratingRepository;
     }
@@ -40,12 +44,17 @@ class VoteTransactor {
     @Transactional
     void applyVote(UUID duelId, String ownerUserId, JokeCandidate a, JokeCandidate b,
                    VoteRequest request, Instant now) {
+        // Retention and voting lock candidates in ID order, so a stale duel cannot
+        // create history for a candidate that was already deleted or archived.
+        List<JokeCandidate> locked = candidateRepository.lockCandidates(List.of(a.getId(), b.getId()));
+        a = requireActive(locked, a.getId(), ownerUserId);
+        b = requireActive(locked, b.getId(), ownerUserId);
         String rankingScope = RankingScopes.jokesScope(a.getLanguage());
 
         JokeComparison comparison = new JokeComparison(
                 duelId, ownerUserId, a.getId(), b.getId(),
                 ArenaMode.ARENA_JOKES, rankingScope, a.getLanguage(),
-                a.getSetupGroupId(), request.result(), request.reason(),
+                null, request.result(), request.reason(),
                 now, RatingUpdater.ALGORITHM_VERSION);
         comparisonRepository.saveAndFlush(comparison);
 
@@ -56,5 +65,13 @@ class VoteTransactor {
         UserJokeRating ratingA = RatingUpdater.getOrCreate(ratingRepository, ownerUserId, rankingScope, a.getId(), now);
         UserJokeRating ratingB = RatingUpdater.getOrCreate(ratingRepository, ownerUserId, rankingScope, b.getId(), now);
         RatingUpdater.applyResult(ratingA, ratingB, request.result(), now);
+    }
+
+    private static JokeCandidate requireActive(List<JokeCandidate> locked, Long id, String ownerUserId) {
+        return locked.stream()
+                .filter(c -> id.equals(c.getId()) && ownerUserId.equals(c.getOwnerUserId())
+                        && c.getStatus() != CandidateStatus.ARCHIVED)
+                .findFirst()
+                .orElseThrow(() -> new CandidateNotFoundException(id));
     }
 }

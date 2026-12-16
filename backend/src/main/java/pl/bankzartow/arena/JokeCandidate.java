@@ -12,8 +12,8 @@ import java.time.Instant;
 
 /**
  * Immutable snapshot of the setup+punchline pair submitted to Arena for evaluation.
- * The content fields are never modified after creation; only {@code status} and
- * {@code visibility} may change as the candidate moves through the arena lifecycle.
+ * Content is immutable during normal use and scrubbed only by retention.
+ * {@code status} and {@code visibility} may change during the arena lifecycle.
  *
  * <p>{@code source_joke_id} is a loose back-reference to the joke bank — no FK
  * constraint is enforced at the database level so that arena rows survive bank

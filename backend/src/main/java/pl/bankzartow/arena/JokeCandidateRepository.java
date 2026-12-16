@@ -1,9 +1,11 @@
 package pl.bankzartow.arena;
 
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -16,32 +18,52 @@ public interface JokeCandidateRepository extends JpaRepository<JokeCandidate, Lo
 
     Optional<JokeCandidate> findByOwnerUserIdAndContentHash(String ownerUserId, String contentHash);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM JokeCandidate c WHERE c.id IN :ids ORDER BY c.id")
+    List<JokeCandidate> lockCandidates(@Param("ids") List<Long> ids);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM JokeCandidate c WHERE c.ownerUserId = :owner AND c.contentHash = :hash")
+    Optional<JokeCandidate> lockByOwnerAndContentHash(@Param("owner") String ownerUserId,
+                                                     @Param("hash") String contentHash);
+
+    /** Lock in the same order as votes before deciding whether history exists. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT c FROM JokeCandidate c
+            WHERE c.createdAt <= :threshold
+              AND c.status <> pl.bankzartow.arena.CandidateStatus.PROMOTED
+              AND (c.status <> pl.bankzartow.arena.CandidateStatus.ARCHIVED
+                OR c.contentHash IS NOT NULL OR c.setupGroupId <> :archivedGroup)
+            ORDER BY c.id
+            """)
+    List<JokeCandidate> lockExpiredCandidates(@Param("threshold") Instant threshold,
+                                              @Param("archivedGroup") String archivedGroup);
+
     /** Category 2: non-PROMOTED, older than threshold, with no joke_comparison reference. */
     @Query("""
             SELECT c FROM JokeCandidate c
-            WHERE c.status <> pl.bankzartow.arena.CandidateStatus.PROMOTED
-              AND c.createdAt < :threshold
+            WHERE c.id IN :ids
               AND NOT EXISTS (
                 SELECT 1 FROM JokeComparison jc
                 WHERE jc.candidateAId = c.id OR jc.candidateBId = c.id
               )
             """)
-    List<JokeCandidate> findEligibleForDeletion(@Param("threshold") Instant threshold);
+    List<JokeCandidate> findEligibleForDeletion(@Param("ids") List<Long> ids);
 
     /** Category 3: non-PROMOTED, older than threshold, referenced by at least one joke_comparison. */
     @Query("""
             SELECT c FROM JokeCandidate c
-            WHERE c.status <> pl.bankzartow.arena.CandidateStatus.PROMOTED
-              AND c.createdAt < :threshold
+            WHERE c.id IN :ids
               AND EXISTS (
                 SELECT 1 FROM JokeComparison jc
                 WHERE jc.candidateAId = c.id OR jc.candidateBId = c.id
               )
             """)
-    List<JokeCandidate> findEligibleForAnonymization(@Param("threshold") Instant threshold);
+    List<JokeCandidate> findEligibleForAnonymization(@Param("ids") List<Long> ids);
 
     /**
-     * Overwrites setup and punchline with a fixed placeholder and sets status=ARCHIVED.
+     * Scrubs display text and both text-bearing keys while preserving candidate identity.
      * Uses an explicit JPQL UPDATE to bypass the updatable=false mapping on those columns.
      */
     @Modifying(clearAutomatically = true)
@@ -49,8 +71,11 @@ public interface JokeCandidateRepository extends JpaRepository<JokeCandidate, Lo
             UPDATE JokeCandidate c
             SET c.setup = :placeholder,
                 c.punchline = :placeholder,
+                c.contentHash = NULL,
+                c.setupGroupId = :archivedGroup,
                 c.status = pl.bankzartow.arena.CandidateStatus.ARCHIVED
             WHERE c.id IN :ids
             """)
-    void anonymize(@Param("ids") List<Long> ids, @Param("placeholder") String placeholder);
+    void anonymize(@Param("ids") List<Long> ids, @Param("placeholder") String placeholder,
+                   @Param("archivedGroup") String archivedGroup);
 }

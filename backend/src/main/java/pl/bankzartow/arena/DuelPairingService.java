@@ -32,7 +32,9 @@ public class DuelPairingService {
         }
 
         List<JokeCandidate> candidates =
-                candidateRepository.findByOwnerUserIdAndLanguage(ownerUserId, "pl");
+                candidateRepository.findByOwnerUserIdAndLanguage(ownerUserId, "pl").stream()
+                        .filter(c -> c.getStatus() != CandidateStatus.ARCHIVED)
+                        .toList();
 
         if (candidates.size() < 2) {
             throw new NoPairsAvailableException();

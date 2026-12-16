@@ -1,6 +1,7 @@
 package pl.bankzartow.arena;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import pl.bankzartow.TestcontainersConfiguration;
 
@@ -25,7 +27,7 @@ import pl.bankzartow.TestcontainersConfiguration;
  */
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
-@TestPropertySource(properties = "app.post.anthropic.enabled=false")
+@TestPropertySource(properties = {"app.post.anthropic.enabled=false", "app.arena.retention-cron=-"})
 class RetentionIT {
 
     private static final String OWNER = "retention-test@example.com";
@@ -39,6 +41,12 @@ class RetentionIT {
     private UserJokeRatingRepository ratingRepository;
     @Autowired
     private RetentionService retentionService;
+    @Autowired
+    private RetentionJob retentionJob;
+    @Autowired
+    private DuelPairingService pairingService;
+    @Autowired
+    private JdbcTemplate jdbc;
     @Autowired
     private CandidateWriteService candidateWriteService;
     @Autowired
@@ -145,6 +153,77 @@ class RetentionIT {
         assertThat(ratingAfter.getComparisonCount())
                 .as("comparisonCount must be unchanged after anonymization")
                 .isEqualTo(ratingBefore.getComparisonCount());
+    }
+
+    @Test
+    void jobScrubsRealWriterKeysAndHistoricalVoteWithoutChangingReplayOrReusingTombstone() {
+        String setup = "  WSTĘP     tylko do testu ";
+        String punchline = "  Sekretna    PUENTA ";
+        JokeCandidate a = candidateWriteService.saveOrFind(OWNER, null, setup, punchline, "gen-1", "model");
+        JokeCandidate b = candidateWriteService.saveOrFind(OWNER, null, "Inny wstęp", "Inna puenta", "gen-1", "model");
+        vote(a, b, ComparisonResult.A_WINS);
+        JokeComparison event = comparisonRepository.findByOwnerUserIdAndRankingScopeOrderBySequenceAsc(OWNER, SCOPE)
+                .getFirst();
+        assertThat(event.getSetupGroupId()).isNull();
+        assertThat(a.getContentHash()).contains("wstęp tylko do testu", "sekretna puenta");
+        assertThat(a.getSetupGroupId()).contains("wstęp tylko do testu");
+        // Simulate an existing vote written before ARENA_JOKES stopped copying this key.
+        jdbc.update("update joke_comparison set setup_group_id = ? where candidate_a_id = ?",
+                a.getSetupGroupId(), a.getId());
+        jdbc.update("update joke_candidate set created_at = ? where id = ?",
+                java.sql.Timestamp.from(old()), a.getId());
+        Map<Long, UserJokeRating> before = loadRatings();
+
+        retentionJob.run();
+        retentionJob.run();
+
+        JokeCandidate archived = candidateRepository.findById(a.getId()).orElseThrow();
+        assertThat(archived.getSetup()).isEqualTo(RetentionService.ANONYMIZED_PLACEHOLDER);
+        assertThat(archived.getPunchline()).isEqualTo(RetentionService.ANONYMIZED_PLACEHOLDER);
+        assertThat(archived.getContentHash()).isNull();
+        assertThat(archived.getSetupGroupId()).isEqualTo(RetentionService.ARCHIVED_SETUP_GROUP);
+        assertThat(archived.getStatus()).isEqualTo(CandidateStatus.ARCHIVED);
+        JokeComparison redacted = comparisonRepository.findByDuelId(event.getDuelId()).orElseThrow();
+        assertThat(redacted.getSetupGroupId()).isNull();
+        assertThat(redacted.getResult()).isEqualTo(event.getResult());
+        assertThat(redacted.getSequence()).isEqualTo(event.getSequence());
+
+        replayService.replayRatingsForOwnerAndScope(OWNER, SCOPE);
+        assertThat(loadRatings()).hasSameSizeAs(before);
+        loadRatings().forEach((id, rating) -> assertThat(rating.getElo())
+                .isEqualByComparingTo(before.get(id).getElo()));
+
+        assertThatThrownBy(() -> vote(a, b, ComparisonResult.A_WINS))
+                .isInstanceOf(CandidateNotFoundException.class);
+        assertThatThrownBy(() -> pairingService.selectPair(ArenaMode.ARENA_JOKES, OWNER))
+                .isInstanceOf(NoPairsAvailableException.class);
+        JokeCandidate regenerated = candidateWriteService.saveOrFind(OWNER, null, setup, punchline, "gen-2", "model");
+        assertThat(regenerated.getId()).isNotEqualTo(a.getId());
+        assertThat(regenerated.getPunchline()).isEqualTo(punchline);
+        assertThat(candidateWriteService.saveOrFindForBankEntry(OWNER, null, setup, punchline).getId())
+                .isEqualTo(regenerated.getId());
+        assertThat(candidateRepository.findById(a.getId()).orElseThrow().getStatus())
+                .isEqualTo(CandidateStatus.ARCHIVED);
+    }
+
+    @Test
+    void jobRepairsLegacyArchivedRowsWithTextBearingKeys() {
+        JokeCandidate a = candidateWriteService.saveOrFind(OWNER, null, "Stary wstęp", "Stara puenta", "gen", "model");
+        JokeCandidate b = candidateWriteService.saveOrFind(OWNER, null, "Nowy wstęp", "Nowa puenta", "gen", "model");
+        vote(a, b, ComparisonResult.B_WINS);
+        jdbc.update("update joke_candidate set status = 'ARCHIVED', created_at = ?, setup = ?, punchline = ? where id = ?",
+                java.sql.Timestamp.from(old()), RetentionService.ANONYMIZED_PLACEHOLDER,
+                RetentionService.ANONYMIZED_PLACEHOLDER, a.getId());
+        jdbc.update("update joke_comparison set setup_group_id = ? where candidate_a_id = ?",
+                a.getSetupGroupId(), a.getId());
+
+        retentionJob.run();
+
+        JokeCandidate archived = candidateRepository.findById(a.getId()).orElseThrow();
+        assertThat(archived.getContentHash()).isNull();
+        assertThat(archived.getSetupGroupId()).isEqualTo(RetentionService.ARCHIVED_SETUP_GROUP);
+        assertThat(comparisonRepository.findByOwnerUserIdAndRankingScopeOrderBySequenceAsc(OWNER, SCOPE))
+                .singleElement().satisfies(comparison -> assertThat(comparison.getSetupGroupId()).isNull());
     }
 
     // -------------------------------------------------------------------------
