@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.Optional;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Persists AI-generated proposals as {@link JokeCandidate} rows with idempotent semantics.
@@ -63,10 +64,11 @@ public class CandidateWriteService {
      * — no new row. If none exists (manual entry, no prior SSE), creates a USER_CREATED candidate
      * with {@code contentHash=null} so it does not compete in the deduplication index.
      */
+    @Transactional
     public JokeCandidate saveOrFindForBankEntry(String ownerUserId, Long sourceJokeId,
                                                  String setup, String punchline) {
         String contentHash = computeContentHash(setup, punchline);
-        Optional<JokeCandidate> existing = repository.findByOwnerUserIdAndContentHash(ownerUserId, contentHash);
+        Optional<JokeCandidate> existing = repository.lockByOwnerAndContentHash(ownerUserId, contentHash);
         if (existing.isPresent()) {
             JokeCandidate candidate = existing.get();
             candidate.promote();

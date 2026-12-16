@@ -23,21 +23,26 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>user_joke_rating rows are intentionally untouched: they reference candidate_id,
  * not content, so rating integrity (ELO replay) is preserved after anonymization.
  *
- * <p>No scheduler is wired here; the caller decides when to invoke {@link #applyRetention()}.
+ * <p>Called by {@link RetentionJob}; no production data is changed until deployment.
  */
 @Service
 class RetentionService {
 
     static final String ANONYMIZED_PLACEHOLDER = "[usunięto po okresie retencji]";
 
+    static final String ARCHIVED_SETUP_GROUP = "[archived]";
+
     private final JokeCandidateRepository repository;
+    private final JokeComparisonRepository comparisonRepository;
     private final RetentionProperties properties;
     private final Clock clock;
 
     RetentionService(JokeCandidateRepository repository,
+                     JokeComparisonRepository comparisonRepository,
                      RetentionProperties properties,
                      Clock clock) {
         this.repository = repository;
+        this.comparisonRepository = comparisonRepository;
         this.properties = properties;
         this.clock = clock;
     }
@@ -46,15 +51,24 @@ class RetentionService {
     public void applyRetention() {
         Instant threshold = clock.instant().minus(properties.getRetentionDays(), ChronoUnit.DAYS);
 
-        List<JokeCandidate> toDelete = repository.findEligibleForDeletion(threshold);
+        // Classification must run after locking: a vote that finished while we waited
+        // is visible in the next SQL statement under PostgreSQL READ COMMITTED.
+        List<Long> expiredIds = repository.lockExpiredCandidates(threshold, ARCHIVED_SETUP_GROUP)
+                .stream().map(JokeCandidate::getId).toList();
+        if (expiredIds.isEmpty()) {
+            return;
+        }
+
+        List<JokeCandidate> toDelete = repository.findEligibleForDeletion(expiredIds);
         if (!toDelete.isEmpty()) {
             repository.deleteAllInBatch(toDelete);
         }
 
-        List<Long> toAnonymize = repository.findEligibleForAnonymization(threshold)
+        List<Long> toAnonymize = repository.findEligibleForAnonymization(expiredIds)
                 .stream().map(JokeCandidate::getId).toList();
         if (!toAnonymize.isEmpty()) {
-            repository.anonymize(toAnonymize, ANONYMIZED_PLACEHOLDER);
+            comparisonRepository.redactSetupGroupForArchivedCandidates(toAnonymize);
+            repository.anonymize(toAnonymize, ANONYMIZED_PLACEHOLDER, ARCHIVED_SETUP_GROUP);
         }
     }
 }
