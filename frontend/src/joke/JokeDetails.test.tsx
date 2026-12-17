@@ -883,6 +883,48 @@ describe("JokeDetails", () => {
     expect(screen.getByLabelText("Podgląd z wybraną puentą")).toBeInTheDocument();
   });
 
+  it("inserts exactly one space between intro and alternate punchline when neither has one", async () => {
+    // Regression: previously concatenated with no separator at all, producing run-on
+    // text like "...I co?Nic, ...". Neither side here carries whitespace at the join point.
+    // Intro is exactly the first 32 code points of content; the saved ending's own text is
+    // irrelevant to this test (the preview uses the alternate punchline, not the saved one).
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        content: "Ostatnio pukałem sąsiadkę. I co?Nic, głucha jak pień.",
+        punchlineStart: 32,
+        punchlines: [
+          punchline({ id: 101, content: "Nic, otworzył jej mąż.", selected: true }),
+        ],
+      }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    const preview = screen.getByLabelText("Podgląd z wybraną puentą");
+    expect(preview).toHaveTextContent(
+      "Ostatnio pukałem sąsiadkę. I co? Nic, otworzył jej mąż.",
+    );
+  });
+
+  it("does not add a second space when the intro already ends with whitespace", async () => {
+    // Intro is exactly the first 24 code points of content (includes the trailing space);
+    // the one extra "X" after it only exists so the saved ending is non-empty.
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        content: "Wstęp z końcową spacją. X",
+        punchlineStart: 24,
+        punchlines: [punchline({ id: 101, content: "Puenta bez spacji.", selected: true })],
+      }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    const preview = screen.getByLabelText("Podgląd z wybraną puentą");
+    // Exactly one space at the join — not two.
+    expect(preview).toHaveTextContent("Wstęp z końcową spacją. Puenta bez spacji.");
+    expect(preview.textContent).not.toMatch(/\s\s/);
+  });
+
   it("hides preview when ending is empty (no split)", async () => {
     fetchJokeDetailMock.mockResolvedValue(
       detail({
