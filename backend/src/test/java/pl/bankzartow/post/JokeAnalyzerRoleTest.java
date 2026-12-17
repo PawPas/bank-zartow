@@ -274,7 +274,7 @@ class JokeAnalyzerRoleTest {
     }
 
     @Test
-    void maxTokensIs1500() {
-        assertThat(JokeAnalyzerRole.MAX_TOKENS).isEqualTo(1500);
+    void maxTokensIs4000() {
+        assertThat(JokeAnalyzerRole.MAX_TOKENS).isEqualTo(4000);
     }
 }

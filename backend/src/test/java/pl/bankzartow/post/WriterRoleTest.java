@@ -24,7 +24,7 @@ class WriterRoleTest {
     }
 
     @Test
-    void parseResponse_filtersProposalsBelowScore7() {
+    void parseResponse_keepsAllValidProposalsRegardlessOfSelfScore() {
         String json = "{\"status\":\"OK\",\"proposals\":["
                 + "{\"id\":\"w1\",\"text\":\"Dobra\",\"technique\":\"irony\",\"selfScore\":7},"
                 + "{\"id\":\"w2\",\"text\":\"Przecietna\",\"technique\":\"absurd\",\"selfScore\":6},"
@@ -34,9 +34,12 @@ class WriterRoleTest {
 
         WriterRole.WriterResponse response = WriterRole.parseResponse(json);
 
-        assertThat(response.proposals()).hasSize(2);
+        // No quality threshold any more (T-053): Writer already self-selects its best ideas
+        // (T-036 prompt); a Java-side cutoff on top silently discarded proposals the model
+        // had already judged good enough to pick. All 4 distinct-technique proposals survive.
+        assertThat(response.proposals()).hasSize(4);
         assertThat(response.proposals()).extracting(WriterRole.WriterProposal::id)
-                .containsExactly("w1", "w4");
+                .containsExactly("w1", "w2", "w3", "w4");
     }
 
     @Test
@@ -64,9 +67,23 @@ class WriterRoleTest {
     }
 
     @Test
-    void parseResponse_rejectsProposalWithScore6() {
+    void parseResponse_includesProposalWithScore6() {
+        // T-053: selfScore 6 is no longer a rejection threshold — Writer already
+        // self-selected this as one of its best ideas; only the 1-10 range is sanity-checked.
         String json = "{\"status\":\"OK\",\"proposals\":["
-                + "{\"id\":\"w1\",\"text\":\"Ponizej granicy\",\"technique\":\"wordplay\",\"selfScore\":6}"
+                + "{\"id\":\"w1\",\"text\":\"Ponizej dawnej granicy\",\"technique\":\"wordplay\",\"selfScore\":6}"
+                + "]}";
+
+        WriterRole.WriterResponse response = WriterRole.parseResponse(json);
+
+        assertThat(response.proposals()).hasSize(1);
+    }
+
+    @Test
+    void parseResponse_rejectsSelfScoreOutOfDeclaredRange() {
+        String json = "{\"status\":\"OK\",\"proposals\":["
+                + "{\"id\":\"w1\",\"text\":\"Zero\",\"technique\":\"wordplay\",\"selfScore\":0},"
+                + "{\"id\":\"w2\",\"text\":\"Jedenascie\",\"technique\":\"absurd\",\"selfScore\":11}"
                 + "]}";
 
         WriterRole.WriterResponse response = WriterRole.parseResponse(json);

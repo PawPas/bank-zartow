@@ -67,7 +67,13 @@ class WriterRole {
                     String proposalText = p.path("text").asText();
                     String technique = p.path("technique").asText();
                     int selfScore = p.path("selfScore").asInt(0);
-                    if (!id.isBlank() && !proposalText.isBlank() && selfScore >= 7) {
+                    // Writer already self-selects its best <=3 ideas (T-036 prompt); a Java-side
+                    // selfScore>=7 quality cutoff on top of that silently discarded proposals
+                    // the model had already judged good enough to pick (e.g. a score-6 3rd
+                    // choice never reached Critic — the human-visible "only two punchlines"
+                    // bug was this filter, not Critic rejecting anything). Keep only a basic
+                    // sanity bound on the declared 1-10 scale; no quality threshold here.
+                    if (!id.isBlank() && !proposalText.isBlank() && selfScore >= 1 && selfScore <= 10) {
                         proposals.add(new WriterProposal(id, proposalText, technique, selfScore));
                     }
                 }

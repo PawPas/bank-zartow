@@ -9,7 +9,10 @@ import java.util.Objects;
 
 class JokeAnalyzerRole {
 
-    static final int MAX_TOKENS = 1500;
+    // 4000 (was 1500): production run showed the Analyzer hitting stop_reason=max_tokens
+    // on a normal-length intro (JSON truncated mid-response, whole analysis lost silently) —
+    // analogous to the earlier Critic/Doctor max_tokens incident, just never fixed here.
+    static final int MAX_TOKENS = 4000;
     private static final LlmClient.ThinkingConfig THINKING = LlmClient.ThinkingConfig.disabled();
 
     static final String SYSTEM_PROMPT =
