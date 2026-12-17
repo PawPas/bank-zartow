@@ -22,6 +22,25 @@ interface JokeDetailsProps {
   onSessionExpired: () => void;
 }
 
+/**
+ * Joins the intro draft and a punchline for display-only preview purposes.
+ *
+ * Mirrors the backend's canonical `content = intro + ending` concatenation (no separator
+ * assumed — the user is expected to type their own trailing/leading whitespace into the
+ * editable fields) for the SAVED ending. An AI-proposed or Arena-selected alternate
+ * punchline, however, is never typed by the user and its text never carries a leading
+ * space by convention — concatenating it directly produced run-on text like
+ * "...I co?Nic, ...". Insert exactly one space when neither side already has
+ * trailing/leading whitespace, so the preview never shows a run-on join or a double space.
+ */
+function joinIntroAndPunchline(intro: string, punchline: string): string {
+  if (intro === "" || punchline === "") {
+    return intro + punchline;
+  }
+  const needsSpace = !/\s$/.test(intro) && !/^\s/.test(punchline);
+  return needsSpace ? `${intro} ${punchline}` : intro + punchline;
+}
+
 const CONFLICT_MESSAGE =
   "Żart został w międzyczasie zmieniony. Odśwież dane i spróbuj ponownie.";
 
@@ -596,7 +615,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
       {endingDraft !== "" && selectedAlt !== null && (
         <section className="split-preview" aria-label="Podgląd z wybraną puentą">
           <h3>Podgląd z wybraną puentą</h3>
-          <p>{introDraft}{selectedAlt.content}</p>
+          <p>{joinIntroAndPunchline(introDraft, selectedAlt.content)}</p>
         </section>
       )}
 
