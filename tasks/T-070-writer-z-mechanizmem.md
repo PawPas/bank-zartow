@@ -2,7 +2,7 @@
 id: T-070
 epic: E-WR
 title: Writer sparametryzowany mechanizmem komediowym
-status: todo
+status: done
 depends_on: [T-069]
 manual_review: false
 ---

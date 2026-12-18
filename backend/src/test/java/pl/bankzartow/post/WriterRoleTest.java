@@ -2,9 +2,13 @@ package pl.bankzartow.post;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class WriterRoleTest {
@@ -193,10 +197,10 @@ class WriterRoleTest {
     void promptLoaderFileContentMatchesSystemPromptConstant() {
         // T-055: the constant stays as the readable source for content-assertion tests above,
         // but the runtime value actually sent to the LLM comes from PromptLoader reading
-        // prompts/writer/v1.txt. This locks the two together so they cannot silently drift.
+        // prompts/writer/v2.txt. This locks the two together so they cannot silently drift.
         PromptLoader.PromptText loaded = new PromptLoader().load("writer");
         assertThat(loaded.content()).isEqualTo(WriterRole.SYSTEM_PROMPT);
-        assertThat(loaded.version()).isEqualTo("writer/v1");
+        assertThat(loaded.version()).isEqualTo("writer/v2");
     }
 
     @Test
@@ -220,5 +224,185 @@ class WriterRoleTest {
     void parseResponse_throwsOnInvalidJson() {
         assertThatThrownBy(() -> WriterRole.parseResponse("not json"))
                 .isInstanceOf(LlmPort.LlmCallException.class);
+    }
+
+    // ---- buildParametrizedUserMessage: mechanism and blacklist go to user message ----
+
+    @Test
+    void buildParametrizedUserMessage_includesMechanismInUserMessage() {
+        AlternateEndingsRequest request = new AlternateEndingsRequest("Wstęp", "oryginalna puenta");
+        WriterRole.WriterParams params = new WriterRole.WriterParams(
+                WriterRole.ComedyMechanism.ANTYKLIMAKS, 5, List.of());
+
+        String userMessage = WriterRole.buildParametrizedUserMessage(request, params, null);
+
+        assertThat(userMessage).contains("antyklimaks");
+        assertThat(WriterRole.SYSTEM_PROMPT).doesNotContain("antyklimaks");
+    }
+
+    @Test
+    void buildParametrizedUserMessage_includesPredictableEndingsInUserMessage() {
+        AlternateEndingsRequest request = new AlternateEndingsRequest("Wstęp", "oryginalna puenta");
+        WriterRole.WriterParams params = new WriterRole.WriterParams(
+                WriterRole.ComedyMechanism.GRA_SLOW, 3,
+                List.of("oczywista puenta pierwsza", "oczywista puenta druga"));
+
+        String userMessage = WriterRole.buildParametrizedUserMessage(request, params, null);
+
+        assertThat(userMessage).contains("oczywista puenta pierwsza");
+        assertThat(userMessage).contains("oczywista puenta druga");
+        assertThat(WriterRole.SYSTEM_PROMPT).doesNotContain("oczywista puenta pierwsza");
+    }
+
+    @Test
+    void buildParametrizedUserMessage_includesRequestedCount() {
+        AlternateEndingsRequest request = new AlternateEndingsRequest("Wstęp", "oryginalna puenta");
+        WriterRole.WriterParams params = new WriterRole.WriterParams(
+                WriterRole.ComedyMechanism.ODWROCENIE, 7, List.of());
+
+        String userMessage = WriterRole.buildParametrizedUserMessage(request, params, null);
+
+        assertThat(userMessage).contains("7");
+    }
+
+    // ---- parseParametrizedResponse: count limit ----
+
+    @Test
+    void parseParametrizedResponse_limitsProposalsToRequestedCount() {
+        String json = "{\"status\":\"OK\",\"proposals\":["
+                + "{\"id\":\"w1\",\"text\":\"Puenta 1\",\"technique\":\"antyklimaks\",\"selfScore\":8},"
+                + "{\"id\":\"w2\",\"text\":\"Puenta 2\",\"technique\":\"antyklimaks\",\"selfScore\":7},"
+                + "{\"id\":\"w3\",\"text\":\"Puenta 3\",\"technique\":\"antyklimaks\",\"selfScore\":9},"
+                + "{\"id\":\"w4\",\"text\":\"Puenta 4\",\"technique\":\"antyklimaks\",\"selfScore\":6},"
+                + "{\"id\":\"w5\",\"text\":\"Puenta 5\",\"technique\":\"antyklimaks\",\"selfScore\":8}"
+                + "]}";
+
+        WriterRole.WriterResponse response = WriterRole.parseParametrizedResponse(json, 3);
+
+        assertThat(response.proposals()).hasSize(3);
+    }
+
+    // ---- parseParametrizedResponse: dedup by text, not technique ----
+
+    @Test
+    void parseParametrizedResponse_keepsEightDistinctTextsWithSameTechnique() {
+        String json = "{\"status\":\"OK\",\"proposals\":["
+                + "{\"id\":\"w1\",\"text\":\"Tekst 1\",\"technique\":\"absurd\",\"selfScore\":8},"
+                + "{\"id\":\"w2\",\"text\":\"Tekst 2\",\"technique\":\"absurd\",\"selfScore\":7},"
+                + "{\"id\":\"w3\",\"text\":\"Tekst 3\",\"technique\":\"absurd\",\"selfScore\":9},"
+                + "{\"id\":\"w4\",\"text\":\"Tekst 4\",\"technique\":\"absurd\",\"selfScore\":6},"
+                + "{\"id\":\"w5\",\"text\":\"Tekst 5\",\"technique\":\"absurd\",\"selfScore\":8},"
+                + "{\"id\":\"w6\",\"text\":\"Tekst 6\",\"technique\":\"absurd\",\"selfScore\":7},"
+                + "{\"id\":\"w7\",\"text\":\"Tekst 7\",\"technique\":\"absurd\",\"selfScore\":9},"
+                + "{\"id\":\"w8\",\"text\":\"Tekst 8\",\"technique\":\"absurd\",\"selfScore\":8}"
+                + "]}";
+
+        WriterRole.WriterResponse response = WriterRole.parseParametrizedResponse(json, 8);
+
+        assertThat(response.proposals()).hasSize(8);
+    }
+
+    @Test
+    void parseParametrizedResponse_deduplicatesByText() {
+        String json = "{\"status\":\"OK\",\"proposals\":["
+                + "{\"id\":\"w1\",\"text\":\"Duplikat\",\"technique\":\"absurd\",\"selfScore\":8},"
+                + "{\"id\":\"w2\",\"text\":\"Unikalna puenta\",\"technique\":\"absurd\",\"selfScore\":7},"
+                + "{\"id\":\"w3\",\"text\":\"Duplikat\",\"technique\":\"absurd\",\"selfScore\":9}"
+                + "]}";
+
+        WriterRole.WriterResponse response = WriterRole.parseParametrizedResponse(json, 10);
+
+        assertThat(response.proposals()).hasSize(2);
+        assertThat(response.proposals()).extracting(WriterRole.WriterProposal::text)
+                .containsExactly("Duplikat", "Unikalna puenta");
+    }
+
+    // ---- parseParametrizedResponse: server-side UUID assignment ----
+
+    @Test
+    void parseParametrizedResponse_assignsServerSideUUIDs() {
+        String json = "{\"status\":\"OK\",\"proposals\":["
+                + "{\"id\":\"w1\",\"text\":\"Puenta\",\"technique\":\"absurd\",\"selfScore\":8}"
+                + "]}";
+
+        WriterRole.WriterResponse response = WriterRole.parseParametrizedResponse(json, 1);
+
+        String id = response.proposals().get(0).id();
+        assertThat(id).isNotEqualTo("w1");
+        assertThatCode(() -> UUID.fromString(id)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void twoAuthors_sameLocalIds_produceUniqueServerIds() {
+        String json = "{\"status\":\"OK\",\"proposals\":["
+                + "{\"id\":\"w1\",\"text\":\"Tekst 1\",\"technique\":\"absurd\",\"selfScore\":8},"
+                + "{\"id\":\"w2\",\"text\":\"Tekst 2\",\"technique\":\"absurd\",\"selfScore\":7},"
+                + "{\"id\":\"w3\",\"text\":\"Tekst 3\",\"technique\":\"absurd\",\"selfScore\":9},"
+                + "{\"id\":\"w4\",\"text\":\"Tekst 4\",\"technique\":\"absurd\",\"selfScore\":6},"
+                + "{\"id\":\"w5\",\"text\":\"Tekst 5\",\"technique\":\"absurd\",\"selfScore\":8},"
+                + "{\"id\":\"w6\",\"text\":\"Tekst 6\",\"technique\":\"absurd\",\"selfScore\":7},"
+                + "{\"id\":\"w7\",\"text\":\"Tekst 7\",\"technique\":\"absurd\",\"selfScore\":9},"
+                + "{\"id\":\"w8\",\"text\":\"Tekst 8\",\"technique\":\"absurd\",\"selfScore\":8}"
+                + "]}";
+
+        WriterRole.WriterResponse r1 = WriterRole.parseParametrizedResponse(json, 8);
+        WriterRole.WriterResponse r2 = WriterRole.parseParametrizedResponse(json, 8);
+
+        List<String> allIds = Stream.concat(r1.proposals().stream(), r2.proposals().stream())
+                .map(WriterRole.WriterProposal::id)
+                .toList();
+
+        assertThat(allIds).hasSize(16);
+        assertThat(new HashSet<>(allIds)).hasSize(16);
+        assertThat(allIds).doesNotContain("w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8");
+    }
+
+    // ---- deduplicateByText: direct unit tests ----
+
+    @Test
+    void deduplicateByText_emptyListReturnsEmpty() {
+        assertThat(WriterRole.deduplicateByText(List.of())).isEmpty();
+    }
+
+    @Test
+    void deduplicateByText_allDistinctTextsRetainsAll() {
+        List<WriterRole.WriterProposal> input = List.of(
+                new WriterRole.WriterProposal("w1", "Tekst A", "absurd", 8),
+                new WriterRole.WriterProposal("w2", "Tekst B", "absurd", 7),
+                new WriterRole.WriterProposal("w3", "Tekst C", "absurd", 9)
+        );
+
+        assertThat(WriterRole.deduplicateByText(input)).hasSize(3);
+    }
+
+    @Test
+    void deduplicateByText_keepsSameTechniqueWithDifferentTexts() {
+        List<WriterRole.WriterProposal> input = List.of(
+                new WriterRole.WriterProposal("w1", "Tekst A", "absurd", 8),
+                new WriterRole.WriterProposal("w2", "Tekst B", "absurd", 7),
+                new WriterRole.WriterProposal("w3", "Tekst C", "absurd", 9),
+                new WriterRole.WriterProposal("w4", "Tekst D", "absurd", 6),
+                new WriterRole.WriterProposal("w5", "Tekst E", "absurd", 8),
+                new WriterRole.WriterProposal("w6", "Tekst F", "absurd", 7),
+                new WriterRole.WriterProposal("w7", "Tekst G", "absurd", 9),
+                new WriterRole.WriterProposal("w8", "Tekst H", "absurd", 8)
+        );
+
+        assertThat(WriterRole.deduplicateByText(input)).hasSize(8);
+    }
+
+    @Test
+    void deduplicateByText_removesIdenticalTextsKeepingFirst() {
+        List<WriterRole.WriterProposal> input = List.of(
+                new WriterRole.WriterProposal("w1", "Powtórzony tekst", "absurd", 8),
+                new WriterRole.WriterProposal("w2", "Inny tekst", "absurd", 7),
+                new WriterRole.WriterProposal("w3", "Powtórzony tekst", "absurd", 9)
+        );
+
+        List<WriterRole.WriterProposal> result = WriterRole.deduplicateByText(input);
+
+        assertThat(result).hasSize(2);
+        assertThat(result.get(0).id()).isEqualTo("w1");
+        assertThat(result.get(1).id()).isEqualTo("w2");
     }
 }
