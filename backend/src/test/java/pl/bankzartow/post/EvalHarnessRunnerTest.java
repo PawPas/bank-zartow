@@ -1,7 +1,6 @@
 package pl.bankzartow.post;
 
 import org.junit.jupiter.api.Test;
-import pl.bankzartow.arena.ComparisonResult;
 
 import java.util.Random;
 
@@ -36,25 +35,25 @@ class EvalHarnessRunnerTest {
     @Test
     void slotAWinsAndOriginalAFirstReturnsAWins() {
         assertThat(EvalHarnessRunner.mapSlotResult(true, true))
-                .isEqualTo(ComparisonResult.A_WINS);
+                .isEqualTo(EvalHarnessRunner.CriticVerdict.A_WINS);
     }
 
     @Test
     void slotAWinsAndOriginalBFirstReturnsBWins() {
         assertThat(EvalHarnessRunner.mapSlotResult(true, false))
-                .isEqualTo(ComparisonResult.B_WINS);
+                .isEqualTo(EvalHarnessRunner.CriticVerdict.B_WINS);
     }
 
     @Test
     void slotBWinsAndOriginalAFirstReturnsBWins() {
         assertThat(EvalHarnessRunner.mapSlotResult(false, true))
-                .isEqualTo(ComparisonResult.B_WINS);
+                .isEqualTo(EvalHarnessRunner.CriticVerdict.B_WINS);
     }
 
     @Test
     void slotBWinsAndOriginalBFirstReturnsAWins() {
         assertThat(EvalHarnessRunner.mapSlotResult(false, false))
-                .isEqualTo(ComparisonResult.A_WINS);
+                .isEqualTo(EvalHarnessRunner.CriticVerdict.A_WINS);
     }
 
     // --- Shuffle: both orderings appear ---
@@ -67,7 +66,7 @@ class EvalHarnessRunnerTest {
         };
         // originalAIsFirst=true, slotA wins → A_WINS
         assertThat(EvalHarnessRunner.mapSlotResult(true, alwaysTrue.nextBoolean()))
-                .isEqualTo(ComparisonResult.A_WINS);
+                .isEqualTo(EvalHarnessRunner.CriticVerdict.A_WINS);
     }
 
     @Test
@@ -78,7 +77,7 @@ class EvalHarnessRunnerTest {
         };
         // originalAIsFirst=false (B was placed in slot A), slotA wins → B_WINS
         assertThat(EvalHarnessRunner.mapSlotResult(true, alwaysFalse.nextBoolean()))
-                .isEqualTo(ComparisonResult.B_WINS);
+                .isEqualTo(EvalHarnessRunner.CriticVerdict.B_WINS);
     }
 
     @Test
@@ -93,5 +92,59 @@ class EvalHarnessRunnerTest {
         }
         assertThat(sawTrue).as("shuffle must produce A-first at least once in 50 trials").isTrue();
         assertThat(sawFalse).as("shuffle must produce B-first at least once in 50 trials").isTrue();
+    }
+
+    // --- Tie handling (fix: exact-tie composites must not be forced into a winner) ---
+
+    @Test
+    void equalCompositesAreDetectedAsTie() {
+        assertThat(EvalHarnessRunner.verdictFromComposites(7.5, 7.5, true))
+                .isEqualTo(EvalHarnessRunner.CriticVerdict.TIE);
+    }
+
+    @Test
+    void equalCompositesAreTieRegardlessOfOriginalSlot() {
+        // A tie must not depend on which original candidate happened to land in slot 1 —
+        // it is a property of the scores alone.
+        assertThat(EvalHarnessRunner.verdictFromComposites(3.2, 3.2, false))
+                .isEqualTo(EvalHarnessRunner.CriticVerdict.TIE);
+    }
+
+    @Test
+    void tinyDifferenceBelowEpsilonIsStillATie() {
+        // Composites are always N/100.0 for integer N in CriticRole — anything closer than
+        // that cannot be a real distinct score, so it must still resolve to TIE.
+        assertThat(EvalHarnessRunner.verdictFromComposites(5.0000000001, 5.0, true))
+                .isEqualTo(EvalHarnessRunner.CriticVerdict.TIE);
+    }
+
+    @Test
+    void realisticDifferenceOfOneTwentiethIsNotATie() {
+        // CriticRole.computeComposite weights are 30/20/15/15/10/10 — all multiples of 5 —
+        // so the integer numerator is always a multiple of 5 and the smallest achievable
+        // distinct composite gap is 5/100.0 = 0.05, not an arbitrarily small value. That
+        // real gap must resolve to a winner, not a false tie — otherwise the fix would
+        // silently swallow all real verdicts.
+        assertThat(EvalHarnessRunner.verdictFromComposites(5.05, 5.00, true))
+                .isEqualTo(EvalHarnessRunner.CriticVerdict.A_WINS);
+    }
+
+    @Test
+    void firstSlotWinsAndOriginalAFirstReturnsAWins() {
+        assertThat(EvalHarnessRunner.verdictFromComposites(8.0, 6.0, true))
+                .isEqualTo(EvalHarnessRunner.CriticVerdict.A_WINS);
+    }
+
+    @Test
+    void firstSlotWinsAndOriginalBFirstReturnsBWins() {
+        // original B was placed in the first slot, so the first-slot winner is B
+        assertThat(EvalHarnessRunner.verdictFromComposites(8.0, 6.0, false))
+                .isEqualTo(EvalHarnessRunner.CriticVerdict.B_WINS);
+    }
+
+    @Test
+    void secondSlotWinsAndOriginalAFirstReturnsBWins() {
+        assertThat(EvalHarnessRunner.verdictFromComposites(6.0, 8.0, true))
+                .isEqualTo(EvalHarnessRunner.CriticVerdict.B_WINS);
     }
 }

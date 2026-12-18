@@ -11,10 +11,9 @@ import pl.bankzartow.arena.ComparisonResult;
 import pl.bankzartow.arena.EvaluationPair;
 import pl.bankzartow.arena.EvaluationSetService;
 
-import java.time.Instant;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Random;
+import java.util.UUID;
 
 @Component
 @Profile("eval")
@@ -22,19 +21,25 @@ class EvalHarnessRunner implements CommandLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(EvalHarnessRunner.class);
 
+    /** Composites within this distance are treated as an exact tie, not a winner. */
+    private static final double TIE_EPSILON = 1e-9;
+
     private final EvaluationSetService evaluationSetService;
     private final AnthropicProperties anthropicProperties;
     private final LlmCallTelemetryService telemetryService;
     private final LlmCallRepository llmCallRepository;
+    private final LlmBudgetGuardService budgetGuardService;
 
     EvalHarnessRunner(EvaluationSetService evaluationSetService,
                       AnthropicProperties anthropicProperties,
                       LlmCallTelemetryService telemetryService,
-                      LlmCallRepository llmCallRepository) {
+                      LlmCallRepository llmCallRepository,
+                      LlmBudgetGuardService budgetGuardService) {
         this.evaluationSetService = evaluationSetService;
         this.anthropicProperties = anthropicProperties;
         this.telemetryService = telemetryService;
         this.llmCallRepository = llmCallRepository;
+        this.budgetGuardService = budgetGuardService;
     }
 
     @Override
@@ -59,6 +64,18 @@ class EvalHarnessRunner implements CommandLineRunner {
             return;
         }
 
+        // T-057: the harness shares the same monthly LLM budget as production generation.
+        // Check it BEFORE spending a single token — a batch eval run is exactly the kind of
+        // large, uncapped usage the budget guard exists to prevent.
+        try {
+            budgetGuardService.ensureWithinBudget();
+        } catch (BudgetExceededException e) {
+            System.err.println("ERROR: Przekroczono miesięczny limit budżetu na wywołania AI. "
+                    + "Uruchomienie eval zostało zablokowane przed wywołaniem API.");
+            System.exit(1);
+            return;
+        }
+
         WebClient webClient = WebClient.builder()
                 .baseUrl(anthropicProperties.baseUrl())
                 .build();
@@ -76,33 +93,44 @@ class EvalHarnessRunner implements CommandLineRunner {
 
         System.out.printf("Znaleziono %d par. Uruchamiam ocenę...%n", pairs.size());
 
-        Instant before = Instant.now();
+        // Tag every LLM call made by this harness run with a dedicated generationId
+        // (propagated via the same Reactor Context mechanism as production generation,
+        // T-056) so token cost is attributed by run identity, not by a wall-clock window
+        // that could double-count calls from an unrelated, concurrently running generation.
+        String runId = "eval-" + UUID.randomUUID();
         Random rng = new Random();
 
         int total = 0;
         int agreed = 0;
+        int ties = 0;
         int errors = 0;
 
         for (EvaluationPair pair : pairs) {
             try {
-                ComparisonResult criticResult = evaluatePair(critic, pair, arenaMode, rng);
+                ComparisonResult ownerResult = pair.result();
+                CriticVerdict verdict = evaluatePair(critic, pair, arenaMode, rng, runId);
+                if (verdict == CriticVerdict.TIE) {
+                    ties++;
+                    log.debug("Para {}: remis compositów — pominięta w liczniku zgodności",
+                            pair.duelId());
+                    continue;
+                }
                 total++;
-                if (criticResult == pair.result()) {
+                ComparisonResult criticResult =
+                        verdict == CriticVerdict.A_WINS ? ComparisonResult.A_WINS : ComparisonResult.B_WINS;
+                if (criticResult == ownerResult) {
                     agreed++;
                 }
                 log.debug("Para {}: właściciel={} critic={} zgodność={}",
-                        pair.duelId(), pair.result(), criticResult,
-                        criticResult == pair.result() ? "TAK" : "NIE");
+                        pair.duelId(), ownerResult, criticResult,
+                        criticResult == ownerResult ? "TAK" : "NIE");
             } catch (Exception e) {
                 errors++;
                 log.warn("Błąd dla pary {}: {}", pair.duelId(), e.getMessage());
             }
         }
 
-        Instant after = Instant.now();
-
-        List<LlmCall> calls =
-                llmCallRepository.findByRoleAndCreatedAtBetween("critic", before, after);
+        List<LlmCall> calls = llmCallRepository.findByGenerationId(runId);
         long totalInput = calls.stream()
                 .mapToLong(c -> c.getInputTokens() == null ? 0 : c.getInputTokens())
                 .sum();
@@ -119,6 +147,9 @@ class EvalHarnessRunner implements CommandLineRunner {
         System.out.printf("Zakres:          %s%n", scope);
         System.out.printf("Model:           %s%n", anthropicProperties.model());
         System.out.printf("Par ocenionych:  %d%n", total);
+        if (ties > 0) {
+            System.out.printf("Par z remisem:   %d (pominięte w liczniku zgodności)%n", ties);
+        }
         if (errors > 0) {
             System.out.printf("Par z błędem:    %d (pominięte w liczniku zgodności)%n", errors);
         }
@@ -138,17 +169,20 @@ class EvalHarnessRunner implements CommandLineRunner {
         return value;
     }
 
-    static ComparisonResult evaluatePair(CriticRole critic, EvaluationPair pair,
-                                          ArenaMode arenaMode, Random rng) {
+    /** Critic's verdict for a pair, including the exact-tie case (equal composites). */
+    enum CriticVerdict { A_WINS, B_WINS, TIE }
+
+    static CriticVerdict evaluatePair(CriticRole critic, EvaluationPair pair,
+                                       ArenaMode arenaMode, Random rng, String generationId) {
         if (arenaMode == ArenaMode.ARENA_PUNCHLINES) {
-            return evaluatePunchlines(critic, pair, rng);
+            return evaluatePunchlines(critic, pair, rng, generationId);
         } else {
-            return evaluateJokes(critic, pair, rng);
+            return evaluateJokes(critic, pair, rng, generationId);
         }
     }
 
-    private static ComparisonResult evaluatePunchlines(CriticRole critic, EvaluationPair pair,
-                                                        Random rng) {
+    private static CriticVerdict evaluatePunchlines(CriticRole critic, EvaluationPair pair,
+                                                      Random rng, String generationId) {
         // Randomly decide which punchline occupies slot P1 to avoid position bias
         boolean originalAIsFirst = rng.nextBoolean();
         String punchP1 = originalAIsFirst ? pair.aPunchline() : pair.bPunchline();
@@ -160,14 +194,17 @@ class EvalHarnessRunner implements CommandLineRunner {
 
         // Both punchlines share the same setup in PUNCHLINES mode
         CriticRole.CriticResponse response = critic.evaluate(
-                new AlternateEndingsRequest(pair.aSetup(), ""), proposals, null).block();
+                        new AlternateEndingsRequest(pair.aSetup(), ""), proposals, null)
+                .contextWrite(ctx -> ctx.put("generationId", generationId))
+                .block();
 
-        boolean slotP1Wins = findWinnerId(response).equals("P1");
-        return mapSlotResult(slotP1Wins, originalAIsFirst);
+        double compositeP1 = compositeOf(response, "P1");
+        double compositeP2 = compositeOf(response, "P2");
+        return verdictFromComposites(compositeP1, compositeP2, originalAIsFirst);
     }
 
-    private static ComparisonResult evaluateJokes(CriticRole critic, EvaluationPair pair,
-                                                   Random rng) {
+    private static CriticVerdict evaluateJokes(CriticRole critic, EvaluationPair pair,
+                                                Random rng, String generationId) {
         // Each joke has its own setup — evaluate each independently
         boolean originalAEvaluatedFirst = rng.nextBoolean();
         String setupFirst  = originalAEvaluatedFirst ? pair.aSetup()    : pair.bSetup();
@@ -175,41 +212,56 @@ class EvalHarnessRunner implements CommandLineRunner {
         String setupSecond = originalAEvaluatedFirst ? pair.bSetup()    : pair.aSetup();
         String punchSecond = originalAEvaluatedFirst ? pair.bPunchline() : pair.aPunchline();
 
-        double compositeFirst  = singleProposalComposite(critic, setupFirst, punchFirst);
-        double compositeSecond = singleProposalComposite(critic, setupSecond, punchSecond);
+        double compositeFirst  = singleProposalComposite(critic, setupFirst, punchFirst, generationId);
+        double compositeSecond = singleProposalComposite(critic, setupSecond, punchSecond, generationId);
 
-        boolean firstWins = compositeFirst >= compositeSecond;
-        return mapSlotResult(firstWins, originalAEvaluatedFirst);
+        return verdictFromComposites(compositeFirst, compositeSecond, originalAEvaluatedFirst);
     }
 
     private static double singleProposalComposite(CriticRole critic, String setup,
-                                                   String punchline) {
+                                                   String punchline, String generationId) {
         CriticRole.CriticResponse response = critic.evaluate(
-                new AlternateEndingsRequest(setup, ""),
-                List.of(new WriterRole.WriterProposal("P1", punchline, "n/a", 5)),
-                null).block();
-        return response.reviews().stream()
-                .filter(r -> r.id().equals("P1"))
-                .mapToDouble(CriticRole.CriticReview::composite)
-                .findFirst()
-                .orElse(0.0);
+                        new AlternateEndingsRequest(setup, ""),
+                        List.of(new WriterRole.WriterProposal("P1", punchline, "n/a", 5)),
+                        null)
+                .contextWrite(ctx -> ctx.put("generationId", generationId))
+                .block();
+        return compositeOf(response, "P1");
     }
 
-    private static String findWinnerId(CriticRole.CriticResponse response) {
+    private static double compositeOf(CriticRole.CriticResponse response, String id) {
         return response.reviews().stream()
-                .max(Comparator.comparingDouble(CriticRole.CriticReview::composite))
-                .map(CriticRole.CriticReview::id)
-                .orElseThrow(() -> new IllegalStateException("Pusta odpowiedź Critica"));
+                .filter(r -> r.id().equals(id))
+                .mapToDouble(CriticRole.CriticReview::composite)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException(
+                        "Brak recenzji '" + id + "' w odpowiedzi Critica"));
+    }
+
+    /**
+     * Pure decision from two slot composites plus which original candidate occupied
+     * the first slot. Exposed as a separate, no-CriticRole-needed function so the tie
+     * threshold and the slot-to-original mapping are both unit-testable without mocking
+     * an LLM call.
+     */
+    static CriticVerdict verdictFromComposites(double compositeFirstSlot,
+                                                double compositeSecondSlot,
+                                                boolean originalAIsFirst) {
+        if (Math.abs(compositeFirstSlot - compositeSecondSlot) < TIE_EPSILON) {
+            return CriticVerdict.TIE;
+        }
+        boolean firstSlotWins = compositeFirstSlot > compositeSecondSlot;
+        return mapSlotResult(firstSlotWins, originalAIsFirst);
     }
 
     /**
      * Maps slot-level result back to original A/B ordering.
-     * slotAWins — true when the first-slot candidate scored higher
+     * slotAWins — true when the first-slot candidate scored strictly higher
      * originalAIsFirst — true when original candidate A was placed in the first slot
      */
-    static ComparisonResult mapSlotResult(boolean slotAWins, boolean originalAIsFirst) {
+    static CriticVerdict mapSlotResult(boolean slotAWins, boolean originalAIsFirst) {
         boolean originalAWins = (slotAWins == originalAIsFirst);
-        return originalAWins ? ComparisonResult.A_WINS : ComparisonResult.B_WINS;
+        return originalAWins ? CriticVerdict.A_WINS : CriticVerdict.B_WINS;
     }
 
     static double computeAgreementRate(int total, int agreed) {
