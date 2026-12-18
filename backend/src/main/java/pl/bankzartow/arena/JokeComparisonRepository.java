@@ -1,5 +1,6 @@
 package pl.bankzartow.arena;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,4 +20,8 @@ public interface JokeComparisonRepository extends JpaRepository<JokeComparison, 
 
     List<JokeComparison> findByOwnerUserIdAndRankingScopeOrderBySequenceAsc(
             String ownerUserId, String rankingScope);
+
+    List<JokeComparison> findByOwnerUserIdAndArenaModeAndRankingScopeAndResultIn(
+            String ownerUserId, ArenaMode arenaMode, String rankingScope,
+            Collection<ComparisonResult> results);
 }

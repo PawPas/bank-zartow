@@ -2,7 +2,7 @@
 id: T-059
 epic: E-EV
 title: Zestaw ewaluacyjny z głosów Areny
-status: todo
+status: done
 depends_on: [T-058]
 manual_review: false
 ---
