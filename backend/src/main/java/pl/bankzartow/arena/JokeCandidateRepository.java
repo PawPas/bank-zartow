@@ -18,6 +18,8 @@ public interface JokeCandidateRepository extends JpaRepository<JokeCandidate, Lo
 
     Optional<JokeCandidate> findByOwnerUserIdAndContentHash(String ownerUserId, String contentHash);
 
+    List<JokeCandidate> findByGenerationIdOrderById(String generationId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT c FROM JokeCandidate c WHERE c.id IN :ids ORDER BY c.id")
     List<JokeCandidate> lockCandidates(@Param("ids") List<Long> ids);

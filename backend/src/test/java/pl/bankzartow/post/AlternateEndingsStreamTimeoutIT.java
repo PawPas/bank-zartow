@@ -29,11 +29,6 @@ import reactor.core.publisher.Flux;
 
 /**
  * Verifies that a generation timeout reaches the client as a named {@code error} SSE event.
- *
- * <p>The custom generator never emits ({@link Flux#never()}). With {@code timeout=200ms},
- * {@link AlternateEndingsService} fires {@link AlternateEndingsException.Timeout} on the
- * Reactor parallel scheduler and the controller sends {@code event: error} with
- * {@code errorType: "timeout"}, then completes the stream.
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @Import({TestcontainersConfiguration.class, GateFullPrerequisitesConfiguration.class,
@@ -65,6 +60,7 @@ class AlternateEndingsStreamTimeoutIT {
         registry.add("app.magic-link.rate.issue-ip-max", () -> "1000");
         registry.add("app.magic-link.rate.issue-address-max", () -> "1000");
         registry.add("app.post.alternate-endings.timeout", () -> "200ms");
+        registry.add("app.post.alternate-endings.job-timeout", () -> "300ms");
         registry.add("app.post.anthropic.enabled", () -> "false");
     }
 
@@ -79,11 +75,11 @@ class AlternateEndingsStreamTimeoutIT {
         client.loginViaMagicLink(tokenService.issue().token());
         Joke joke = jokeRepository.save(new Joke("Zart z timeoutem", Instant.now()));
 
+        String generationId = client.startGeneration(joke.getId());
+
         SseEvent errorEvent;
-        try (SseStream stream = client.openSseStream(
-                "/api/jokes/" + joke.getId() + "/alternate-endings/stream")) {
+        try (SseStream stream = client.openStream(joke.getId(), generationId)) {
             assertThat(stream.statusCode).isEqualTo(200);
-            // Generator never emits; the 200ms service timeout fires and sends the error event.
             errorEvent = stream.poll(Duration.ofSeconds(5));
             stream.waitForEnd(Duration.ofSeconds(5));
         }

@@ -9,6 +9,14 @@ public sealed interface GenerationEvent {
     /** Emitted just before a pipeline stage begins. */
     record StageReached(String stageName) implements GenerationEvent {}
 
-    /** Wraps one alternate ending proposal. */
-    record EndingProposed(AlternateEnding ending) implements GenerationEvent {}
+    /**
+     * Wraps one alternate ending proposal. {@code candidateId} is null when the event is
+     * first emitted by a generator; it is populated by the controller after the candidate
+     * is persisted, before the event is forwarded to the replay sink.
+     */
+    record EndingProposed(AlternateEnding ending, Long candidateId) implements GenerationEvent {
+        EndingProposed(AlternateEnding ending) {
+            this(ending, null);
+        }
+    }
 }

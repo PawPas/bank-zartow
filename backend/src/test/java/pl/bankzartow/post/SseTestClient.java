@@ -1,5 +1,6 @@
 package pl.bankzartow.post;
 
+import com.jayway.jsonpath.JsonPath;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -61,6 +62,39 @@ final class SseTestClient {
     HttpResponse<String> get(String path) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + path)).GET().build();
         return httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    /** POST with JSON body and CSRF token header; returns the full response. */
+    HttpResponse<String> post(String path, String jsonBody) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + path))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8));
+        String csrf = csrfToken();
+        if (csrf != null) {
+            builder.header("X-XSRF-TOKEN", csrf);
+        }
+        return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    /**
+     * POSTs to {@code POST /api/jokes/{jokeId}/alternate-endings/start} and returns
+     * the {@code generationId} from the JSON response body.
+     */
+    String startGeneration(long jokeId) throws Exception {
+        HttpResponse<String> response = post(
+                "/api/jokes/" + jokeId + "/alternate-endings/start", "{}");
+        if (response.statusCode() != 200) {
+            throw new IllegalStateException(
+                    "startGeneration failed with status " + response.statusCode()
+                            + ": " + response.body());
+        }
+        return JsonPath.read(response.body(), "$.generationId");
+    }
+
+    /** Opens SSE stream for an existing generation job. */
+    SseStream openStream(long jokeId, String generationId) throws Exception {
+        return openSseStream("/api/jokes/" + jokeId
+                + "/alternate-endings/stream?generationId=" + generationId);
     }
 
     /**

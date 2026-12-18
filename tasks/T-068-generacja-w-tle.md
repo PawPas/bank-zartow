@@ -2,7 +2,7 @@
 id: T-068
 epic: E-AS
 title: Generacja w tle z powrotem do wyniku
-status: todo
+status: done
 depends_on: [T-067]
 manual_review: true
 ---

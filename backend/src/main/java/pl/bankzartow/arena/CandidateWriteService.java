@@ -89,7 +89,7 @@ public class CandidateWriteService {
         return repository.save(candidate);
     }
 
-    static String computeContentHash(String setup, String punchline) {
+    public static String computeContentHash(String setup, String punchline) {
         // 0x1F = U+001F Unit Separator — a control char that cannot appear in normalized text
         // and is accepted by PostgreSQL UTF-8 text columns (unlike 0x00 which is rejected).
         char sep = 0x1F;
