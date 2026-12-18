@@ -3,8 +3,12 @@ package pl.bankzartow.post;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.time.Duration;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import reactor.test.StepVerifier;
@@ -36,64 +40,100 @@ class PostConfigurationTest {
     private static final PipelineProperties ALL_ENABLED = new PipelineProperties(true, true, true);
 
     private static final LlmPricingProperties FULL_PRICING = new LlmPricingProperties(
-            java.util.Map.of(
+            Map.of(
                     "claude-haiku-5-5", new LlmPricingProperties.ModelPrice(0.8, 4.0),
                     "claude-opus-5-5", new LlmPricingProperties.ModelPrice(15.0, 75.0)));
 
+    private static final RoleLlmProperties DEFAULT_ROLE_PROPS = new RoleLlmProperties(
+            Map.of(
+                    "writer", new RoleLlmProperties.RoleConfig("anthropic", "claude-opus-5-5", Duration.ofSeconds(60)),
+                    "critic", new RoleLlmProperties.RoleConfig("anthropic", "claude-haiku-5-5", Duration.ofSeconds(45)),
+                    "doctor", new RoleLlmProperties.RoleConfig("anthropic", "claude-haiku-5-5", Duration.ofSeconds(45)),
+                    "analyzer", new RoleLlmProperties.RoleConfig("anthropic", "claude-haiku-5-5", Duration.ofSeconds(15))));
+
+    private static AnthropicProperties anthropicProps() {
+        return new AnthropicProperties(true, "https://api.anthropic.com", "2023-06-01");
+    }
+
+    private static LlmPortFactory mockFactory() {
+        LlmPortFactory factory = mock(LlmPortFactory.class);
+        LlmPort mockPort = mock(LlmPort.class);
+        when(mockPort.modelName()).thenReturn("test-model");
+        when(factory.createFor(any(), any())).thenReturn(mockPort);
+        return factory;
+    }
+
     @Test
     void anthropicEnabledWithNullKeyThrowsIllegalStateException() {
-        AnthropicProperties anthropicProps = new AnthropicProperties(
-                true, "claude-haiku-5-5", "claude-opus-5-5", "https://api.anthropic.com", "2023-06-01");
-        assertThatThrownBy(() -> configuration.jokeOrchestrator(anthropicProps, ALL_ENABLED, null, null, FULL_PRICING))
+        assertThatThrownBy(() -> configuration.jokeOrchestrator(
+                anthropicProps(), DEFAULT_ROLE_PROPS, ALL_ENABLED, null, null, FULL_PRICING, mock(LlmPortFactory.class)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("ANTHROPIC_API_KEY");
     }
 
     @Test
     void anthropicEnabledWithBlankKeyThrowsIllegalStateException() {
-        AnthropicProperties anthropicProps = new AnthropicProperties(
-                true, "claude-haiku-5-5", "claude-opus-5-5", "https://api.anthropic.com", "2023-06-01");
-        assertThatThrownBy(() -> configuration.jokeOrchestrator(anthropicProps, ALL_ENABLED, "   ", null, FULL_PRICING))
+        assertThatThrownBy(() -> configuration.jokeOrchestrator(
+                anthropicProps(), DEFAULT_ROLE_PROPS, ALL_ENABLED, "   ", null, FULL_PRICING, mock(LlmPortFactory.class)))
                 .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
     void anthropicEnabledWithValidKeyRegistersJokeOrchestrator() {
-        AnthropicProperties anthropicProps = new AnthropicProperties(
-                true, "claude-haiku-5-5", "claude-opus-5-5", "https://api.anthropic.com", "2023-06-01");
-        LlmCallTelemetryService mockTelemetry = org.mockito.Mockito.mock(LlmCallTelemetryService.class);
+        LlmCallTelemetryService mockTelemetry = mock(LlmCallTelemetryService.class);
         AlternateEndingsGenerator result = configuration.jokeOrchestrator(
-                anthropicProps, ALL_ENABLED, "test-api-key", mockTelemetry, FULL_PRICING);
+                anthropicProps(), DEFAULT_ROLE_PROPS, ALL_ENABLED, "test-api-key",
+                mockTelemetry, FULL_PRICING, mockFactory());
         assertThat(result).isInstanceOf(JokeOrchestrator.class);
     }
 
     @Test
     void anthropicEnabledWithMissingPricingThrowsIllegalStateException() {
-        AnthropicProperties anthropicProps = new AnthropicProperties(
-                true, "claude-haiku-5-5", "claude-opus-5-5", "https://api.anthropic.com", "2023-06-01");
-        LlmCallTelemetryService mockTelemetry = org.mockito.Mockito.mock(LlmCallTelemetryService.class);
-        LlmPricingProperties emptyPricing = new LlmPricingProperties(java.util.Map.of());
+        LlmCallTelemetryService mockTelemetry = mock(LlmCallTelemetryService.class);
+        LlmPricingProperties emptyPricing = new LlmPricingProperties(Map.of());
         assertThatThrownBy(() -> configuration.jokeOrchestrator(
-                anthropicProps, ALL_ENABLED, "test-key", mockTelemetry, emptyPricing))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("claude-haiku-5-5");
-    }
-
-    @Test
-    void anthropicEnabledWithPartialPricingThrowsIllegalStateException() {
-        AnthropicProperties anthropicProps = new AnthropicProperties(
-                true, "claude-haiku-5-5", "claude-opus-5-5", "https://api.anthropic.com", "2023-06-01");
-        LlmCallTelemetryService mockTelemetry = org.mockito.Mockito.mock(LlmCallTelemetryService.class);
-        // Only haiku pricing, missing opus pricing
-        LlmPricingProperties partialPricing = new LlmPricingProperties(
-                java.util.Map.of("claude-haiku-5-5", new LlmPricingProperties.ModelPrice(0.8, 4.0)));
-        assertThatThrownBy(() -> configuration.jokeOrchestrator(
-                anthropicProps, ALL_ENABLED, "test-key", mockTelemetry, partialPricing))
+                anthropicProps(), DEFAULT_ROLE_PROPS, ALL_ENABLED, "test-key",
+                mockTelemetry, emptyPricing, mock(LlmPortFactory.class)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("claude-opus-5-5");
     }
 
-    // ---- Spring wiring via ApplicationContextRunner (F2) ----
+    @Test
+    void anthropicEnabledWithPartialPricingThrowsIllegalStateException() {
+        LlmCallTelemetryService mockTelemetry = mock(LlmCallTelemetryService.class);
+        // Only haiku pricing, missing opus pricing (writer role uses opus)
+        LlmPricingProperties partialPricing = new LlmPricingProperties(
+                Map.of("claude-haiku-5-5", new LlmPricingProperties.ModelPrice(0.8, 4.0)));
+        assertThatThrownBy(() -> configuration.jokeOrchestrator(
+                anthropicProps(), DEFAULT_ROLE_PROPS, ALL_ENABLED, "test-key",
+                mockTelemetry, partialPricing, mock(LlmPortFactory.class)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("claude-opus-5-5");
+    }
+
+    // ---- Spring wiring via ApplicationContextRunner ----
+
+    private static final String[] DEFAULT_ROLE_PROPERTY_VALUES = {
+            "app.post.roles.writer.provider=anthropic",
+            "app.post.roles.writer.model=claude-opus-5-5",
+            "app.post.roles.writer.timeout=60s",
+            "app.post.roles.critic.provider=anthropic",
+            "app.post.roles.critic.model=claude-haiku-5-5",
+            "app.post.roles.critic.timeout=45s",
+            "app.post.roles.doctor.provider=anthropic",
+            "app.post.roles.doctor.model=claude-haiku-5-5",
+            "app.post.roles.doctor.timeout=45s",
+            "app.post.roles.analyzer.provider=anthropic",
+            "app.post.roles.analyzer.model=claude-haiku-5-5",
+            "app.post.roles.analyzer.timeout=15s",
+    };
+
+    private static final String[] FULL_PRICING_PROPERTY_VALUES = {
+            "app.post.llm-pricing.prices.claude-haiku-5-5.input-per-million-usd=0.8",
+            "app.post.llm-pricing.prices.claude-haiku-5-5.output-per-million-usd=4.0",
+            "app.post.llm-pricing.prices.claude-opus-5-5.input-per-million-usd=15.0",
+            "app.post.llm-pricing.prices.claude-opus-5-5.output-per-million-usd=75.0",
+    };
 
     @Test
     void springContextDefaultsToMockWhenAnthropicDisabled() {
@@ -112,15 +152,12 @@ class PostConfigurationTest {
         new ApplicationContextRunner()
                 .withUserConfiguration(PostConfiguration.class)
                 .withBean(LlmCallTelemetryService.class,
-                        () -> org.mockito.Mockito.mock(LlmCallTelemetryService.class))
-                .withPropertyValues(
-                        "app.post.anthropic.enabled=true",
+                        () -> mock(LlmCallTelemetryService.class))
+                .withPropertyValues("app.post.anthropic.enabled=true",
                         "app.post.anthropic.base-url=http://localhost:0",
-                        "ANTHROPIC_API_KEY=test-wiring-key",
-                        "app.post.llm-pricing.prices.claude-haiku-5-5.input-per-million-usd=0.8",
-                        "app.post.llm-pricing.prices.claude-haiku-5-5.output-per-million-usd=4.0",
-                        "app.post.llm-pricing.prices.claude-opus-5-5.input-per-million-usd=15.0",
-                        "app.post.llm-pricing.prices.claude-opus-5-5.output-per-million-usd=75.0")
+                        "ANTHROPIC_API_KEY=test-wiring-key")
+                .withPropertyValues(DEFAULT_ROLE_PROPERTY_VALUES)
+                .withPropertyValues(FULL_PRICING_PROPERTY_VALUES)
                 .run(ctx -> {
                     assertThat(ctx).hasSingleBean(AlternateEndingsGenerator.class);
                     assertThat(ctx.getBean(AlternateEndingsGenerator.class))
@@ -133,12 +170,12 @@ class PostConfigurationTest {
         new ApplicationContextRunner()
                 .withUserConfiguration(PostConfiguration.class)
                 .withBean(LlmCallTelemetryService.class,
-                        () -> org.mockito.Mockito.mock(LlmCallTelemetryService.class))
-                .withPropertyValues(
-                        "app.post.anthropic.enabled=true",
+                        () -> mock(LlmCallTelemetryService.class))
+                .withPropertyValues("app.post.anthropic.enabled=true",
                         "app.post.anthropic.base-url=http://localhost:0",
                         "ANTHROPIC_API_KEY=test-wiring-key")
-                        // no llm-pricing configured → both models lack prices
+                .withPropertyValues(DEFAULT_ROLE_PROPERTY_VALUES)
+                // no llm-pricing configured → writer model (opus) lacks a price
                 .run(ctx -> {
                     assertThat(ctx).hasFailed();
                     Throwable root = ctx.getStartupFailure();
@@ -154,10 +191,11 @@ class PostConfigurationTest {
         new ApplicationContextRunner()
                 .withUserConfiguration(PostConfiguration.class)
                 .withBean(LlmCallTelemetryService.class,
-                        () -> org.mockito.Mockito.mock(LlmCallTelemetryService.class))
-                .withPropertyValues(
-                        "app.post.anthropic.enabled=true",
+                        () -> mock(LlmCallTelemetryService.class))
+                .withPropertyValues("app.post.anthropic.enabled=true",
                         "ANTHROPIC_API_KEY=")
+                .withPropertyValues(DEFAULT_ROLE_PROPERTY_VALUES)
+                .withPropertyValues(FULL_PRICING_PROPERTY_VALUES)
                 .run(ctx -> {
                     assertThat(ctx).hasFailed();
                     Throwable root = ctx.getStartupFailure();
@@ -173,10 +211,11 @@ class PostConfigurationTest {
         new ApplicationContextRunner()
                 .withUserConfiguration(PostConfiguration.class)
                 .withBean(LlmCallTelemetryService.class,
-                        () -> org.mockito.Mockito.mock(LlmCallTelemetryService.class))
-                .withPropertyValues(
-                        "app.post.anthropic.enabled=true",
+                        () -> mock(LlmCallTelemetryService.class))
+                .withPropertyValues("app.post.anthropic.enabled=true",
                         "ANTHROPIC_API_KEY=   ")
+                .withPropertyValues(DEFAULT_ROLE_PROPERTY_VALUES)
+                .withPropertyValues(FULL_PRICING_PROPERTY_VALUES)
                 .run(ctx -> {
                     assertThat(ctx).hasFailed();
                     Throwable root = ctx.getStartupFailure();
@@ -193,10 +232,11 @@ class PostConfigurationTest {
         new ApplicationContextRunner()
                 .withUserConfiguration(PostConfiguration.class)
                 .withBean(LlmCallTelemetryService.class,
-                        () -> org.mockito.Mockito.mock(LlmCallTelemetryService.class))
-                .withPropertyValues(
-                        "app.post.anthropic.enabled=true",
+                        () -> mock(LlmCallTelemetryService.class))
+                .withPropertyValues("app.post.anthropic.enabled=true",
                         "app.post.anthropic.base-url=http://localhost:0")
+                .withPropertyValues(DEFAULT_ROLE_PROPERTY_VALUES)
+                .withPropertyValues(FULL_PRICING_PROPERTY_VALUES)
                 .run(ctx -> {
                     assertThat(ctx).hasFailed();
                     Throwable root = ctx.getStartupFailure();
@@ -208,13 +248,56 @@ class PostConfigurationTest {
     }
 
     @Test
-    void writerModelDefaultsToOpus55AndModelDefaultsToHaiku55() {
+    void springContextFailsWhenEnabledRoleHasUnknownProvider() {
         new ApplicationContextRunner()
                 .withUserConfiguration(PostConfiguration.class)
+                .withBean(LlmCallTelemetryService.class,
+                        () -> mock(LlmCallTelemetryService.class))
+                .withPropertyValues("app.post.anthropic.enabled=true",
+                        "app.post.anthropic.base-url=http://localhost:0",
+                        "ANTHROPIC_API_KEY=test-wiring-key",
+                        "app.post.roles.writer.provider=unknown-provider",
+                        "app.post.roles.writer.model=claude-opus-5-5",
+                        "app.post.roles.writer.timeout=60s")
+                .withPropertyValues(
+                        "app.post.roles.critic.provider=anthropic",
+                        "app.post.roles.critic.model=claude-haiku-5-5",
+                        "app.post.roles.critic.timeout=45s",
+                        "app.post.roles.doctor.provider=anthropic",
+                        "app.post.roles.doctor.model=claude-haiku-5-5",
+                        "app.post.roles.doctor.timeout=45s",
+                        "app.post.roles.analyzer.provider=anthropic",
+                        "app.post.roles.analyzer.model=claude-haiku-5-5",
+                        "app.post.roles.analyzer.timeout=15s")
+                .withPropertyValues(FULL_PRICING_PROPERTY_VALUES)
                 .run(ctx -> {
-                    AnthropicProperties props = ctx.getBean(AnthropicProperties.class);
-                    assertThat(props.writerModel()).isEqualTo("claude-opus-5-5");
-                    assertThat(props.model()).isEqualTo("claude-haiku-5-5");
+                    assertThat(ctx).hasFailed();
+                    Throwable root = ctx.getStartupFailure();
+                    while (root.getCause() != null) root = root.getCause();
+                    assertThat(root)
+                            .isInstanceOf(IllegalStateException.class)
+                            .hasMessageContaining("unknown-provider");
+                });
+    }
+
+    @Test
+    void springContextFailsWhenEnabledRoleConfigMissing() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(PostConfiguration.class)
+                .withBean(LlmCallTelemetryService.class,
+                        () -> mock(LlmCallTelemetryService.class))
+                .withPropertyValues("app.post.anthropic.enabled=true",
+                        "app.post.anthropic.base-url=http://localhost:0",
+                        "ANTHROPIC_API_KEY=test-wiring-key")
+                // no role configs at all → writer (always enabled) has no config
+                .withPropertyValues(FULL_PRICING_PROPERTY_VALUES)
+                .run(ctx -> {
+                    assertThat(ctx).hasFailed();
+                    Throwable root = ctx.getStartupFailure();
+                    while (root.getCause() != null) root = root.getCause();
+                    assertThat(root)
+                            .isInstanceOf(IllegalStateException.class)
+                            .hasMessageContaining("writer");
                 });
     }
 
@@ -224,7 +307,7 @@ class PostConfigurationTest {
                 .withUserConfiguration(PostConfiguration.class)
                 .run(ctx -> {
                     AlternateEndingsProperties props = ctx.getBean(AlternateEndingsProperties.class);
-                    assertThat(props.timeout()).isEqualTo(java.time.Duration.ofSeconds(225));
+                    assertThat(props.timeout()).isEqualTo(Duration.ofSeconds(225));
                 });
     }
 

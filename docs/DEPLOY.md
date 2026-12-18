@@ -149,6 +149,47 @@ ustawionym `ANTHROPIC_API_KEY`. Z `enabled=true` i pustym/brakującym kluczem
 aplikacja odmawia startu (fail-closed). Żaden automatyczny fallback na mock nie
 nastąpi przy błędzie lub limicie — strumień kończy się błędem propagowanym do UI.
 
+### Konfiguracja modelu per rola (opcjonalna)
+
+Domyślnie writer używa `claude-opus-5-5`, pozostałe role (critic, doctor, analyzer) używają
+`claude-haiku-5-5`. Wartości domyślne są ustawione w `application.properties` i nie wymagają
+żadnej dodatkowej konfiguracji.
+
+Aby zmienić model lub timeout dla konkretnej roli, użyj `SPRING_APPLICATION_JSON`:
+
+```json
+{
+  "app": {
+    "post": {
+      "anthropic": {"enabled": true},
+      "roles": {
+        "writer":   {"provider": "anthropic", "model": "claude-opus-5-5",  "timeout": "60s"},
+        "critic":   {"provider": "anthropic", "model": "claude-haiku-5-5", "timeout": "45s"},
+        "doctor":   {"provider": "anthropic", "model": "claude-haiku-5-5", "timeout": "45s"},
+        "analyzer": {"provider": "anthropic", "model": "claude-haiku-5-5", "timeout": "15s"}
+      }
+    }
+  }
+}
+```
+
+Lub jako osobne zmienne środowiskowe (Spring Boot akceptuje nazwy w formacie `APP_POST_ROLES_WRITER_MODEL`):
+
+| Właściwość | Domyślna wartość |
+| --- | --- |
+| `app.post.roles.writer.provider` | `anthropic` |
+| `app.post.roles.writer.model` | `claude-opus-5-5` |
+| `app.post.roles.writer.timeout` | `60s` |
+| `app.post.roles.critic.model` | `claude-haiku-5-5` |
+| `app.post.roles.critic.timeout` | `45s` |
+| `app.post.roles.doctor.model` | `claude-haiku-5-5` |
+| `app.post.roles.doctor.timeout` | `45s` |
+| `app.post.roles.analyzer.model` | `claude-haiku-5-5` |
+| `app.post.roles.analyzer.timeout` | `15s` |
+
+Każda włączona rola musi mieć wpis cennika (`app.post.llm-pricing.prices.<model>.*`).
+Nieznany dostawca lub brak ceny dla włączonej roli zatrzymuje start aplikacji (fail-closed).
+
 ### Limit planu Free i jego wyczerpanie
 
 Plan Free Resend nie wchodzi automatycznie w plan płatny. Po wyczerpaniu limitu
