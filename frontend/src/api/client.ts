@@ -387,6 +387,8 @@ export interface SseCallbacks {
   onProposal: (text: string) => void;
   /** `event: error` — errorType ∈ timeout, limitExceeded, proposalTooLong, sourceFailed, error. */
   onSseError: (errorType: string) => void;
+  /** `event: stage` — emitted at each pipeline stage transition (T-067). UI handling in T-088. */
+  onStage?: (stageName: string) => void;
   /** Stream closed normally by the server (no reconnect). */
   onEnd: () => void;
 }
@@ -438,6 +440,11 @@ export async function streamAlternateEndings(
       try {
         const { errorType } = JSON.parse(currentData) as { errorType: string };
         callbacks.onSseError(errorType);
+      } catch {}
+    } else if (currentEventName === "stage") {
+      try {
+        const { stageName } = JSON.parse(currentData) as { stageName: string };
+        callbacks.onStage?.(stageName);
       } catch {}
     }
     currentEventName = "";

@@ -75,13 +75,13 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
     }
 
     @Override
-    public Flux<AlternateEnding> generate(AlternateEndingsRequest request) {
+    public Flux<GenerationEvent> generate(AlternateEndingsRequest request) {
         Objects.requireNonNull(request, "request");
         log.debug("JokeOrchestrator: starting generation");
 
-        Mono<Optional<JokeAnalyzerRole.JokeAnalysis>> analysisStage;
+        Mono<Optional<JokeAnalyzerRole.JokeAnalysis>> analysisMono;
         if (analyzerEnabled) {
-            analysisStage = analyzer.analyze(request)
+            analysisMono = analyzer.analyze(request)
                     .map(Optional::of)
                     .onErrorResume(e -> {
                         log.debug("JokeOrchestrator: analyzer failed, continuing without analysis: {}",
@@ -90,49 +90,65 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
                     })
                     .defaultIfEmpty(Optional.empty());
         } else {
-            analysisStage = Mono.just(Optional.empty());
+            analysisMono = Mono.just(Optional.empty());
         }
 
-        return analysisStage.flatMap(opt -> {
-            JokeAnalyzerRole.JokeAnalysis analysis = opt.orElse(null);
-            return writer.generate(request, analysis)
-                    .flatMap(wr -> {
-                        if ("NO_SUITABLE_PUNCHLINE".equals(wr.status())) {
-                            return Mono.<List<AlternateEnding>>error(
-                                    new NoUsablePunchlineException("Writer returned NO_SUITABLE_PUNCHLINE"));
-                        }
-                        if (wr.proposals().isEmpty()) {
-                            return Mono.<List<AlternateEnding>>error(
-                                    new NoUsablePunchlineException("Writer returned no proposals"));
-                        }
-                        if (!criticEnabled) {
-                            // Critic disabled (testing): rank by the Writer's own selfScore
-                            // (highest first) instead of generation order, and cap at 3 so
-                            // downstream AlternateEndingsService.maxCount (default 5) is never
-                            // exceeded — avoids emitting a few good proposals followed by a
-                            // trailing LimitExceeded error event.
-                            List<AlternateEnding> results = wr.proposals().stream()
-                                    .sorted(Comparator.comparingInt(
-                                            WriterRole.WriterProposal::selfScore).reversed())
-                                    .limit(3)
-                                    .map(p -> new AlternateEnding(p.text()))
-                                    .toList();
-                            return Mono.just(results);
-                        }
-                        return critic.evaluate(request, wr.proposals(), analysis)
-                                .flatMap(cr -> orchestrate(request, wr, cr, analysis));
-                    });
-        })
-        .flatMapMany(Flux::fromIterable)
-        .doOnComplete(() -> log.debug("JokeOrchestrator: generation completed"))
-        .doOnError(e -> log.debug("JokeOrchestrator: generation error: {}",
-                e.getClass().getSimpleName()));
+        Flux<GenerationEvent> pipeline;
+        if (analyzerEnabled) {
+            pipeline = Flux.concat(
+                    stageSignal("analyzer"),
+                    analysisMono.flatMapMany(opt ->
+                            writerAndBeyond(request, opt.orElse(null))));
+        } else {
+            pipeline = analysisMono.flatMapMany(opt ->
+                    writerAndBeyond(request, opt.orElse(null)));
+        }
+
+        return pipeline
+                .doOnComplete(() -> log.debug("JokeOrchestrator: generation completed"))
+                .doOnError(e -> log.debug("JokeOrchestrator: generation error: {}",
+                        e.getClass().getSimpleName()));
     }
 
-    private Mono<List<AlternateEnding>> orchestrate(AlternateEndingsRequest request,
-                                                     WriterRole.WriterResponse wr,
-                                                     CriticRole.CriticResponse cr,
-                                                     JokeAnalyzerRole.JokeAnalysis analysis) {
+    private Flux<GenerationEvent> writerAndBeyond(AlternateEndingsRequest request,
+                                                   JokeAnalyzerRole.JokeAnalysis analysis) {
+        return Flux.concat(
+                stageSignal("writer"),
+                writer.generate(request, analysis)
+                      .flatMapMany(wr -> criticAndBeyond(request, wr, analysis)));
+    }
+
+    private Flux<GenerationEvent> criticAndBeyond(AlternateEndingsRequest request,
+                                                   WriterRole.WriterResponse wr,
+                                                   JokeAnalyzerRole.JokeAnalysis analysis) {
+        if ("NO_SUITABLE_PUNCHLINE".equals(wr.status())) {
+            return Flux.error(new NoUsablePunchlineException("Writer returned NO_SUITABLE_PUNCHLINE"));
+        }
+        if (wr.proposals().isEmpty()) {
+            return Flux.error(new NoUsablePunchlineException("Writer returned no proposals"));
+        }
+        if (!criticEnabled) {
+            // Critic disabled (testing): rank by the Writer's own selfScore
+            // (highest first) instead of generation order, and cap at 3 so
+            // downstream AlternateEndingsService.maxCount (default 5) is never
+            // exceeded — avoids emitting a few good proposals followed by a
+            // trailing LimitExceeded error event.
+            return Flux.fromIterable(wr.proposals().stream()
+                    .sorted(Comparator.comparingInt(WriterRole.WriterProposal::selfScore).reversed())
+                    .limit(3)
+                    .map(p -> (GenerationEvent) new GenerationEvent.EndingProposed(new AlternateEnding(p.text())))
+                    .toList());
+        }
+        return Flux.concat(
+                stageSignal("critic"),
+                critic.evaluate(request, wr.proposals(), analysis)
+                      .flatMapMany(cr -> doctorAndBeyond(request, wr, cr, analysis)));
+    }
+
+    private Flux<GenerationEvent> doctorAndBeyond(AlternateEndingsRequest request,
+                                                   WriterRole.WriterResponse wr,
+                                                   CriticRole.CriticResponse cr,
+                                                   JokeAnalyzerRole.JokeAnalysis analysis) {
         Map<String, WriterRole.WriterProposal> byId = wr.proposals().stream()
                 .collect(Collectors.toMap(WriterRole.WriterProposal::id, p -> p));
 
@@ -140,19 +156,19 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
                 .filter(r -> "ACCEPT".equals(r.decision())).toList();
 
         if (!doctorEnabled) {
-            List<AlternateEnding> finalList = accepted.stream()
+            List<GenerationEvent> finalList = accepted.stream()
                     .sorted(Comparator.comparingDouble(CriticRole.CriticReview::composite).reversed())
                     .map(r -> {
                         WriterRole.WriterProposal p = byId.get(r.id());
                         return p != null ? new AlternateEnding(p.text()) : null;
                     })
                     .filter(Objects::nonNull)
+                    .map(e -> (GenerationEvent) new GenerationEvent.EndingProposed(e))
                     .toList();
             if (finalList.isEmpty()) {
-                return Mono.error(new NoUsablePunchlineException(
-                        "No usable punchline after Critic review"));
+                return Flux.error(new NoUsablePunchlineException("No usable punchline after Critic review"));
             }
-            return Mono.just(finalList);
+            return Flux.fromIterable(finalList);
         }
 
         List<DoctorRole.ReviseItem> toRevise = cr.reviews().stream()
@@ -164,27 +180,52 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
                 .filter(Objects::nonNull)
                 .toList();
 
-        return doctor.reviseAll(request, toRevise, analysis)
-                .flatMap(doctorResults -> {
-                    List<WriterRole.WriterProposal> syntheticCandidates =
-                            buildSyntheticCandidates(toRevise, doctorResults);
+        return Flux.concat(
+                stageSignal("doctor"),
+                doctor.reviseAll(request, toRevise, analysis)
+                      .flatMapMany(doctorResults ->
+                              critic2AndFinal(request, accepted, byId, toRevise, doctorResults, analysis)));
+    }
 
-                    // Skip second Critic call entirely when Doctor produced no usable versions
-                    // (all DISCARD or empty lists) — zero additional cost in that case.
-                    Mono<CriticRole.CriticResponse> reReviewMono = syntheticCandidates.isEmpty()
-                            ? Mono.just(new CriticRole.CriticResponse(List.of()))
-                            : critic.evaluate(request, syntheticCandidates, analysis);
+    private Flux<GenerationEvent> critic2AndFinal(AlternateEndingsRequest request,
+                                                   List<CriticRole.CriticReview> accepted,
+                                                   Map<String, WriterRole.WriterProposal> byId,
+                                                   List<DoctorRole.ReviseItem> toRevise,
+                                                   List<DoctorRole.DoctorResult> doctorResults,
+                                                   JokeAnalyzerRole.JokeAnalysis analysis) {
+        List<WriterRole.WriterProposal> syntheticCandidates =
+                buildSyntheticCandidates(toRevise, doctorResults);
 
-                    return reReviewMono.flatMap(reReviewCr -> {
-                        List<AlternateEnding> finalList =
-                                buildFinalList(accepted, byId, toRevise, doctorResults, reReviewCr);
-                        if (finalList.isEmpty()) {
-                            return Mono.error(new NoUsablePunchlineException(
-                                    "No usable punchline after Critic/Doctor review"));
-                        }
-                        return Mono.just(finalList);
-                    });
-                });
+        if (syntheticCandidates.isEmpty()) {
+            return buildFinalFlux(accepted, byId, toRevise, doctorResults,
+                    new CriticRole.CriticResponse(List.of()));
+        }
+
+        return Flux.concat(
+                stageSignal("critic"),
+                critic.evaluate(request, syntheticCandidates, analysis)
+                      .flatMapMany(reReviewCr ->
+                              buildFinalFlux(accepted, byId, toRevise, doctorResults, reReviewCr)));
+    }
+
+    private Flux<GenerationEvent> buildFinalFlux(
+            List<CriticRole.CriticReview> accepted,
+            Map<String, WriterRole.WriterProposal> byId,
+            List<DoctorRole.ReviseItem> toRevise,
+            List<DoctorRole.DoctorResult> doctorResults,
+            CriticRole.CriticResponse reReviewCr) {
+        List<AlternateEnding> endings = buildFinalList(accepted, byId, toRevise, doctorResults, reReviewCr);
+        if (endings.isEmpty()) {
+            return Flux.error(new NoUsablePunchlineException(
+                    "No usable punchline after Critic/Doctor review"));
+        }
+        return Flux.fromIterable(endings.stream()
+                .map(e -> (GenerationEvent) new GenerationEvent.EndingProposed(e))
+                .toList());
+    }
+
+    private static Flux<GenerationEvent> stageSignal(String name) {
+        return Flux.just(new GenerationEvent.StageReached(name));
     }
 
     /**

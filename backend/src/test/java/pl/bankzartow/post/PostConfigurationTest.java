@@ -236,8 +236,9 @@ class PostConfigurationTest {
                 configuration.alternateEndingsService(generator, PROPERTIES);
 
         StepVerifier.withVirtualTime(() -> service.generate(REQUEST))
+                .expectNextCount(2)  // stage writer, stage critic (synchronous, before any delay)
                 .thenAwait(Duration.ofMillis(150).multipliedBy(3))
-                .expectNextCount(3)
+                .expectNextCount(3)  // 3 proposals
                 .verifyComplete();
     }
 }

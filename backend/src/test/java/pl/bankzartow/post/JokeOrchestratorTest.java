@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
@@ -41,6 +42,26 @@ class JokeOrchestratorTest {
     void setUp() {
         orchestrator = new JokeOrchestrator(mockClient, mockClient, mockClient, true, true, true,
                 promptLoader);
+    }
+
+    // ---- Helpers for filtering GenerationEvent streams ----
+
+    /** Returns only EndingProposed events (skips stage signals). */
+    private static Flux<GenerationEvent.EndingProposed> proposals(JokeOrchestrator orch) {
+        return orch.generate(REQUEST)
+                .filter(e -> e instanceof GenerationEvent.EndingProposed)
+                .cast(GenerationEvent.EndingProposed.class);
+    }
+
+    /** Returns ending texts only (skips stage signals). */
+    private static Flux<String> texts(JokeOrchestrator orch) {
+        return proposals(orch).map(ep -> ep.ending().text());
+    }
+
+    /** Drops stage signals; errors and proposals pass through unchanged. */
+    private static Flux<GenerationEvent> noStages(JokeOrchestrator orch) {
+        return orch.generate(REQUEST)
+                .filter(e -> !(e instanceof GenerationEvent.StageReached));
     }
 
     // ---- JSON helpers ----
@@ -168,7 +189,7 @@ class JokeOrchestratorTest {
                         Mono.just(criticJson("w1", "ACCEPT", "w2", "ACCEPT"))
                 );
 
-        StepVerifier.create(orchestrator.generate(REQUEST))
+        StepVerifier.create(proposals(orchestrator))
                 .expectNextCount(2)
                 .verifyComplete();
 
@@ -187,9 +208,8 @@ class JokeOrchestratorTest {
                         Mono.just(criticJson("w1::stronger_surprise", "ACCEPT"))
                 );
 
-        StepVerifier.create(orchestrator.generate(REQUEST))
-                .consumeNextWith(ending ->
-                        assertThat(ending.text()).isEqualTo("Poprawiona puenta"))
+        StepVerifier.create(texts(orchestrator))
+                .consumeNextWith(t -> assertThat(t).isEqualTo("Poprawiona puenta"))
                 .verifyComplete();
 
         // Analyzer + Writer + Critic1 + Doctor + Critic2(re-review) = 5 calls
@@ -207,7 +227,7 @@ class JokeOrchestratorTest {
 
         // The only proposal is REJECTed → no usable punchline → the stream ends with an
         // error (not a silent empty completion) so the UI gets an explicit signal.
-        StepVerifier.create(orchestrator.generate(REQUEST))
+        StepVerifier.create(noStages(orchestrator))
                 .expectError(JokeOrchestrator.NoUsablePunchlineException.class)
                 .verify();
     }
@@ -220,7 +240,7 @@ class JokeOrchestratorTest {
                         Mono.just("{\"status\":\"NO_SUITABLE_PUNCHLINE\",\"proposals\":[]}")
                 );
 
-        StepVerifier.create(orchestrator.generate(REQUEST))
+        StepVerifier.create(noStages(orchestrator))
                 .expectErrorMatches(e -> e.getMessage().contains("NO_SUITABLE_PUNCHLINE"))
                 .verify();
     }
@@ -233,7 +253,7 @@ class JokeOrchestratorTest {
                         Mono.error(new LlmClient.LlmCallException("Writer failed"))
                 );
 
-        StepVerifier.create(orchestrator.generate(REQUEST))
+        StepVerifier.create(noStages(orchestrator))
                 .expectError(LlmClient.LlmCallException.class)
                 .verify();
     }
@@ -247,7 +267,7 @@ class JokeOrchestratorTest {
                         Mono.error(new LlmClient.LlmCallException("Critic failed"))
                 );
 
-        StepVerifier.create(orchestrator.generate(REQUEST))
+        StepVerifier.create(noStages(orchestrator))
                 .expectError(LlmClient.LlmCallException.class)
                 .verify();
     }
@@ -262,7 +282,7 @@ class JokeOrchestratorTest {
                         Mono.error(new LlmClient.LlmCallException("Doctor failed"))
                 );
 
-        StepVerifier.create(orchestrator.generate(REQUEST))
+        StepVerifier.create(noStages(orchestrator))
                 .expectError(LlmClient.LlmCallException.class)
                 .verify();
     }
@@ -295,11 +315,9 @@ class JokeOrchestratorTest {
                         Mono.just(criticResp)
                 );
 
-        StepVerifier.create(orchestrator.generate(REQUEST))
-                .consumeNextWith(first ->
-                        assertThat(first.text()).isEqualTo("Puenta wysoka"))
-                .consumeNextWith(second ->
-                        assertThat(second.text()).isEqualTo("Puenta niska"))
+        StepVerifier.create(texts(orchestrator))
+                .consumeNextWith(t -> assertThat(t).isEqualTo("Puenta wysoka"))
+                .consumeNextWith(t -> assertThat(t).isEqualTo("Puenta niska"))
                 .verifyComplete();
     }
 
@@ -313,8 +331,7 @@ class JokeOrchestratorTest {
                 );
 
         java.util.List<String> emitted = new java.util.ArrayList<>();
-        StepVerifier.create(orchestrator.generate(REQUEST)
-                        .doOnNext(e -> emitted.add(e.text())))
+        StepVerifier.create(texts(orchestrator).doOnNext(emitted::add))
                 .expectNextCount(3)
                 .verifyComplete();
 
@@ -333,7 +350,7 @@ class JokeOrchestratorTest {
 
         // The single REVISE proposal is DISCARDed by the Doctor → syntheticCandidates empty
         // → second Critic not called → final list empty → error.
-        StepVerifier.create(orchestrator.generate(REQUEST))
+        StepVerifier.create(noStages(orchestrator))
                 .expectError(JokeOrchestrator.NoUsablePunchlineException.class)
                 .verify();
 
@@ -360,9 +377,9 @@ class JokeOrchestratorTest {
                         Mono.just(reReviewResp)
                 );
 
-        StepVerifier.create(orchestrator.generate(REQUEST))
-                .consumeNextWith(e -> assertThat(e.text()).isIn("Zaakceptowana", "Surprise version"))
-                .consumeNextWith(e -> assertThat(e.text()).isIn("Zaakceptowana", "Surprise version"))
+        StepVerifier.create(texts(orchestrator))
+                .consumeNextWith(t -> assertThat(t).isIn("Zaakceptowana", "Surprise version"))
+                .consumeNextWith(t -> assertThat(t).isIn("Zaakceptowana", "Surprise version"))
                 .verifyComplete();
 
         verify(mockClient, org.mockito.Mockito.times(5)).call(any(), any(), any(), any(), anyInt(), any());
@@ -376,7 +393,7 @@ class JokeOrchestratorTest {
                         Mono.just("{\"status\":\"OK\",\"proposals\":[]}")
                 );
 
-        StepVerifier.create(orchestrator.generate(REQUEST))
+        StepVerifier.create(noStages(orchestrator))
                 .expectErrorMatches(e -> e.getMessage().contains("no proposals"))
                 .verify();
     }
@@ -394,8 +411,8 @@ class JokeOrchestratorTest {
                         Mono.just(criticJson("w1::shorter", "ACCEPT"))
                 );
 
-        StepVerifier.create(orchestrator.generate(REQUEST))
-                .consumeNextWith(e -> assertThat(e.text()).isEqualTo("Shorter version"))
+        StepVerifier.create(texts(orchestrator))
+                .consumeNextWith(t -> assertThat(t).isEqualTo("Shorter version"))
                 .verifyComplete();
 
         verify(mockClient, org.mockito.Mockito.times(5)).call(any(), any(), any(), any(), anyInt(), any());
@@ -411,7 +428,7 @@ class JokeOrchestratorTest {
                 );
 
         // All REJECTed → error; Doctor still must not be called (no REVISE items).
-        StepVerifier.create(orchestrator.generate(REQUEST))
+        StepVerifier.create(noStages(orchestrator))
                 .expectError(JokeOrchestrator.NoUsablePunchlineException.class)
                 .verify();
 
@@ -448,9 +465,9 @@ class JokeOrchestratorTest {
                         Mono.just(criticResp)
                 );
 
-        StepVerifier.create(orchestrator.generate(REQUEST))
-                .consumeNextWith(first -> assertThat(first.text()).isEqualTo("Puenta mocna"))
-                .consumeNextWith(second -> assertThat(second.text()).isEqualTo("Puenta slaba"))
+        StepVerifier.create(texts(orchestrator))
+                .consumeNextWith(t -> assertThat(t).isEqualTo("Puenta mocna"))
+                .consumeNextWith(t -> assertThat(t).isEqualTo("Puenta slaba"))
                 .verifyComplete();
     }
 
@@ -464,8 +481,8 @@ class JokeOrchestratorTest {
                 );
 
         // Pipeline continues despite analyzer failure — result is produced normally
-        StepVerifier.create(orchestrator.generate(REQUEST))
-                .consumeNextWith(e -> assertThat(e.text()).isEqualTo("Puenta bez analizy"))
+        StepVerifier.create(texts(orchestrator))
+                .consumeNextWith(t -> assertThat(t).isEqualTo("Puenta bez analizy"))
                 .verifyComplete();
     }
 
@@ -478,7 +495,7 @@ class JokeOrchestratorTest {
                         Mono.just(criticJson("w1", "ACCEPT"))
                 );
 
-        StepVerifier.create(orchestrator.generate(REQUEST))
+        StepVerifier.create(proposals(orchestrator))
                 .expectNextCount(1)
                 .verifyComplete();
 
@@ -515,9 +532,9 @@ class JokeOrchestratorTest {
                         Mono.just(reReviewResp)
                 );
 
-        StepVerifier.create(orchestrator.generate(REQUEST))
-                .consumeNextWith(first -> assertThat(first.text()).isEqualTo("Poprawiona w2"))
-                .consumeNextWith(second -> assertThat(second.text()).isEqualTo("Puenta z w1"))
+        StepVerifier.create(texts(orchestrator))
+                .consumeNextWith(t -> assertThat(t).isEqualTo("Poprawiona w2"))
+                .consumeNextWith(t -> assertThat(t).isEqualTo("Puenta z w1"))
                 .verifyComplete();
 
         verify(mockClient, org.mockito.Mockito.times(5)).call(any(), any(), any(), any(), anyInt(), any());
@@ -536,8 +553,8 @@ class JokeOrchestratorTest {
                         Mono.just(criticJson("w2::shorter", "REJECT"))
                 );
 
-        StepVerifier.create(orchestrator.generate(REQUEST))
-                .consumeNextWith(e -> assertThat(e.text()).isEqualTo("Zaakceptowana"))
+        StepVerifier.create(texts(orchestrator))
+                .consumeNextWith(t -> assertThat(t).isEqualTo("Zaakceptowana"))
                 .verifyComplete();
 
         verify(mockClient, org.mockito.Mockito.times(5)).call(any(), any(), any(), any(), anyInt(), any());
@@ -566,8 +583,8 @@ class JokeOrchestratorTest {
                         Mono.just(reReviewResp)
                 );
 
-        StepVerifier.create(orchestrator.generate(REQUEST))
-                .consumeNextWith(e -> assertThat(e.text()).isEqualTo("Silniejsze zaskoczenie"))
+        StepVerifier.create(texts(orchestrator))
+                .consumeNextWith(t -> assertThat(t).isEqualTo("Silniejsze zaskoczenie"))
                 .verifyComplete();
 
         verify(mockClient, org.mockito.Mockito.times(5)).call(any(), any(), any(), any(), anyInt(), any());
@@ -583,8 +600,8 @@ class JokeOrchestratorTest {
                         Mono.just(criticJson("w1", "ACCEPT", "w2", "REJECT"))
                 );
 
-        StepVerifier.create(orchestrator.generate(REQUEST))
-                .consumeNextWith(e -> assertThat(e.text()).isEqualTo("Zaakceptowana"))
+        StepVerifier.create(texts(orchestrator))
+                .consumeNextWith(t -> assertThat(t).isEqualTo("Zaakceptowana"))
                 .verifyComplete();
 
         // Analyzer + Writer + Critic1 only — no Doctor, no second Critic
@@ -603,8 +620,8 @@ class JokeOrchestratorTest {
                         Mono.just(criticJson("w1", "ACCEPT"))
                 );
 
-        StepVerifier.create(orch.generate(REQUEST))
-                .consumeNextWith(e -> assertThat(e.text()).isEqualTo("Puenta bez analizy"))
+        StepVerifier.create(texts(orch))
+                .consumeNextWith(t -> assertThat(t).isEqualTo("Puenta bez analizy"))
                 .verifyComplete();
 
         verify(mockClient, never()).call(any(), any(), eq(JokeAnalyzerRole.SYSTEM_PROMPT), any(), anyInt(), any());
@@ -621,7 +638,7 @@ class JokeOrchestratorTest {
                         Mono.just(writerOkJson("Puenta A", "Puenta B"))
                 );
 
-        StepVerifier.create(orch.generate(REQUEST))
+        StepVerifier.create(proposals(orch))
                 .expectNextCount(2)
                 .verifyComplete();
 
@@ -638,7 +655,7 @@ class JokeOrchestratorTest {
                 .thenReturn(Mono.just(writerOkJson("First", "Second", "Third")));
 
         java.util.List<String> emitted = new java.util.ArrayList<>();
-        StepVerifier.create(orch.generate(REQUEST).doOnNext(e -> emitted.add(e.text())))
+        StepVerifier.create(texts(orch).doOnNext(emitted::add))
                 .expectNextCount(3)
                 .verifyComplete();
 
@@ -656,7 +673,7 @@ class JokeOrchestratorTest {
                         new int[] {7, 10, 8})));
 
         java.util.List<String> emitted = new java.util.ArrayList<>();
-        StepVerifier.create(orch.generate(REQUEST).doOnNext(e -> emitted.add(e.text())))
+        StepVerifier.create(texts(orch).doOnNext(emitted::add))
                 .expectNextCount(3)
                 .verifyComplete();
 
@@ -673,7 +690,7 @@ class JokeOrchestratorTest {
                         new int[] {7, 10, 9, 8, 7})));
 
         java.util.List<String> emitted = new java.util.ArrayList<>();
-        StepVerifier.create(orch.generate(REQUEST).doOnNext(e -> emitted.add(e.text())))
+        StepVerifier.create(texts(orch).doOnNext(emitted::add))
                 .expectNextCount(3)
                 .verifyComplete();
 
@@ -693,8 +710,8 @@ class JokeOrchestratorTest {
                         Mono.just(criticJson("w1", "ACCEPT", "w2", "REVISE"))
                 );
 
-        StepVerifier.create(orch.generate(REQUEST))
-                .consumeNextWith(e -> assertThat(e.text()).isEqualTo("Zaakceptowana"))
+        StepVerifier.create(texts(orch))
+                .consumeNextWith(t -> assertThat(t).isEqualTo("Zaakceptowana"))
                 .verifyComplete();
 
         verify(mockClient, never()).call(any(), any(), eq(DoctorRole.SYSTEM_PROMPT), any(), anyInt(), any());
@@ -712,7 +729,7 @@ class JokeOrchestratorTest {
                         Mono.just(criticJson("w1", "REVISE"))
                 );
 
-        StepVerifier.create(orch.generate(REQUEST))
+        StepVerifier.create(noStages(orch))
                 .expectError(JokeOrchestrator.NoUsablePunchlineException.class)
                 .verify();
 
@@ -730,7 +747,7 @@ class JokeOrchestratorTest {
                         Mono.just(criticJson("w1", "ACCEPT", "w2", "ACCEPT"))
                 );
 
-        StepVerifier.create(orchestrator.generate(REQUEST))
+        StepVerifier.create(proposals(orchestrator))
                 .expectNextCount(2)
                 .verifyComplete();
 

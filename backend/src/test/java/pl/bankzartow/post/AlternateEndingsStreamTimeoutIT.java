@@ -45,7 +45,7 @@ class AlternateEndingsStreamTimeoutIT {
         @Primary
         @Bean
         AlternateEndingsGenerator hangingGenerator() {
-            return request -> Flux.never();
+            return request -> Flux.<GenerationEvent>never();
         }
     }
 

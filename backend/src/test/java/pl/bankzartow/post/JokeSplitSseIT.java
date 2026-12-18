@@ -94,8 +94,11 @@ class JokeSplitSseIT {
 
         List<SseEvent> events = streamAllEvents(joke.getId());
 
-        assertThat(events).isNotEmpty();
-        String firstText = JsonPath.read(events.get(0).data(), "$.text");
+        SseEvent firstProposal = events.stream()
+                .filter(e -> "proposal".equals(e.name()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("no proposal events in stream"));
+        String firstText = JsonPath.read(firstProposal.data(), "$.text");
         assertThat(firstText)
                 .as("when split is set, SSE uses the actual originalEnding (D-27-3)")
                 .contains("dla puenty: Puenta");
@@ -112,8 +115,11 @@ class JokeSplitSseIT {
 
         List<SseEvent> events = streamAllEvents(joke.getId());
 
-        assertThat(events).isNotEmpty();
-        String firstText = JsonPath.read(events.get(0).data(), "$.text");
+        SseEvent firstProposal = events.stream()
+                .filter(e -> "proposal".equals(e.name()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("no proposal events in stream"));
+        String firstText = JsonPath.read(firstProposal.data(), "$.text");
         assertThat(firstText)
                 .as("without split, SSE uses empty originalEnding (D-27-2 option a)")
                 .endsWith("dla puenty: ");

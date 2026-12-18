@@ -48,7 +48,8 @@ class AlternateEndingsStreamCancelIT {
         @Bean
         AlternateEndingsGenerator slowCancellableGenerator() {
             return request -> Flux.range(1, 10)
-                    .map(i -> new AlternateEnding("Propozycja " + i))
+                    .map(i -> (GenerationEvent) new GenerationEvent.EndingProposed(
+                            new AlternateEnding("Propozycja " + i)))
                     .delayElements(Duration.ofMillis(100))
                     .doOnNext(ignored -> firstEmitted.countDown())
                     .doOnCancel(() -> cancelled.set(true));

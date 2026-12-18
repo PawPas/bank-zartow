@@ -2,7 +2,7 @@
 id: T-067
 epic: E-AS
 title: Zdarzenia postępu etapów w strumieniu SSE
-status: todo
+status: done
 depends_on: []
 manual_review: false
 ---

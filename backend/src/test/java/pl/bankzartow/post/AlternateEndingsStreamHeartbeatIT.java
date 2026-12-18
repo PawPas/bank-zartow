@@ -47,7 +47,8 @@ class AlternateEndingsStreamHeartbeatIT {
         @Bean
         AlternateEndingsGenerator delayedSingleProposalGenerator() {
             return request -> Flux.range(1, 1)
-                    .map(i -> new AlternateEnding("Propozycja " + i))
+                    .map(i -> (GenerationEvent) new GenerationEvent.EndingProposed(
+                            new AlternateEnding("Propozycja " + i)))
                     .delayElements(Duration.ofMillis(450));
         }
     }

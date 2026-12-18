@@ -51,7 +51,7 @@ class AlternateEndingsStreamErrorIT {
         @Bean
         AlternateEndingsGenerator failAfterOneGenerator() {
             return request -> Flux.concat(
-                    Flux.just(new AlternateEnding("Pierwsza propozycja")),
+                    Flux.just(new GenerationEvent.EndingProposed(new AlternateEnding("Pierwsza propozycja"))),
                     Flux.error(new RuntimeException("simulated source failure")));
         }
     }

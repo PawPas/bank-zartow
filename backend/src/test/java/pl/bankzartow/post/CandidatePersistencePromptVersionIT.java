@@ -111,7 +111,7 @@ class CandidatePersistencePromptVersionIT {
                     new MockAlternateEndingsGenerator(properties.mockCount(), properties.mockInterval());
             return new AlternateEndingsGenerator() {
                 @Override
-                public reactor.core.publisher.Flux<AlternateEnding> generate(
+                public reactor.core.publisher.Flux<GenerationEvent> generate(
                         AlternateEndingsRequest request) {
                     return delegate.generate(request);
                 }
