@@ -23,7 +23,7 @@ Trzeci głos w panelu sędziów, niezależny od Anthropic i OpenAI.
 
 ## Kryteria akceptacji
 - [ ] adapter jest wyłączony domyślnie; włączony bez klucza zatrzymuje start aplikacji
-- [ ] błąd lub timeout dostawcy kończy generację błędem, bez przełączenia na innego dostawcę
+- [ ] adapter zgłasza błąd wywołania lub przekroczenie czasu bez automatycznej zmiany dostawcy; o wyniku etapu decyduje orkiestrator zgodnie z D-TP-9
 - [ ] komunikaty błędów nie zawierają klucza, promptu ani treści odpowiedzi
 - [ ] każde wywołanie trafia do `llm_call` z poprawnym dostawcą i modelem
 

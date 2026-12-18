@@ -22,9 +22,10 @@ Turniej nie powinien wydawać wywołań na warianty jednego pomysłu, a finał m
 ## Kryteria akceptacji
 - [ ] do turnieju wchodzi najwyżej M puent z jednego klastra
 - [ ] pierwsze trzy puenty wyniku pochodzą z trzech różnych klastrów, gdy istnieją co najmniej trzy klastry
+- [ ] przy włączonym klastrowaniu w scenariuszu 16×A + 1×B + 1×C pierwsze trzy miejsca finału reprezentują trzy różne pomysły (A, B, C); dobór reprezentantów klastrów to odpowiedzialność tego taska, nie przesiewu z T-080
 - [ ] bez embeddingów etap jest pomijany, a generacja działa dalej
 
 ## Testy
-Testy jednostkowe wyboru reprezentantów i układania finału; test pominięcia etapu.
+Testy jednostkowe wyboru reprezentantów i układania finału; test z przypisanymi klastrami 16×A + 1×B + 1×C → pierwsze trzy miejsca finału to trzy różne pomysły przy włączonym klastrowaniu; test pominięcia etapu bez embeddingów.
 
 ## Blokada
