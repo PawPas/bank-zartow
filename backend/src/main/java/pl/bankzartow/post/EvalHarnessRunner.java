@@ -11,7 +11,6 @@ import pl.bankzartow.arena.ComparisonResult;
 import pl.bankzartow.arena.EvaluationPair;
 import pl.bankzartow.arena.EvaluationSetService;
 
-import java.util.Comparator;
 import java.util.List;
 import java.util.Random;
 import java.util.UUID;
@@ -201,11 +200,7 @@ class EvalHarnessRunner implements CommandLineRunner {
 
         double compositeP1 = compositeOf(response, "P1");
         double compositeP2 = compositeOf(response, "P2");
-        if (Math.abs(compositeP1 - compositeP2) < TIE_EPSILON) {
-            return CriticVerdict.TIE;
-        }
-        boolean slotP1Wins = compositeP1 > compositeP2;
-        return mapSlotResult(slotP1Wins, originalAIsFirst);
+        return verdictFromComposites(compositeP1, compositeP2, originalAIsFirst);
     }
 
     private static CriticVerdict evaluateJokes(CriticRole critic, EvaluationPair pair,
@@ -220,11 +215,7 @@ class EvalHarnessRunner implements CommandLineRunner {
         double compositeFirst  = singleProposalComposite(critic, setupFirst, punchFirst, generationId);
         double compositeSecond = singleProposalComposite(critic, setupSecond, punchSecond, generationId);
 
-        if (Math.abs(compositeFirst - compositeSecond) < TIE_EPSILON) {
-            return CriticVerdict.TIE;
-        }
-        boolean firstWins = compositeFirst > compositeSecond;
-        return mapSlotResult(firstWins, originalAEvaluatedFirst);
+        return verdictFromComposites(compositeFirst, compositeSecond, originalAEvaluatedFirst);
     }
 
     private static double singleProposalComposite(CriticRole critic, String setup,
@@ -245,6 +236,22 @@ class EvalHarnessRunner implements CommandLineRunner {
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException(
                         "Brak recenzji '" + id + "' w odpowiedzi Critica"));
+    }
+
+    /**
+     * Pure decision from two slot composites plus which original candidate occupied
+     * the first slot. Exposed as a separate, no-CriticRole-needed function so the tie
+     * threshold and the slot-to-original mapping are both unit-testable without mocking
+     * an LLM call.
+     */
+    static CriticVerdict verdictFromComposites(double compositeFirstSlot,
+                                                double compositeSecondSlot,
+                                                boolean originalAIsFirst) {
+        if (Math.abs(compositeFirstSlot - compositeSecondSlot) < TIE_EPSILON) {
+            return CriticVerdict.TIE;
+        }
+        boolean firstSlotWins = compositeFirstSlot > compositeSecondSlot;
+        return mapSlotResult(firstSlotWins, originalAIsFirst);
     }
 
     /**
