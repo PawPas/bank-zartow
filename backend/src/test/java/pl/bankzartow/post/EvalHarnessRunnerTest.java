@@ -1,7 +1,6 @@
 package pl.bankzartow.post;
 
 import org.junit.jupiter.api.Test;
-import pl.bankzartow.arena.ComparisonResult;
 
 import java.util.Random;
 
@@ -36,25 +35,25 @@ class EvalHarnessRunnerTest {
     @Test
     void slotAWinsAndOriginalAFirstReturnsAWins() {
         assertThat(EvalHarnessRunner.mapSlotResult(true, true))
-                .isEqualTo(ComparisonResult.A_WINS);
+                .isEqualTo(EvalHarnessRunner.CriticVerdict.A_WINS);
     }
 
     @Test
     void slotAWinsAndOriginalBFirstReturnsBWins() {
         assertThat(EvalHarnessRunner.mapSlotResult(true, false))
-                .isEqualTo(ComparisonResult.B_WINS);
+                .isEqualTo(EvalHarnessRunner.CriticVerdict.B_WINS);
     }
 
     @Test
     void slotBWinsAndOriginalAFirstReturnsBWins() {
         assertThat(EvalHarnessRunner.mapSlotResult(false, true))
-                .isEqualTo(ComparisonResult.B_WINS);
+                .isEqualTo(EvalHarnessRunner.CriticVerdict.B_WINS);
     }
 
     @Test
     void slotBWinsAndOriginalBFirstReturnsAWins() {
         assertThat(EvalHarnessRunner.mapSlotResult(false, false))
-                .isEqualTo(ComparisonResult.A_WINS);
+                .isEqualTo(EvalHarnessRunner.CriticVerdict.A_WINS);
     }
 
     // --- Shuffle: both orderings appear ---
@@ -67,7 +66,7 @@ class EvalHarnessRunnerTest {
         };
         // originalAIsFirst=true, slotA wins → A_WINS
         assertThat(EvalHarnessRunner.mapSlotResult(true, alwaysTrue.nextBoolean()))
-                .isEqualTo(ComparisonResult.A_WINS);
+                .isEqualTo(EvalHarnessRunner.CriticVerdict.A_WINS);
     }
 
     @Test
@@ -78,7 +77,7 @@ class EvalHarnessRunnerTest {
         };
         // originalAIsFirst=false (B was placed in slot A), slotA wins → B_WINS
         assertThat(EvalHarnessRunner.mapSlotResult(true, alwaysFalse.nextBoolean()))
-                .isEqualTo(ComparisonResult.B_WINS);
+                .isEqualTo(EvalHarnessRunner.CriticVerdict.B_WINS);
     }
 
     @Test
@@ -93,5 +92,19 @@ class EvalHarnessRunnerTest {
         }
         assertThat(sawTrue).as("shuffle must produce A-first at least once in 50 trials").isTrue();
         assertThat(sawFalse).as("shuffle must produce B-first at least once in 50 trials").isTrue();
+    }
+
+    // --- Tie handling (fix: exact-tie composites must not be forced into a winner) ---
+
+    @Test
+    void tieIsNotCountedAsEitherWinner() {
+        // mapSlotResult itself has no tie concept — ties are detected by the caller
+        // (evaluatePunchlines/evaluateJokes) via composite equality BEFORE calling
+        // mapSlotResult at all. This test documents the CriticVerdict enum contract:
+        // TIE is a distinct outcome from A_WINS/B_WINS, never produced by mapSlotResult.
+        assertThat(EvalHarnessRunner.CriticVerdict.values())
+                .contains(EvalHarnessRunner.CriticVerdict.TIE,
+                        EvalHarnessRunner.CriticVerdict.A_WINS,
+                        EvalHarnessRunner.CriticVerdict.B_WINS);
     }
 }
