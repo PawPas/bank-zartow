@@ -10,6 +10,13 @@ class CriticRoleTest {
     // ---- SYSTEM_PROMPT: new section checks ----
 
     @Test
+    void promptLoaderFileContentMatchesSystemPromptConstant() {
+        PromptLoader.PromptText loaded = new PromptLoader().load("critic");
+        assertThat(loaded.content()).isEqualTo(CriticRole.SYSTEM_PROMPT);
+        assertThat(loaded.version()).isEqualTo("critic/v1");
+    }
+
+    @Test
     void systemPromptContainsAnswerTypeValidationSection() {
         assertThat(CriticRole.SYSTEM_PROMPT).contains("ANSWER TYPE VALIDATION");
     }
