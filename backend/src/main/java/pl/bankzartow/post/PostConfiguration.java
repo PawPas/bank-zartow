@@ -46,6 +46,7 @@ public class PostConfiguration {
                     "app.post.anthropic.enabled=true but ANTHROPIC_API_KEY is not set; "
                             + "provide the secret or set app.post.anthropic.enabled=false");
         }
+        PromptLoader promptLoader = new PromptLoader();
         WebClient webClient = WebClient.builder()
                 .baseUrl(properties.baseUrl())
                 .build();
@@ -56,7 +57,7 @@ public class PostConfiguration {
                 properties.apiVersion(), Duration.ofSeconds(15));
         return new JokeOrchestrator(writerClient, mainClient, analyzerClient,
                 pipelineProperties.analyzerEnabled(), pipelineProperties.criticEnabled(),
-                pipelineProperties.doctorEnabled());
+                pipelineProperties.doctorEnabled(), promptLoader);
     }
 
     @Bean

@@ -23,4 +23,8 @@ public interface AlternateEndingsGenerator {
     default String writerModelName() {
         return null;
     }
+
+    default String writerPromptVersion() {
+        return null;
+    }
 }

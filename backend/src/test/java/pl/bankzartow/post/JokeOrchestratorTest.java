@@ -32,13 +32,15 @@ class JokeOrchestratorTest {
     LlmClient mockClient;
 
     private JokeOrchestrator orchestrator;
+    private final PromptLoader promptLoader = new PromptLoader();
 
     private static final AlternateEndingsRequest REQUEST =
             new AlternateEndingsRequest("Długa droga", "No i co z tego?");
 
     @BeforeEach
     void setUp() {
-        orchestrator = new JokeOrchestrator(mockClient, mockClient, mockClient, true, true, true);
+        orchestrator = new JokeOrchestrator(mockClient, mockClient, mockClient, true, true, true,
+                promptLoader);
     }
 
     // ---- JSON helpers ----
@@ -594,7 +596,7 @@ class JokeOrchestratorTest {
     @Test
     void analyzerDisabledSkipsAnalyzerCall() {
         JokeOrchestrator orch = new JokeOrchestrator(
-                mockClient, mockClient, mockClient, false, true, true);
+                mockClient, mockClient, mockClient, false, true, true, promptLoader);
         when(mockClient.call(any(), any(), anyInt(), any()))
                 .thenReturn(
                         Mono.just(writerOkJson("Puenta bez analizy")),
@@ -612,7 +614,7 @@ class JokeOrchestratorTest {
     @Test
     void criticDisabledReturnsRawWriterProposals() {
         JokeOrchestrator orch = new JokeOrchestrator(
-                mockClient, mockClient, mockClient, true, false, true);
+                mockClient, mockClient, mockClient, true, false, true, promptLoader);
         when(mockClient.call(any(), any(), anyInt(), any()))
                 .thenReturn(
                         analyzerJson(),
@@ -631,7 +633,7 @@ class JokeOrchestratorTest {
     @Test
     void criticDisabledPreservesWriterProposalOrder() {
         JokeOrchestrator orch = new JokeOrchestrator(
-                mockClient, mockClient, mockClient, false, false, true);
+                mockClient, mockClient, mockClient, false, false, true, promptLoader);
         when(mockClient.call(any(), any(), anyInt(), any()))
                 .thenReturn(Mono.just(writerOkJson("First", "Second", "Third")));
 
@@ -647,7 +649,7 @@ class JokeOrchestratorTest {
     @Test
     void criticDisabledSortsBySelfScoreDescending() {
         JokeOrchestrator orch = new JokeOrchestrator(
-                mockClient, mockClient, mockClient, false, false, true);
+                mockClient, mockClient, mockClient, false, false, true, promptLoader);
         when(mockClient.call(any(), any(), anyInt(), any()))
                 .thenReturn(Mono.just(writerOkJsonWithScores(
                         new String[] {"Weak", "Strongest", "Medium"},
@@ -664,7 +666,7 @@ class JokeOrchestratorTest {
     @Test
     void criticDisabledCapsAtThreeProposalsEvenWithMoreGeneratedByWriter() {
         JokeOrchestrator orch = new JokeOrchestrator(
-                mockClient, mockClient, mockClient, false, false, true);
+                mockClient, mockClient, mockClient, false, false, true, promptLoader);
         when(mockClient.call(any(), any(), anyInt(), any()))
                 .thenReturn(Mono.just(writerOkJsonWithScores(
                         new String[] {"A", "B", "C", "D", "E"},
@@ -683,7 +685,7 @@ class JokeOrchestratorTest {
     @Test
     void doctorDisabledDiscardsReviseKeepsOnlyAccept() {
         JokeOrchestrator orch = new JokeOrchestrator(
-                mockClient, mockClient, mockClient, true, true, false);
+                mockClient, mockClient, mockClient, true, true, false, promptLoader);
         when(mockClient.call(any(), any(), anyInt(), any()))
                 .thenReturn(
                         analyzerJson(),
@@ -702,7 +704,7 @@ class JokeOrchestratorTest {
     @Test
     void doctorDisabledAllReviseProducesError() {
         JokeOrchestrator orch = new JokeOrchestrator(
-                mockClient, mockClient, mockClient, true, true, false);
+                mockClient, mockClient, mockClient, true, true, false, promptLoader);
         when(mockClient.call(any(), any(), anyInt(), any()))
                 .thenReturn(
                         analyzerJson(),

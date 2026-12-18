@@ -23,6 +23,7 @@ class PostConfigurationTest {
             new AlternateEndingsRequest("Wprowadzenie", "Oryginalna puenta");
 
     private final PostConfiguration configuration = new PostConfiguration();
+    private final PromptLoader promptLoader = new PromptLoader();
 
     @Test
     void defaultGeneratorIsMock() {

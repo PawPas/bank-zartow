@@ -91,6 +91,7 @@ public class AlternateEndingSseController {
 
         String generationId = UUID.randomUUID().toString();
         String writerModel = alternateEndingsService.writerModelName();
+        String writerPromptVersion = alternateEndingsService.writerPromptVersion();
         Instant startTime = Instant.now();
         AtomicInteger candidateCount = new AtomicInteger(0);
 
@@ -100,7 +101,7 @@ public class AlternateEndingSseController {
                 .subscribe(
                         ending -> {
                             sendProposal(emitter, ending, ownerUserId, joke.getId(), request.intro(),
-                                    generationId, writerModel);
+                                    generationId, writerModel, writerPromptVersion);
                             candidateCount.incrementAndGet();
                         },
                         error -> {
@@ -157,11 +158,12 @@ public class AlternateEndingSseController {
 
     private void sendProposal(SseEmitter emitter, AlternateEnding ending,
                                String ownerUserId, long sourceJokeId, String setup,
-                               String generationId, String writerModel) {
+                               String generationId, String writerModel, String writerPromptVersion) {
         Long candidateId = null;
         try {
             JokeCandidate candidate = candidateWriteService.saveOrFind(
-                    ownerUserId, sourceJokeId, setup, ending.text(), generationId, writerModel);
+                    ownerUserId, sourceJokeId, setup, ending.text(), generationId, writerModel,
+                    writerPromptVersion);
             candidateId = candidate.getId();
         } catch (Exception e) {
             log.warn("Failed to persist AI proposal candidate ({}); sending without candidateId",

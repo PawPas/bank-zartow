@@ -240,6 +240,13 @@ class JokeAnalyzerRoleTest {
     // ---- SYSTEM_PROMPT: content checks ----
 
     @Test
+    void promptLoaderFileContentMatchesSystemPromptConstant() {
+        PromptLoader.PromptText loaded = new PromptLoader().load("analyzer");
+        assertThat(loaded.content()).isEqualTo(JokeAnalyzerRole.SYSTEM_PROMPT);
+        assertThat(loaded.version()).isEqualTo("analyzer/v1");
+    }
+
+    @Test
     void systemPromptContainsRoleDescription() {
         assertThat(JokeAnalyzerRole.SYSTEM_PROMPT).contains("Nie generujesz gotowych puent");
     }

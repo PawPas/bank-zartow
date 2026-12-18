@@ -2,7 +2,7 @@
 id: T-055
 epic: E-EV
 title: Prompty ról w plikach z wersją
-status: todo
+status: done
 depends_on: []
 manual_review: false
 ---

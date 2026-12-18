@@ -190,6 +190,16 @@ class WriterRoleTest {
     // ---- SYSTEM_PROMPT: content checks ----
 
     @Test
+    void promptLoaderFileContentMatchesSystemPromptConstant() {
+        // T-055: the constant stays as the readable source for content-assertion tests above,
+        // but the runtime value actually sent to the LLM comes from PromptLoader reading
+        // prompts/writer/v1.txt. This locks the two together so they cannot silently drift.
+        PromptLoader.PromptText loaded = new PromptLoader().load("writer");
+        assertThat(loaded.content()).isEqualTo(WriterRole.SYSTEM_PROMPT);
+        assertThat(loaded.version()).isEqualTo("writer/v1");
+    }
+
+    @Test
     void systemPromptLimitsToThreeBestProposals() {
         assertThat(WriterRole.SYSTEM_PROMPT).contains("maksymalnie trzy");
     }

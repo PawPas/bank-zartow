@@ -24,9 +24,11 @@ class DoctorRole {
             + "Zwróć wyłącznie dane zgodne ze schematem JSON.";
 
     private final LlmClient client;
+    private final String systemPromptText;
 
-    DoctorRole(LlmClient client) {
+    DoctorRole(LlmClient client, PromptLoader promptLoader) {
         this.client = Objects.requireNonNull(client, "client");
+        this.systemPromptText = promptLoader.load("doctor").content();
     }
 
     /**
@@ -62,7 +64,7 @@ class DoctorRole {
                 // Serialization of analysis unexpectedly failed — proceed without it
             }
         }
-        return client.call(SYSTEM_PROMPT, sb.toString(), MAX_TOKENS, THINKING)
+        return client.call(systemPromptText, sb.toString(), MAX_TOKENS, THINKING)
                 .map(DoctorRole::parseBatchedResponse);
     }
 
