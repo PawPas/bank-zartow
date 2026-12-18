@@ -67,6 +67,10 @@ public class AlternateEndingsService {
         return source.writerModelName();
     }
 
+    public String writerPromptVersion() {
+        return source.writerPromptVersion();
+    }
+
     public Flux<AlternateEnding> generate(AlternateEndingsRequest request) {
         Objects.requireNonNull(request, "request");
 

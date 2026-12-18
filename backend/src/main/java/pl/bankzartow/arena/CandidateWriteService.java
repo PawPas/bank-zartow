@@ -40,6 +40,12 @@ public class CandidateWriteService {
     public JokeCandidate saveOrFind(String ownerUserId, Long sourceJokeId,
                                     String setup, String punchline,
                                     String generationId, String model) {
+        return saveOrFind(ownerUserId, sourceJokeId, setup, punchline, generationId, model, null);
+    }
+
+    public JokeCandidate saveOrFind(String ownerUserId, Long sourceJokeId,
+                                    String setup, String punchline,
+                                    String generationId, String model, String promptVersion) {
         String contentHash = computeContentHash(setup, punchline);
         String setupGroupId = computeSetupGroupId(setup);
 
@@ -47,7 +53,7 @@ public class CandidateWriteService {
                 ownerUserId, sourceJokeId, setupGroupId, setup, punchline,
                 LANGUAGE, CandidateOrigin.AI_GENERATED,
                 CandidateVisibility.PRIVATE, CandidateStatus.GENERATED,
-                generationId, model, null, contentHash, Instant.now());
+                generationId, model, promptVersion, contentHash, Instant.now());
 
         try {
             return repository.saveAndFlush(candidate);

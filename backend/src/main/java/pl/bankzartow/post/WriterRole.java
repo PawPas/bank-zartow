@@ -28,9 +28,15 @@ class WriterRole {
             + "Zwróć wynik zgodny ze schematem JSON. Bez komentarzy i dodatkowego formatowania.";
 
     private final LlmClient client;
+    private final PromptLoader.PromptText promptText;
 
-    WriterRole(LlmClient client) {
+    WriterRole(LlmClient client, PromptLoader promptLoader) {
         this.client = Objects.requireNonNull(client, "client");
+        this.promptText = promptLoader.load("writer");
+    }
+
+    String promptVersion() {
+        return promptText.version();
     }
 
     Mono<WriterResponse> generate(AlternateEndingsRequest request,
@@ -50,7 +56,7 @@ class WriterRole {
                 // Serialization of analysis unexpectedly failed — proceed without it
             }
         }
-        return client.call(SYSTEM_PROMPT, sb.toString(), MAX_TOKENS, THINKING)
+        return client.call(promptText.content(), sb.toString(), MAX_TOKENS, THINKING)
                 .map(WriterRole::parseResponse);
     }
 

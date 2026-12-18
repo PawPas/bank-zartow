@@ -48,14 +48,16 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
     private final String writerModelName;
 
     JokeOrchestrator(LlmClient writerClient, LlmClient mainClient, LlmClient analyzerClient,
-                     boolean analyzerEnabled, boolean criticEnabled, boolean doctorEnabled) {
+                     boolean analyzerEnabled, boolean criticEnabled, boolean doctorEnabled,
+                     PromptLoader promptLoader) {
         Objects.requireNonNull(writerClient, "writerClient");
         Objects.requireNonNull(mainClient, "mainClient");
         Objects.requireNonNull(analyzerClient, "analyzerClient");
-        this.analyzer = new JokeAnalyzerRole(analyzerClient);
-        this.writer = new WriterRole(writerClient);
-        this.critic = new CriticRole(mainClient);
-        this.doctor = new DoctorRole(mainClient);
+        Objects.requireNonNull(promptLoader, "promptLoader");
+        this.analyzer = new JokeAnalyzerRole(analyzerClient, promptLoader);
+        this.writer = new WriterRole(writerClient, promptLoader);
+        this.critic = new CriticRole(mainClient, promptLoader);
+        this.doctor = new DoctorRole(mainClient, promptLoader);
         this.analyzerEnabled = analyzerEnabled;
         this.criticEnabled = criticEnabled;
         this.doctorEnabled = doctorEnabled;
@@ -65,6 +67,11 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
     @Override
     public String writerModelName() {
         return writerModelName;
+    }
+
+    @Override
+    public String writerPromptVersion() {
+        return writer.promptVersion();
     }
 
     @Override
