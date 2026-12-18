@@ -26,17 +26,20 @@ class EvalHarnessRunner implements CommandLineRunner {
 
     private final EvaluationSetService evaluationSetService;
     private final AnthropicProperties anthropicProperties;
+    private final RoleLlmProperties roleLlmProperties;
     private final LlmCallTelemetryService telemetryService;
     private final LlmCallRepository llmCallRepository;
     private final LlmBudgetGuardService budgetGuardService;
 
     EvalHarnessRunner(EvaluationSetService evaluationSetService,
                       AnthropicProperties anthropicProperties,
+                      RoleLlmProperties roleLlmProperties,
                       LlmCallTelemetryService telemetryService,
                       LlmCallRepository llmCallRepository,
                       LlmBudgetGuardService budgetGuardService) {
         this.evaluationSetService = evaluationSetService;
         this.anthropicProperties = anthropicProperties;
+        this.roleLlmProperties = roleLlmProperties;
         this.telemetryService = telemetryService;
         this.llmCallRepository = llmCallRepository;
         this.budgetGuardService = budgetGuardService;
@@ -76,11 +79,17 @@ class EvalHarnessRunner implements CommandLineRunner {
             return;
         }
 
+        RoleLlmProperties.RoleConfig criticConfig = roleLlmProperties.roles().get("critic");
+        if (criticConfig == null) {
+            System.err.println("ERROR: Brak konfiguracji app.post.roles.critic.* wymaganej przez harness.");
+            System.exit(1);
+            return;
+        }
         WebClient webClient = WebClient.builder()
                 .baseUrl(anthropicProperties.baseUrl())
                 .build();
-        LlmClient llmClient = new LlmClient(webClient, apiKey, anthropicProperties.model(),
-                anthropicProperties.apiVersion(), telemetryService);
+        LlmClient llmClient = new LlmClient(webClient, apiKey, criticConfig.model(),
+                anthropicProperties.apiVersion(), criticConfig.timeout(), telemetryService);
         CriticRole critic = new CriticRole(llmClient, new PromptLoader());
 
         List<EvaluationPair> pairs =
@@ -145,7 +154,7 @@ class EvalHarnessRunner implements CommandLineRunner {
         System.out.printf("Właściciel:      %s%n", owner);
         System.out.printf("Tryb:            %s%n", arenaMode);
         System.out.printf("Zakres:          %s%n", scope);
-        System.out.printf("Model:           %s%n", anthropicProperties.model());
+        System.out.printf("Model:           %s%n", criticConfig.model());
         System.out.printf("Par ocenionych:  %d%n", total);
         if (ties > 0) {
             System.out.printf("Par z remisem:   %d (pominięte w liczniku zgodności)%n", ties);

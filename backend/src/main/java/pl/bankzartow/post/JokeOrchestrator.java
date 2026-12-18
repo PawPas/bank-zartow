@@ -47,17 +47,19 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
     private final boolean doctorEnabled;
     private final String writerModelName;
 
-    JokeOrchestrator(LlmPort writerClient, LlmPort mainClient, LlmPort analyzerClient,
+    JokeOrchestrator(LlmPort writerClient, LlmPort criticClient, LlmPort doctorClient,
+                     LlmPort analyzerClient,
                      boolean analyzerEnabled, boolean criticEnabled, boolean doctorEnabled,
                      PromptLoader promptLoader) {
         Objects.requireNonNull(writerClient, "writerClient");
-        Objects.requireNonNull(mainClient, "mainClient");
+        Objects.requireNonNull(criticClient, "criticClient");
+        Objects.requireNonNull(doctorClient, "doctorClient");
         Objects.requireNonNull(analyzerClient, "analyzerClient");
         Objects.requireNonNull(promptLoader, "promptLoader");
         this.analyzer = new JokeAnalyzerRole(analyzerClient, promptLoader);
         this.writer = new WriterRole(writerClient, promptLoader);
-        this.critic = new CriticRole(mainClient, promptLoader);
-        this.doctor = new DoctorRole(mainClient, promptLoader);
+        this.critic = new CriticRole(criticClient, promptLoader);
+        this.doctor = new DoctorRole(doctorClient, promptLoader);
         this.analyzerEnabled = analyzerEnabled;
         this.criticEnabled = criticEnabled;
         this.doctorEnabled = doctorEnabled;

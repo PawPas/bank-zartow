@@ -2,7 +2,7 @@
 id: T-063
 epic: E-MP
 title: Dostawca i model per rola w konfiguracji
-status: todo
+status: done
 depends_on: [T-062]
 manual_review: false
 ---
