@@ -37,7 +37,6 @@ class LlmClient implements LlmPort {
     private static final String API_PATH = "/v1/messages";
     private static final String HEADER_API_KEY = "x-api-key";
     private static final String HEADER_VERSION = "anthropic-version";
-    static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
     /** Production per-call timeout. Overridable via the constructor (tests use a short value).
      * 45s rather than 20s: production telemetry (T-018 rollout) showed the Doctor role
      * batching several REVISE proposals with effort=high regularly exceeds 20s even though
@@ -81,7 +80,7 @@ class LlmClient implements LlmPort {
     @Override
     public Mono<String> call(String role, String promptVersion,
                       String systemPrompt, String userMessage,
-                      int maxTokens, ThinkingConfig thinking) {
+                      int maxTokens, LlmPort.ThinkingConfig thinking) {
         Objects.requireNonNull(role, "role");
         Objects.requireNonNull(systemPrompt, "systemPrompt");
         Objects.requireNonNull(userMessage, "userMessage");
@@ -101,7 +100,7 @@ class LlmClient implements LlmPort {
                     .bodyValue(body)
                     .retrieve()
                     .onStatus(status -> !status.is2xxSuccessful(),
-                            resp -> Mono.error(new LlmHttpStatusError(resp.statusCode().value())))
+                            resp -> Mono.error(new LlmPort.LlmHttpStatusError(resp.statusCode().value())))
                     .bodyToMono(String.class)
                     .timeout(perCallTimeout)
                     .map(LlmClient::parseBody)
@@ -117,7 +116,7 @@ class LlmClient implements LlmPort {
                                 promptVersion, null, null, durationMs, null,
                                 e.getClass().getSimpleName(), ownerUserId);
                     })
-                    .onErrorMap(e -> !(e instanceof LlmCallException), LlmClient::sanitizeError)
+                    .onErrorMap(e -> !(e instanceof LlmPort.LlmCallException), LlmClient::sanitizeError)
                     .map(ParsedResponse::text)
                     .doOnSubscribe(s -> log.debug("LLM call started"))
                     .doOnSuccess(s -> log.debug("LLM call completed"))
@@ -126,7 +125,7 @@ class LlmClient implements LlmPort {
     }
 
     private Map<String, Object> buildBody(String systemPrompt, String userMessage,
-                                           int maxTokens, ThinkingConfig thinking) {
+                                           int maxTokens, LlmPort.ThinkingConfig thinking) {
         Map<String, Object> body = new HashMap<>();
         body.put("model", model);
         body.put("max_tokens", maxTokens);
@@ -148,7 +147,7 @@ class LlmClient implements LlmPort {
             JsonNode root = JSON_MAPPER.readTree(responseBody);
             String stopReason = root.path("stop_reason").asText();
             if (!"end_turn".equals(stopReason)) {
-                throw new LlmCallException("Unacceptable stop_reason: " + stopReason);
+                throw new LlmPort.LlmCallException("Unacceptable stop_reason: " + stopReason);
             }
             JsonNode content = root.path("content");
             // Concatenate every text block. A response may split its text output
@@ -163,7 +162,7 @@ class LlmClient implements LlmPort {
                 }
             }
             if (text.isEmpty() || text.toString().isBlank()) {
-                throw new LlmCallException("No text content in LLM response");
+                throw new LlmPort.LlmCallException("No text content in LLM response");
             }
             JsonNode usage = root.path("usage");
             Integer inputTokens = usage.isMissingNode() ? null
@@ -173,37 +172,16 @@ class LlmClient implements LlmPort {
                     : (usage.path("output_tokens").isMissingNode() ? null
                        : usage.path("output_tokens").asInt());
             return new ParsedResponse(text.toString(), inputTokens, outputTokens, stopReason);
-        } catch (LlmCallException e) {
+        } catch (LlmPort.LlmCallException e) {
             throw e;
         } catch (Exception e) {
-            throw new LlmCallException("Failed to parse LLM response");
+            throw new LlmPort.LlmCallException("Failed to parse LLM response");
         }
     }
 
     /** Kept for backward compatibility with tests that call extractTextContent directly. */
     static String extractTextContent(String responseBody) {
         return parseBody(responseBody).text();
-    }
-
-    static String extractJson(String text) {
-        String s = text.strip();
-        if (s.startsWith("```json")) {
-            int end = s.lastIndexOf("```");
-            if (end > 7) return s.substring(7, end).strip();
-        }
-        if (s.startsWith("```")) {
-            int end = s.lastIndexOf("```");
-            if (end > 3) return s.substring(3, end).strip();
-        }
-        int objStart = s.indexOf('{');
-        int arrStart = s.indexOf('[');
-        if (objStart >= 0 && (arrStart < 0 || objStart < arrStart)) {
-            return s.substring(objStart);
-        }
-        if (arrStart >= 0) {
-            return s.substring(arrStart);
-        }
-        return s;
     }
 
     static Throwable sanitizeError(Throwable error) {
@@ -213,24 +191,4 @@ class LlmClient implements LlmPort {
         return new LlmCallException("LLM call failed");
     }
 
-    record ThinkingConfig(boolean enabled, String effort) {
-        static ThinkingConfig disabled() {
-            return new ThinkingConfig(false, null);
-        }
-        static ThinkingConfig highEffort() {
-            return new ThinkingConfig(true, "high");
-        }
-    }
-
-    static class LlmCallException extends RuntimeException {
-        LlmCallException(String message) {
-            super(message);
-        }
-    }
-
-    static class LlmHttpStatusError extends LlmCallException {
-        LlmHttpStatusError(int statusCode) {
-            super("LLM API returned HTTP " + statusCode);
-        }
-    }
 }

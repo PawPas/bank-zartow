@@ -13,7 +13,7 @@ class JokeAnalyzerRole {
     // on a normal-length intro (JSON truncated mid-response, whole analysis lost silently) —
     // analogous to the earlier Critic/Doctor max_tokens incident, just never fixed here.
     static final int MAX_TOKENS = 4000;
-    private static final LlmClient.ThinkingConfig THINKING = LlmClient.ThinkingConfig.disabled();
+    private static final LlmPort.ThinkingConfig THINKING = LlmPort.ThinkingConfig.disabled();
 
     static final String SYSTEM_PROMPT =
             "ROLE\n\n"
@@ -209,17 +209,17 @@ class JokeAnalyzerRole {
 
     static JokeAnalysis parseResponse(String text) {
         try {
-            String json = LlmClient.extractJson(text);
-            JsonNode root = LlmClient.JSON_MAPPER.readTree(json);
+            String json = LlmPort.extractJson(text);
+            JsonNode root = LlmPort.JSON_MAPPER.readTree(json);
 
             String jokeType = root.path("jokeType").asText();
             if (jokeType.isBlank()) {
-                throw new LlmClient.LlmCallException("Analyzer response missing jokeType");
+                throw new LlmPort.LlmCallException("Analyzer response missing jokeType");
             }
 
             String language = root.path("language").asText();
             if (language.isBlank()) {
-                throw new LlmClient.LlmCallException("Analyzer response missing language");
+                throw new LlmPort.LlmCallException("Analyzer response missing language");
             }
 
             JsonNode expectedAnswerTypeNode = root.path("expectedAnswerType");
@@ -274,10 +274,10 @@ class JokeAnalyzerRole {
                     new Constraints(preferredMaxWords, preserveDialogue, preserveSetup,
                             avoidForeignLanguageWordplay),
                     predictableEndings);
-        } catch (LlmClient.LlmCallException e) {
+        } catch (LlmPort.LlmCallException e) {
             throw e;
         } catch (Exception e) {
-            throw new LlmClient.LlmCallException("Failed to parse Analyzer response");
+            throw new LlmPort.LlmCallException("Failed to parse Analyzer response");
         }
     }
 

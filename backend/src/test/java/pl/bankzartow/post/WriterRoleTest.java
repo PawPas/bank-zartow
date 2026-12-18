@@ -219,6 +219,6 @@ class WriterRoleTest {
     @Test
     void parseResponse_throwsOnInvalidJson() {
         assertThatThrownBy(() -> WriterRole.parseResponse("not json"))
-                .isInstanceOf(LlmClient.LlmCallException.class);
+                .isInstanceOf(LlmPort.LlmCallException.class);
     }
 }

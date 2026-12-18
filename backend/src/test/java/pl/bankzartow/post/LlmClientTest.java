@@ -63,7 +63,7 @@ class LlmClientTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody(anthropicResponse("Hello from LLM")));
 
-        StepVerifier.create(client.call("writer", "writer/v1", "system", "user", 1000, LlmClient.ThinkingConfig.disabled()))
+        StepVerifier.create(client.call("writer", "writer/v1", "system", "user", 1000, LlmPort.ThinkingConfig.disabled()))
                 .expectNext("Hello from LLM")
                 .verifyComplete();
     }
@@ -75,7 +75,7 @@ class LlmClientTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody(anthropicResponse("ok")));
 
-        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 500, LlmClient.ThinkingConfig.disabled()))
+        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 500, LlmPort.ThinkingConfig.disabled()))
                 .expectNextCount(1)
                 .verifyComplete();
 
@@ -93,7 +93,7 @@ class LlmClientTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody(anthropicResponse("ok")));
 
-        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 500, LlmClient.ThinkingConfig.disabled()))
+        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 500, LlmPort.ThinkingConfig.disabled()))
                 .expectNextCount(1)
                 .verifyComplete();
 
@@ -110,7 +110,7 @@ class LlmClientTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody(anthropicResponse("ok")));
 
-        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 8000, LlmClient.ThinkingConfig.highEffort()))
+        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 8000, LlmPort.ThinkingConfig.highEffort()))
                 .expectNextCount(1)
                 .verifyComplete();
 
@@ -128,7 +128,7 @@ class LlmClientTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody(anthropicResponse("ok")));
 
-        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 4000, LlmClient.ThinkingConfig.disabled()))
+        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 4000, LlmPort.ThinkingConfig.disabled()))
                 .expectNextCount(1)
                 .verifyComplete();
 
@@ -147,8 +147,8 @@ class LlmClientTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody("{\"error\":{\"type\":\"rate_limit_error\"}}"));
 
-        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 1000, LlmClient.ThinkingConfig.disabled()))
-                .expectErrorMatches(e -> e instanceof LlmClient.LlmCallException)
+        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 1000, LlmPort.ThinkingConfig.disabled()))
+                .expectErrorMatches(e -> e instanceof LlmPort.LlmCallException)
                 .verify();
     }
 
@@ -159,8 +159,8 @@ class LlmClientTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody("{\"error\":{\"type\":\"invalid_request_error\"}}"));
 
-        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 1000, LlmClient.ThinkingConfig.disabled()))
-                .expectErrorMatches(e -> e instanceof LlmClient.LlmCallException)
+        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 1000, LlmPort.ThinkingConfig.disabled()))
+                .expectErrorMatches(e -> e instanceof LlmPort.LlmCallException)
                 .verify();
     }
 
@@ -171,8 +171,8 @@ class LlmClientTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody("NOT_VALID_JSON_AT_ALL"));
 
-        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 1000, LlmClient.ThinkingConfig.disabled()))
-                .expectErrorMatches(e -> e instanceof LlmClient.LlmCallException)
+        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 1000, LlmPort.ThinkingConfig.disabled()))
+                .expectErrorMatches(e -> e instanceof LlmPort.LlmCallException)
                 .verify();
     }
 
@@ -187,8 +187,8 @@ class LlmClientTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody(responseWithMaxTokens));
 
-        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 1000, LlmClient.ThinkingConfig.disabled()))
-                .expectErrorMatches(e -> e instanceof LlmClient.LlmCallException
+        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 1000, LlmPort.ThinkingConfig.disabled()))
+                .expectErrorMatches(e -> e instanceof LlmPort.LlmCallException
                         && e.getMessage().contains("stop_reason"))
                 .verify();
     }
@@ -204,8 +204,8 @@ class LlmClientTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody(responseNoText));
 
-        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 1000, LlmClient.ThinkingConfig.disabled()))
-                .expectErrorMatches(e -> e instanceof LlmClient.LlmCallException
+        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 1000, LlmPort.ThinkingConfig.disabled()))
+                .expectErrorMatches(e -> e instanceof LlmPort.LlmCallException
                         && e.getMessage().contains("No text content"))
                 .verify();
     }
@@ -224,9 +224,9 @@ class LlmClientTest {
                 Mockito.mock(LlmCallTelemetryService.class));
 
         StepVerifier.create(failingClient.call("writer", "writer/v1", "sys", "usr", 1000,
-                        LlmClient.ThinkingConfig.disabled()))
+                        LlmPort.ThinkingConfig.disabled()))
                 .consumeErrorWith(error -> {
-                    assertThat(error).isInstanceOf(LlmClient.LlmCallException.class);
+                    assertThat(error).isInstanceOf(LlmPort.LlmCallException.class);
                     // Verify the exception chain does not contain the API key
                     Throwable current = error;
                     while (current != null) {
@@ -260,7 +260,7 @@ class LlmClientTest {
                 .setBody(anthropicResponse("delayed")));
 
         StepVerifier.create(fastTimeoutClient.call("writer", "writer/v1", "sys", "usr", 1000,
-                        LlmClient.ThinkingConfig.disabled()))
+                        LlmPort.ThinkingConfig.disabled()))
                 .expectError()
                 .verify(java.time.Duration.ofSeconds(5));
     }
@@ -283,7 +283,7 @@ class LlmClientTest {
 
         Throwable sanitized = LlmClient.sanitizeError(requestException);
 
-        assertThat(sanitized).isInstanceOf(LlmClient.LlmCallException.class);
+        assertThat(sanitized).isInstanceOf(LlmPort.LlmCallException.class);
         assertThat(sanitized.getMessage()).doesNotContain("SECRET");
         assertThat(sanitized.getMessage()).isEqualTo("LLM connection failed");
     }
@@ -330,7 +330,7 @@ class LlmClientTest {
                 + "\"usage\":{\"input_tokens\":10,\"output_tokens\":25}}";
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> LlmClient.extractTextContent(response))
-                .isInstanceOf(LlmClient.LlmCallException.class)
+                .isInstanceOf(LlmPort.LlmCallException.class)
                 .hasMessageContaining("No text content");
     }
 
@@ -339,28 +339,28 @@ class LlmClientTest {
     @Test
     void extractJsonStripsMarkdownCodeFence() {
         String input = "```json\n{\"key\":\"value\"}\n```";
-        String result = LlmClient.extractJson(input);
+        String result = LlmPort.extractJson(input);
         assertThat(result).isEqualTo("{\"key\":\"value\"}");
     }
 
     @Test
     void extractJsonStripsPlainCodeFence() {
         String input = "```\n{\"key\":\"value\"}\n```";
-        String result = LlmClient.extractJson(input);
+        String result = LlmPort.extractJson(input);
         assertThat(result).isEqualTo("{\"key\":\"value\"}");
     }
 
     @Test
     void extractJsonFindsObjectInText() {
         String input = "Here is the JSON: {\"status\":\"OK\"}";
-        String result = LlmClient.extractJson(input);
+        String result = LlmPort.extractJson(input);
         assertThat(result).isEqualTo("{\"status\":\"OK\"}");
     }
 
     @Test
     void extractJsonReturnsAsIsWhenNoWrapper() {
         String input = "{\"status\":\"OK\"}";
-        String result = LlmClient.extractJson(input);
+        String result = LlmPort.extractJson(input);
         assertThat(result).isEqualTo("{\"status\":\"OK\"}");
     }
 

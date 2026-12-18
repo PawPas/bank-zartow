@@ -263,7 +263,7 @@ class JokeAnalyzerRoleTest {
                 + "\"preserveSetup\":true,\"avoidForeignLanguageWordplay\":true}}";
 
         assertThatThrownBy(() -> JokeAnalyzerRole.parseResponse(json))
-                .isInstanceOf(LlmClient.LlmCallException.class);
+                .isInstanceOf(LlmPort.LlmCallException.class);
     }
 
     @Test
@@ -274,13 +274,13 @@ class JokeAnalyzerRoleTest {
                 + "\"preserveSetup\":true,\"avoidForeignLanguageWordplay\":true}}";
 
         assertThatThrownBy(() -> JokeAnalyzerRole.parseResponse(json))
-                .isInstanceOf(LlmClient.LlmCallException.class);
+                .isInstanceOf(LlmPort.LlmCallException.class);
     }
 
     @Test
     void parseResponse_invalidJsonThrowsLlmCallException() {
         assertThatThrownBy(() -> JokeAnalyzerRole.parseResponse("not json"))
-                .isInstanceOf(LlmClient.LlmCallException.class);
+                .isInstanceOf(LlmPort.LlmCallException.class);
     }
 
     // ---- SYSTEM_PROMPT: content checks ----

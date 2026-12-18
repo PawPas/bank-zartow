@@ -250,11 +250,11 @@ class JokeOrchestratorTest {
         when(mockClient.call(any(), any(), any(), any(), anyInt(), any()))
                 .thenReturn(
                         analyzerJson(),
-                        Mono.error(new LlmClient.LlmCallException("Writer failed"))
+                        Mono.error(new LlmPort.LlmCallException("Writer failed"))
                 );
 
         StepVerifier.create(noStages(orchestrator))
-                .expectError(LlmClient.LlmCallException.class)
+                .expectError(LlmPort.LlmCallException.class)
                 .verify();
     }
 
@@ -264,11 +264,11 @@ class JokeOrchestratorTest {
                 .thenReturn(
                         analyzerJson(),
                         Mono.just(writerOkJson("Puenta")),
-                        Mono.error(new LlmClient.LlmCallException("Critic failed"))
+                        Mono.error(new LlmPort.LlmCallException("Critic failed"))
                 );
 
         StepVerifier.create(noStages(orchestrator))
-                .expectError(LlmClient.LlmCallException.class)
+                .expectError(LlmPort.LlmCallException.class)
                 .verify();
     }
 
@@ -279,11 +279,11 @@ class JokeOrchestratorTest {
                         analyzerJson(),
                         Mono.just(writerOkJson("Puenta")),
                         Mono.just(criticJson("w1", "REVISE")),
-                        Mono.error(new LlmClient.LlmCallException("Doctor failed"))
+                        Mono.error(new LlmPort.LlmCallException("Doctor failed"))
                 );
 
         StepVerifier.create(noStages(orchestrator))
-                .expectError(LlmClient.LlmCallException.class)
+                .expectError(LlmPort.LlmCallException.class)
                 .verify();
     }
 
@@ -475,7 +475,7 @@ class JokeOrchestratorTest {
     void analyzerFailureContinuesPipelineWithoutAnalysis() {
         when(mockClient.call(any(), any(), any(), any(), anyInt(), any()))
                 .thenReturn(
-                        Mono.error(new LlmClient.LlmCallException("Analyzer failed")),
+                        Mono.error(new LlmPort.LlmCallException("Analyzer failed")),
                         Mono.just(writerOkJson("Puenta bez analizy")),
                         Mono.just(criticJson("w1", "ACCEPT"))
                 );

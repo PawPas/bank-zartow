@@ -21,7 +21,7 @@ class LlmPortContractTest {
             @Override
             public Mono<String> call(String role, String promptVersion,
                                      String systemPrompt, String userMessage,
-                                     int maxTokens, LlmClient.ThinkingConfig thinking) {
+                                     int maxTokens, LlmPort.ThinkingConfig thinking) {
                 return Mono.just(responseJson);
             }
             @Override
