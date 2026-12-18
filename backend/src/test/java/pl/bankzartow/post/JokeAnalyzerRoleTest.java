@@ -34,6 +34,7 @@ class JokeAnalyzerRoleTest {
                 "DOUBLE_MEANING", "WORDPLAY", "PERSONIFICATION");
         assertThat(result.semanticAssociations()).containsExactly(
                 "zakręcony", "odkręcanie", "cieknący kran");
+        assertThat(result.predictableEndings()).isEmpty();
         assertThat(result.constraints().preferredMaxWords()).isEqualTo(12);
         assertThat(result.constraints().preserveDialogue()).isTrue();
         assertThat(result.constraints().preserveSetup()).isTrue();
@@ -125,6 +126,51 @@ class JokeAnalyzerRoleTest {
         assertThat(result.preferredMechanisms()).hasSize(5);
         assertThat(result.preferredMechanisms().get(0)).isEqualTo("MECH1");
         assertThat(result.preferredMechanisms().get(4)).isEqualTo("MECH5");
+    }
+
+    // ---- parseResponse: predictableEndings ----
+
+    @Test
+    void parseResponse_predictableEndingsParsedCorrectly() {
+        String json = "{\"jokeType\":\"QUESTION_ANSWER\",\"language\":\"pl\","
+                + "\"keywords\":[],\"preferredMechanisms\":[],\"semanticAssociations\":[],"
+                + "\"predictableEndings\":[\"Bo tak\",\"Nie wiem\",\"Bo jest głupi\"],"
+                + "\"constraints\":{\"preferredMaxWords\":20,\"preserveDialogue\":false,"
+                + "\"preserveSetup\":true,\"avoidForeignLanguageWordplay\":true}}";
+
+        JokeAnalyzerRole.JokeAnalysis result = JokeAnalyzerRole.parseResponse(json);
+
+        assertThat(result.predictableEndings()).containsExactly("Bo tak", "Nie wiem", "Bo jest głupi");
+    }
+
+    @Test
+    void parseResponse_predictableEndingsTruncatedToFive() {
+        String endings = IntStream.rangeClosed(1, 8)
+                .mapToObj(i -> "\"ending" + i + "\"")
+                .collect(Collectors.joining(","));
+        String json = "{\"jokeType\":\"ONE_LINER\",\"language\":\"pl\","
+                + "\"keywords\":[],\"preferredMechanisms\":[],\"semanticAssociations\":[],"
+                + "\"predictableEndings\":[" + endings + "],"
+                + "\"constraints\":{\"preferredMaxWords\":15,\"preserveDialogue\":false,"
+                + "\"preserveSetup\":true,\"avoidForeignLanguageWordplay\":true}}";
+
+        JokeAnalyzerRole.JokeAnalysis result = JokeAnalyzerRole.parseResponse(json);
+
+        assertThat(result.predictableEndings()).hasSize(5);
+        assertThat(result.predictableEndings().get(0)).isEqualTo("ending1");
+        assertThat(result.predictableEndings().get(4)).isEqualTo("ending5");
+    }
+
+    @Test
+    void parseResponse_predictableEndingsMissingReturnsEmptyList() {
+        String json = "{\"jokeType\":\"RIDDLE\",\"language\":\"pl\","
+                + "\"keywords\":[],\"preferredMechanisms\":[],\"semanticAssociations\":[],"
+                + "\"constraints\":{\"preferredMaxWords\":10,\"preserveDialogue\":false,"
+                + "\"preserveSetup\":true,\"avoidForeignLanguageWordplay\":true}}";
+
+        JokeAnalyzerRole.JokeAnalysis result = JokeAnalyzerRole.parseResponse(json);
+
+        assertThat(result.predictableEndings()).isEmpty();
     }
 
     // ---- parseResponse: fail-soft defaults for constraints ----
@@ -243,7 +289,7 @@ class JokeAnalyzerRoleTest {
     void promptLoaderFileContentMatchesSystemPromptConstant() {
         PromptLoader.PromptText loaded = new PromptLoader().load("analyzer");
         assertThat(loaded.content()).isEqualTo(JokeAnalyzerRole.SYSTEM_PROMPT);
-        assertThat(loaded.version()).isEqualTo("analyzer/v1");
+        assertThat(loaded.version()).isEqualTo("analyzer/v2");
     }
 
     @Test

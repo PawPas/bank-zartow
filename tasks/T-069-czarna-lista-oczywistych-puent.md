@@ -2,7 +2,7 @@
 id: T-069
 epic: E-WR
 title: Czarna lista oczywistych puent z Analyzera
-status: todo
+status: done
 depends_on: [T-055]
 manual_review: false
 ---

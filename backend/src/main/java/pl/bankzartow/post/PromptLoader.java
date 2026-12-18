@@ -9,13 +9,18 @@ class PromptLoader {
     record PromptText(String content, String version) {}
 
     PromptText load(String role) {
-        String path = "prompts/" + role + "/v1.txt";
-        ClassPathResource resource = new ClassPathResource(path);
-        try {
-            String content = resource.getContentAsString(StandardCharsets.UTF_8);
-            return new PromptText(content, role + "/v1");
-        } catch (IOException e) {
-            throw new IllegalStateException("Failed to load prompt: " + path, e);
+        for (int v = 99; v >= 1; v--) {
+            String path = "prompts/" + role + "/v" + v + ".txt";
+            ClassPathResource resource = new ClassPathResource(path);
+            if (resource.exists()) {
+                try {
+                    String content = resource.getContentAsString(StandardCharsets.UTF_8);
+                    return new PromptText(content, role + "/v" + v);
+                } catch (IOException e) {
+                    throw new IllegalStateException("Failed to load prompt: " + path, e);
+                }
+            }
         }
+        throw new IllegalStateException("No prompt found for role: " + role);
     }
 }
