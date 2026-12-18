@@ -16,6 +16,10 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Rating mutation logic lives in {@link RatingUpdater} and is shared with
  * {@link RatingReplayService} to guarantee bit-identical results.
+ *
+ * <p>Mode is passed in as a parameter (sourced from ArenaDuel by VoteService).
+ * It is never derived from candidate data to avoid misclassifying ARENA_JOKES duels
+ * where both candidates happen to share a setupGroupId.
  */
 @Service
 class VoteTransactor {
@@ -40,20 +44,31 @@ class VoteTransactor {
      * <p>SKIPPED: only the comparison row is written; no rating is updated.
      * <p>BOTH_UNFUNNY: negative_count is incremented; Elo is not changed.
      * <p>A_WINS / B_WINS / EQUALLY_FUNNY: Elo is updated via EloRating.update.
+     *
+     * <p>For ARENA_PUNCHLINES: validates that candidates share a non-null setupGroupId
+     * and have different punchline text. This is a defence-in-depth check — the primary
+     * mode authority is the ArenaDuel row (see VoteService).
      */
     @Transactional
     void applyVote(UUID duelId, String ownerUserId, JokeCandidate a, JokeCandidate b,
-                   VoteRequest request, Instant now) {
+                   VoteRequest request, ArenaMode mode, Instant now) {
         // Retention and voting lock candidates in ID order, so a stale duel cannot
         // create history for a candidate that was already deleted or archived.
         List<JokeCandidate> locked = candidateRepository.lockCandidates(List.of(a.getId(), b.getId()));
         a = requireActive(locked, a.getId(), ownerUserId);
         b = requireActive(locked, b.getId(), ownerUserId);
 
-        ArenaMode mode = deriveMode(a, b);
-        if (mode == ArenaMode.ARENA_PUNCHLINES && a.getPunchline().equals(b.getPunchline())) {
-            throw new IdenticalPunchlinesException();
+        if (mode == ArenaMode.ARENA_PUNCHLINES) {
+            String sgA = a.getSetupGroupId();
+            String sgB = b.getSetupGroupId();
+            if (sgA == null || !sgA.equals(sgB)) {
+                throw new CrossSetupVoteException();
+            }
+            if (a.getPunchline().equals(b.getPunchline())) {
+                throw new IdenticalPunchlinesException();
+            }
         }
+
         String rankingScope = RankingScopes.scopeFor(mode, a.getLanguage());
         String setupGroupId = mode == ArenaMode.ARENA_PUNCHLINES ? a.getSetupGroupId() : null;
 
@@ -79,14 +94,5 @@ class VoteTransactor {
                         && c.getStatus() != CandidateStatus.ARCHIVED)
                 .findFirst()
                 .orElseThrow(() -> new CandidateNotFoundException(id));
-    }
-
-    private static ArenaMode deriveMode(JokeCandidate a, JokeCandidate b) {
-        String sgA = a.getSetupGroupId();
-        String sgB = b.getSetupGroupId();
-        if (sgA != null && sgA.equals(sgB)) {
-            return ArenaMode.ARENA_PUNCHLINES;
-        }
-        return ArenaMode.ARENA_JOKES;
     }
 }

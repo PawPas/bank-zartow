@@ -42,6 +42,8 @@ class VoteIT {
     private int port;
 
     @Autowired
+    private ArenaDuelRepository arenaDuelRepository;
+    @Autowired
     private JokeCandidateRepository candidateRepository;
     @Autowired
     private JokeComparisonRepository comparisonRepository;
@@ -63,6 +65,7 @@ class VoteIT {
     void clearData() {
         ratingRepository.deleteAll();
         comparisonRepository.deleteAll();
+        arenaDuelRepository.deleteAll();
         candidateRepository.deleteAll();
     }
 
@@ -102,6 +105,12 @@ class VoteIT {
         return candidateRepository.saveAndFlush(c).getId();
     }
 
+    private void registerArenaDuel(UUID duelId, String ownerUserId, ArenaMode mode,
+                                   long aId, long bId) {
+        arenaDuelRepository.saveAndFlush(
+                new ArenaDuel(duelId, ownerUserId, mode, aId, bId, NOW));
+    }
+
     private String voteBody(long aId, long bId, String result) {
         return "{\"candidateAId\":" + aId + ",\"candidateBId\":" + bId
                 + ",\"result\":\"" + result + "\"}";
@@ -115,6 +124,7 @@ class VoteIT {
         long aId = createCandidate(OWNER);
         long bId = createCandidateB(OWNER);
         UUID duelId = UUID.randomUUID();
+        registerArenaDuel(duelId, OWNER, ArenaMode.ARENA_JOKES, aId, bId);
         ArenaHttpClient http = authenticatedClient();
 
         int status = http.postJson("/api/arena/duels/" + duelId + "/vote",
@@ -143,6 +153,7 @@ class VoteIT {
         long aId = createCandidate(OWNER);
         long bId = createCandidateB(OWNER);
         UUID duelId = UUID.randomUUID();
+        registerArenaDuel(duelId, OWNER, ArenaMode.ARENA_JOKES, aId, bId);
         ArenaHttpClient http = authenticatedClient();
 
         int status = http.postJson("/api/arena/duels/" + duelId + "/vote",
@@ -163,6 +174,7 @@ class VoteIT {
         long aId = createCandidate(OWNER);
         long bId = createCandidateB(OWNER);
         UUID duelId = UUID.randomUUID();
+        registerArenaDuel(duelId, OWNER, ArenaMode.ARENA_JOKES, aId, bId);
         ArenaHttpClient http = authenticatedClient();
 
         int status = http.postJson("/api/arena/duels/" + duelId + "/vote",
@@ -189,6 +201,7 @@ class VoteIT {
         long aId = createCandidate(OWNER);
         long bId = createCandidateB(OWNER);
         UUID duelId = UUID.randomUUID();
+        registerArenaDuel(duelId, OWNER, ArenaMode.ARENA_JOKES, aId, bId);
         ArenaHttpClient http = authenticatedClient();
 
         int status = http.postJson("/api/arena/duels/" + duelId + "/vote",
@@ -216,6 +229,7 @@ class VoteIT {
         long aId = createCandidate(OWNER);
         long bId = createCandidateB(OWNER);
         UUID duelId = UUID.randomUUID();
+        registerArenaDuel(duelId, OWNER, ArenaMode.ARENA_JOKES, aId, bId);
         ArenaHttpClient http = authenticatedClient();
 
         int status = http.postJson("/api/arena/duels/" + duelId + "/vote",
@@ -243,6 +257,7 @@ class VoteIT {
         long aId = createCandidate(OWNER);
         long bId = createCandidateB(OWNER);
         UUID duelId = UUID.randomUUID();
+        registerArenaDuel(duelId, OWNER, ArenaMode.ARENA_JOKES, aId, bId);
         ArenaHttpClient http = authenticatedClient();
         String body = voteBody(aId, bId, "A_WINS");
 
@@ -267,6 +282,7 @@ class VoteIT {
         long aId = createCandidate(OWNER);
         long bId = createCandidateB(OWNER);
         UUID duelId = UUID.randomUUID();
+        registerArenaDuel(duelId, OWNER, ArenaMode.ARENA_JOKES, aId, bId);
         String body = voteBody(aId, bId, "A_WINS");
 
         // Two clients authenticated as the same user
@@ -327,6 +343,7 @@ class VoteIT {
         long ownCandidate = createCandidate(OWNER);
         long otherCandidate = createCandidate(OTHER_OWNER); // different owner
         UUID duelId = UUID.randomUUID();
+        registerArenaDuel(duelId, OWNER, ArenaMode.ARENA_JOKES, ownCandidate, otherCandidate);
         ArenaHttpClient http = authenticatedClient();
 
         int status = http.postJson("/api/arena/duels/" + duelId + "/vote",
@@ -368,6 +385,7 @@ class VoteIT {
         long aId = createPunchlinesCandidate(OWNER, "group-punchlines", "Puenta pierwsza");
         long bId = createPunchlinesCandidate(OWNER, "group-punchlines", "Puenta druga");
         UUID duelId = UUID.randomUUID();
+        registerArenaDuel(duelId, OWNER, ArenaMode.ARENA_PUNCHLINES, aId, bId);
         ArenaHttpClient http = authenticatedClient();
 
         int status = http.postJson("/api/arena/duels/" + duelId + "/vote",
@@ -396,6 +414,7 @@ class VoteIT {
         long aId = createPunchlinesCandidate(OWNER, "group-punchlines", "Identyczna puenta");
         long bId = createPunchlinesCandidate(OWNER, "group-punchlines", "Identyczna puenta");
         UUID duelId = UUID.randomUUID();
+        registerArenaDuel(duelId, OWNER, ArenaMode.ARENA_PUNCHLINES, aId, bId);
         ArenaHttpClient http = authenticatedClient();
 
         int status = http.postJson("/api/arena/duels/" + duelId + "/vote",
@@ -408,5 +427,92 @@ class VoteIT {
         assertThat(ratingRepository.count())
                 .as("no UserJokeRating must be written when punchlines are identical")
                 .isZero();
+    }
+
+    // -------------------------------------------------------------------------
+    // DuelNotFoundException: voting on a duelId that was never created → 404
+
+    @Test
+    void voteOnUnknownDuelIdReturns404() throws Exception {
+        long aId = createCandidate(OWNER);
+        long bId = createCandidateB(OWNER);
+        UUID unknownDuelId = UUID.randomUUID(); // no ArenaDuel row for this id
+        ArenaHttpClient http = authenticatedClient();
+
+        int status = http.postJson("/api/arena/duels/" + unknownDuelId + "/vote",
+                voteBody(aId, bId, "A_WINS")).statusCode();
+
+        assertThat(status).isEqualTo(404);
+        assertThat(comparisonRepository.count()).isZero();
+        assertThat(ratingRepository.count()).isZero();
+    }
+
+    // -------------------------------------------------------------------------
+    // DuelCandidateMismatchException: voting with different candidateB than duel registered → 409
+
+    @Test
+    void voteWithSubstitutedCandidateReturns409() throws Exception {
+        long aId = createCandidate(OWNER);
+        long bId = createCandidateB(OWNER);
+        // Create a third candidate — the client tries to vote with this instead of bId
+        JokeCandidate impostor = new JokeCandidate(
+                OWNER, null, "group-impostor",
+                "Setup Impostor", "Puenta Impostor",
+                "pl", CandidateOrigin.USER_CREATED,
+                CandidateVisibility.PRIVATE, CandidateStatus.GENERATED,
+                null, null, null, null, NOW);
+        long impostorId = candidateRepository.saveAndFlush(impostor).getId();
+
+        UUID duelId = UUID.randomUUID();
+        registerArenaDuel(duelId, OWNER, ArenaMode.ARENA_JOKES, aId, bId);
+        ArenaHttpClient http = authenticatedClient();
+
+        int status = http.postJson("/api/arena/duels/" + duelId + "/vote",
+                voteBody(aId, impostorId, "A_WINS")).statusCode();
+
+        assertThat(status).isEqualTo(409);
+        assertThat(comparisonRepository.count())
+                .as("no comparison must be written on candidate mismatch")
+                .isZero();
+        assertThat(ratingRepository.count())
+                .as("no rating must be written on candidate mismatch")
+                .isZero();
+    }
+
+    // -------------------------------------------------------------------------
+    // REGRESSION (Problem A): ARENA_JOKES duel with two candidates sharing the same
+    // setupGroupId must stay ARENA_JOKES — not silently become ARENA_PUNCHLINES.
+
+    @Test
+    void arenaJokesDuelWithSharedSetupGroupIdKeepsJokesMode() throws Exception {
+        // Both candidates share setupGroupId — the scenario that previously triggered
+        // the bug: deriveMode() would return ARENA_PUNCHLINES for ARENA_JOKES duels.
+        long aId = createPunchlinesCandidate(OWNER, "shared-group", "Puenta pierwsza");
+        long bId = createPunchlinesCandidate(OWNER, "shared-group", "Puenta druga");
+        UUID duelId = UUID.randomUUID();
+        registerArenaDuel(duelId, OWNER, ArenaMode.ARENA_JOKES, aId, bId);
+        ArenaHttpClient http = authenticatedClient();
+
+        int status = http.postJson("/api/arena/duels/" + duelId + "/vote",
+                voteBody(aId, bId, "A_WINS")).statusCode();
+
+        assertThat(status).isEqualTo(204);
+
+        JokeComparison comparison = comparisonRepository.findByDuelId(duelId).orElseThrow();
+        assertThat(comparison.getArenaMode())
+                .as("ARENA_JOKES duel must stay ARENA_JOKES even when candidates share setupGroupId")
+                .isEqualTo(ArenaMode.ARENA_JOKES);
+        assertThat(comparison.getRankingScope())
+                .as("ranking scope must be jokes, not punchlines")
+                .isEqualTo("pl-jokes-v1");
+
+        assertThat(ratingRepository.findByOwnerUserIdAndRankingScopeAndCandidateId(
+                OWNER, "pl-jokes-v1", aId))
+                .as("rating must exist in jokes scope")
+                .isPresent();
+        assertThat(ratingRepository.findByOwnerUserIdAndRankingScopeAndCandidateId(
+                OWNER, "pl-punchlines-v1", aId))
+                .as("rating must NOT exist in punchlines scope for an ARENA_JOKES duel")
+                .isEmpty();
     }
 }

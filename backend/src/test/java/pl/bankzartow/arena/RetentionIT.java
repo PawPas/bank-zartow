@@ -346,7 +346,7 @@ class RetentionIT {
 
     private void vote(JokeCandidate a, JokeCandidate b, ComparisonResult result) {
         voteTransactor.applyVote(UUID.randomUUID(), OWNER, a, b,
-                new VoteRequest(a.getId(), b.getId(), result, null), Instant.now());
+                new VoteRequest(a.getId(), b.getId(), result, null), ArenaMode.ARENA_JOKES, Instant.now());
     }
 
     private Map<Long, UserJokeRating> loadRatings() {

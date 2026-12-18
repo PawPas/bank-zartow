@@ -137,7 +137,7 @@ class RatingReplayIT {
         JokeCandidate a = candidateRepository.findById(aId).orElseThrow();
         JokeCandidate b = candidateRepository.findById(bId).orElseThrow();
         voteTransactor.applyVote(UUID.randomUUID(), OWNER, a, b,
-                new VoteRequest(aId, bId, result, null), NOW);
+                new VoteRequest(aId, bId, result, null), ArenaMode.ARENA_JOKES, NOW);
     }
 
     private Map<Long, UserJokeRating> loadRatings() {

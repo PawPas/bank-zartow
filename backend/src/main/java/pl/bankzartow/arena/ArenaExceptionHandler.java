@@ -45,4 +45,29 @@ class ArenaExceptionHandler {
         problem.setProperty("code", "IDENTICAL_PUNCHLINES");
         return problem;
     }
+
+    @ExceptionHandler(DuelNotFoundException.class)
+    ProblemDetail handleDuelNotFound(DuelNotFoundException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.NOT_FOUND, "Pojedynek nie istnieje lub nie należy do Ciebie.");
+        problem.setTitle("Nie znaleziono pojedynku");
+        return problem;
+    }
+
+    @ExceptionHandler(DuelCandidateMismatchException.class)
+    ProblemDetail handleDuelCandidateMismatch(DuelCandidateMismatchException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT, "Kandydaci głosu nie odpowiadają kandydatom zarejestrowanym dla tego pojedynku.");
+        problem.setTitle("Niezgodność kandydatów");
+        return problem;
+    }
+
+    @ExceptionHandler(CrossSetupVoteException.class)
+    ProblemDetail handleCrossSetupVote(CrossSetupVoteException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.UNPROCESSABLE_ENTITY, "Głos na puenty z różnych wstępów jest odrzucany.");
+        problem.setTitle("Różne wstępy");
+        problem.setProperty("code", "CROSS_SETUP_VOTE");
+        return problem;
+    }
 }

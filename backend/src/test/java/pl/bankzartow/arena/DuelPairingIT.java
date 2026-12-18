@@ -38,6 +38,8 @@ class DuelPairingIT {
     private int port;
 
     @Autowired
+    private ArenaDuelRepository arenaDuelRepository;
+    @Autowired
     private JokeCandidateRepository candidateRepository;
     @Autowired
     private JokeComparisonRepository comparisonRepository;
@@ -61,6 +63,7 @@ class DuelPairingIT {
     void clearData() {
         ratingRepository.deleteAll();
         comparisonRepository.deleteAll();
+        arenaDuelRepository.deleteAll();
         candidateRepository.deleteAll();
     }
 
