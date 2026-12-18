@@ -2,7 +2,7 @@
 id: T-074
 epic: E-FL
 title: Deterministyczny filtr kandydatów
-status: todo
+status: done
 depends_on: [T-069, T-071]
 manual_review: false
 ---
