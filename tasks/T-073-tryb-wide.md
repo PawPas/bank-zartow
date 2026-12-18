@@ -34,4 +34,13 @@ Szeroka generacja ma być włączana konfiguracją, a dotychczasowy pipeline ma 
 ## Testy
 `JokeOrchestratorTest` dla obu trybów; test oceniania partiami i przycięcia (48 decyzji ACCEPT → sukces, najwyżej `maxCount` propozycji); istniejące testy `classic` bez zmian asercji.
 
+## Punkt kontrolny
+Propozycja właściciela (nie blokuje realizacji tego taska): po wdrożeniu trybu `wide` automatyczny start
+dalszych rozszerzeń (klastrowanie T-082, turniej sędziów E-TR) zależy od oceny wyników przez właściciela,
+a nie uruchamia się automatycznie. Eksperyment bazowy: ślepe porównanie `classic` vs `wide` na tym samym
+modelu i tych samych wejściach, 3 scenarzystów po maksymalnie 4 puenty (wykorzystuje eksperyment ślepego
+porównania z T-061). Raport powinien podać: liczbę wstępów, wygrane obu wariantów, remisy, wyniki identyczne
+(`IDENTICAL`), odpowiedzi „obie słabe”, braki wyniku, czas i koszt w tokenach. Na tej podstawie właściciel
+decyduje, czy kolejnym krokiem jest zmiana autorów, czy porównanie selekcji Critica i sędziego na tej samej puli.
+
 ## Blokada

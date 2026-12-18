@@ -30,12 +30,12 @@ Critic ma tanio zawęzić pulę przed turniejem, a nie decydować o finale.
 - [ ] po przesiewie pula ma najwyżej skonfigurowany rozmiar
 - [ ] kandydat REJECT albo z błędnym typem odpowiedzi nie przechodzi dalej
 - [ ] przy włączonym klastrowaniu najpierw odrzucane są niepoprawne teksty, potem wybierani reprezentanci grup, a na końcu pula dopełniana po `composite`
-- [ ] scenariusz 16×A + 1×B + 1×C daje w finale co najmniej trzy różne pomysły
+- [ ] scenariusz 16×A + 1×B + 1×C: niszowe pomysły B i C przechodzą przesiew do puli (domyślnie 16) i nie są odcięte przez warianty A. Dobór finałowej trójki różnych pomysłów to odpowiedzialność T-082, nie T-080
 - [ ] bez wektorów/embeddingów przesiew działa (klastrowanie opcjonalne)
 - [ ] w trybie `classic` Critic działa jak dziś
 - [ ] błąd Critica dla jednej paczki nie odrzuca kandydatów z pozostałych paczek
 
 ## Testy
-Testy przesiewu na zaślepce Critica: rozmiar puli, odrzucenia, błąd paczki; test 16×A + 1×B + 1×C → co najmniej trzy pomysły w finale; test działania bez wektorów; testy `classic` bez zmian.
+Testy przesiewu na zaślepce Critica: rozmiar puli, odrzucenia, błąd paczki; test z przypisanymi grupami 16×A + 1×B + 1×C → B i C przechodzą przesiew do puli (16) i nie są odcięte; osobny test działania bez wektorów/embeddingów; testy `classic` bez zmian.
 
 ## Blokada
