@@ -23,8 +23,9 @@ Przy generacji trwającej minuty użytkownik ma widzieć, na jakim etapie jest p
 - [ ] strumień emituje zdarzenie etapu przy każdym przejściu, w kolejności wykonania
 - [ ] zdarzenia propozycji, błędu i heartbeat pozostają bez zmian
 - [ ] obecny widok JokeDetails działa bez zmian przy nowych zdarzeniach
+- [ ] `AlternateEndingSseIT` jest zaktualizowany: dotychczasowe asercje (dokładnie trzy propozycje i pole `text`) dotyczą wyłącznie zdarzeń typu `proposal`
 
 ## Testy
-IT strumienia z mockiem (kolejność zdarzeń), istniejące IT SSE bez zmian, test klienta API.
+IT strumienia z mockiem; aktualizacja `AlternateEndingSseIT` tak, by jej dotychczasowe asercje działały na przefiltrowanych zdarzeniach `proposal` (nowe zdarzenia `stage` ich nie łamią); osobny nowy test sprawdzający pełną kolejność wszystkich zdarzeń, w tym `stage`; test klienta API.
 
 ## Blokada

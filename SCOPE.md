@@ -227,6 +227,12 @@ Decyzje właściciela obowiązujące te epiki (2026-12-17):
 - D-TP-7: limit czasu jednej generacji 240 s.
 - D-TP-8: parametry startowe trybu turniejowego (6 scenarzystów po 8 puent, przesiew do 16,
   4 rundy, 2 sędziów, punch-up 4 finalistów) są konfiguracją do strojenia na pomiarach.
+- D-TP-9: awarię pojedynczego wywołania zgłasza adapter (błąd wywołania), a o wyniku całego
+  etapu decyduje orkiestrator. Do progu K użytecznych odpowiedzi wliczają się tylko autorzy
+  z co najmniej jedną poprawną puentą; timeouty i błędy wywołań się nie liczą. Przy K = 2:
+  dwie użyteczne puenty i jeden timeout to sukces etapu, a jedna użyteczna puenta i dwa
+  timeouty kończą etap błędem. W obu przypadkach obowiązuje zakaz automatycznej zmiany
+  dostawcy (brak fallbacku) — orkiestrator nie podstawia innego dostawcy po błędzie.
 
 Epik E-EV, pomiar jakości (T-055..T-057, T-059..T-061):
 - zakres: prompty ról w plikach z wersją, telemetria każdego wywołania LLM, strażnik miesięcznego
@@ -237,8 +243,9 @@ Epik E-EV, pomiar jakości (T-055..T-057, T-059..T-061):
 
 Epik E-MP, wielu dostawców (T-062..T-066):
 - zakres: port LLM, dostawca i model per rola w konfiguracji, spike i adaptery OpenAI oraz Gemini
-- kryterium: rolę przełącza się na innego dostawcę samą konfiguracją; awaria dostawcy kończy
-  generację błędem
+- kryterium: rolę przełącza się na innego dostawcę samą konfiguracją; awaria wywołania dostawcy
+  jest zgłaszana przez adapter, a orkiestrator kończy etap błędem, gdy nie zebrał progu K
+  użytecznych odpowiedzi (patrz D-TP-9); zakaz automatycznej zmiany dostawcy obowiązuje
 
 Epik E-WR, pokój scenarzystów (T-069..T-073):
 - zakres: czarna lista oczywistych puent, Writer z mechanizmem komediowym, równolegli scenarzyści,
@@ -312,7 +319,11 @@ modułów `post` i `arena`, a nie od E1–E3. Numeracja T-055..T-091 jest kolejn
 pomiar, budżet i Arena puent (T-055..T-061), dostawcy (T-062..T-066), postęp i praca w tle
 (T-067, T-068), pokój scenarzystów (T-069..T-073), filtr i klastry (T-074..T-076), turniej
 (T-077..T-083), punch-up (T-084..T-086), szybki wynik i UI (T-087, T-088), pętla z głosami
-(T-089..T-091). T-065 i T-066 czekają na wynik `go` z T-064. Dopisanie tych tasków nie
+(T-089..T-091). T-065 i T-066 czekają na wynik `go` z T-064. Sama numeracja nie wystarcza:
+reguła wyboru z `tasks/README.md` bierze najniższy dostępny numer, więc zależności twarde
+są zapisane w `depends_on` odpowiednich tasków. W szczególności T-059 i eksperyment T-061
+wymagają obu trybów Areny z T-058, T-073 wymaga etykiety konfiguracji z T-061, T-081 wymaga
+zdarzeń etapu z T-067, a T-090 wymaga rankingu puent z T-058. Dopisanie tych tasków nie
 autoryzuje żadnych zmian w pozostałych epikach.
 
 ## 7. Decyzje do podjęcia przy zatwierdzeniu

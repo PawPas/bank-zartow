@@ -3,7 +3,7 @@ id: T-083
 epic: E-TR
 title: Tryb pipeline'u tournament
 status: todo
-depends_on: [T-081, T-082]
+depends_on: [T-068, T-074, T-081]
 manual_review: true
 ---
 
@@ -11,7 +11,12 @@ manual_review: true
 Pełny tryb turniejowy ma być włączany konfiguracją i porównywalny z dotychczasowym.
 
 ## Zakres
-- `app.post.pipeline.mode` dostaje wartość `tournament`: Analyzer, pokój, filtr, przesiew, klastry, turniej, wynik.
+- `app.post.pipeline.mode` dostaje wartość `tournament`: Analyzer, pokój, filtr (T-074),
+  przesiew, turniej, wynik.
+- Tryb działa bez klastrów: klastrowanie (T-082) i embeddingi (T-075) są opcjonalnym
+  rozszerzeniem, nie zależnością blokującą. Jeśli spike T-064 da `no-go`, turniej dalej działa
+  bez reprezentantów klastrów.
+- Twarde zależności trybu: deterministyczny filtr z T-074 i obsługa limitu czasu z T-068.
 - Etykieta konfiguracji z T-061.
 - Opis trybów i parametrów w `docs/`.
 
@@ -21,7 +26,9 @@ Pełny tryb turniejowy ma być włączany konfiguracją i porównywalny z dotych
 
 ## Kryteria akceptacji
 - [ ] w trybie `tournament` kolejność wyniku wynika z rankingu turnieju
-- [ ] generacja mieści się w limicie 240 s albo kończy się błędem limitu
+- [ ] tryb `tournament` działa bez klastrowania (T-082) i embeddingów (T-075); klastry włączają się jako rozszerzenie, gdy są dostępne
+- [ ] filtr deterministyczny z T-074 jest aktywny w trybie `tournament`
+- [ ] generacja mieści się w limicie 240 s (obsługa z T-068) albo kończy się błędem limitu
 - [ ] domyślnym trybem pozostaje `classic`
 - [ ] kandydaci trybu mają własną etykietę konfiguracji widoczną w raporcie z T-061
 

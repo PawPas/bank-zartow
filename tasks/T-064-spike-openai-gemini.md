@@ -1,7 +1,7 @@
 ---
 id: T-064
 epic: E-MP
-title: Spike go/no-go: OpenAI i Google Gemini
+title: "Spike go/no-go: OpenAI i Google Gemini"
 status: todo
 depends_on: []
 manual_review: true

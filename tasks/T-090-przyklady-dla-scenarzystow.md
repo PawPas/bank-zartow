@@ -3,7 +3,7 @@ id: T-090
 epic: E-FB
 title: Najlepiej oceniane puenty jako przykłady dla scenarzystów
 status: todo
-depends_on: [T-061, T-070]
+depends_on: [T-058, T-061, T-070]
 manual_review: true
 ---
 

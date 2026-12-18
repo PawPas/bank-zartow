@@ -12,6 +12,13 @@ Critic ma tanio zawęzić pulę przed turniejem, a nie decydować o finale.
 
 ## Zakres
 - Krok przesiewu: Critic ocenia pulę w paczkach; odpadają REJECT i błędny typ odpowiedzi (T-033).
+- Kolejność zawężania chroni różnorodność przed odcięciem do limitu (domyślnie 16):
+  1) odrzuć niepoprawne teksty (REJECT, błędny typ odpowiedzi),
+  2) wybierz reprezentantów klastrów/grup (gdy klastrowanie z T-082 jest dostępne),
+  3) dopiero wtedy dopełnij pulę według `composite` do limitu.
+  Bez tej kolejności miejsca 1–16 z wariantami pomysłu A wypchnęłyby B i C z miejsc 17–18,
+  a T-082 już ich nie odzyska.
+- Klastrowanie jest opcjonalne: bez wektorów/embeddingów przesiew działa (dopełnia pulę po `composite`).
 - Pula zawężana do rozmiaru z konfiguracji, domyślnie 16, według `composite`.
 - Powód odrzucenia zapisywany w `generation_candidate`.
 
@@ -22,10 +29,13 @@ Critic ma tanio zawęzić pulę przed turniejem, a nie decydować o finale.
 ## Kryteria akceptacji
 - [ ] po przesiewie pula ma najwyżej skonfigurowany rozmiar
 - [ ] kandydat REJECT albo z błędnym typem odpowiedzi nie przechodzi dalej
+- [ ] przy włączonym klastrowaniu najpierw odrzucane są niepoprawne teksty, potem wybierani reprezentanci grup, a na końcu pula dopełniana po `composite`
+- [ ] scenariusz 16×A + 1×B + 1×C daje w finale co najmniej trzy różne pomysły
+- [ ] bez wektorów/embeddingów przesiew działa (klastrowanie opcjonalne)
 - [ ] w trybie `classic` Critic działa jak dziś
 - [ ] błąd Critica dla jednej paczki nie odrzuca kandydatów z pozostałych paczek
 
 ## Testy
-Testy przesiewu na zaślepce Critica: rozmiar puli, odrzucenia, błąd paczki; testy `classic` bez zmian.
+Testy przesiewu na zaślepce Critica: rozmiar puli, odrzucenia, błąd paczki; test 16×A + 1×B + 1×C → co najmniej trzy pomysły w finale; test działania bez wektorów; testy `classic` bez zmian.
 
 ## Blokada

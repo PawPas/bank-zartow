@@ -1,7 +1,7 @@
 ---
 id: T-088
 epic: E-AS
-title: UI JokeDetails: etap, wynik wstępny, powrót do generacji
+title: "UI JokeDetails: etap, wynik wstępny, powrót do generacji"
 status: todo
 depends_on: [T-068, T-087]
 manual_review: false

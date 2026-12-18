@@ -3,7 +3,7 @@ id: T-081
 epic: E-TR
 title: Orkiestracja turnieju sędziów
 status: todo
-depends_on: [T-063, T-077, T-078, T-079, T-080]
+depends_on: [T-063, T-067, T-077, T-078, T-079, T-080]
 manual_review: false
 ---
 
