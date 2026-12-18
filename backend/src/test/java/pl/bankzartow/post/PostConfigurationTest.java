@@ -35,11 +35,16 @@ class PostConfigurationTest {
 
     private static final PipelineProperties ALL_ENABLED = new PipelineProperties(true, true, true);
 
+    private static final LlmPricingProperties FULL_PRICING = new LlmPricingProperties(
+            java.util.Map.of(
+                    "claude-haiku-5-5", new LlmPricingProperties.ModelPrice(0.8, 4.0),
+                    "claude-opus-5-5", new LlmPricingProperties.ModelPrice(15.0, 75.0)));
+
     @Test
     void anthropicEnabledWithNullKeyThrowsIllegalStateException() {
         AnthropicProperties anthropicProps = new AnthropicProperties(
                 true, "claude-haiku-5-5", "claude-opus-5-5", "https://api.anthropic.com", "2023-06-01");
-        assertThatThrownBy(() -> configuration.jokeOrchestrator(anthropicProps, ALL_ENABLED, null, null))
+        assertThatThrownBy(() -> configuration.jokeOrchestrator(anthropicProps, ALL_ENABLED, null, null, FULL_PRICING))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("ANTHROPIC_API_KEY");
     }
@@ -48,7 +53,7 @@ class PostConfigurationTest {
     void anthropicEnabledWithBlankKeyThrowsIllegalStateException() {
         AnthropicProperties anthropicProps = new AnthropicProperties(
                 true, "claude-haiku-5-5", "claude-opus-5-5", "https://api.anthropic.com", "2023-06-01");
-        assertThatThrownBy(() -> configuration.jokeOrchestrator(anthropicProps, ALL_ENABLED, "   ", null))
+        assertThatThrownBy(() -> configuration.jokeOrchestrator(anthropicProps, ALL_ENABLED, "   ", null, FULL_PRICING))
                 .isInstanceOf(IllegalStateException.class);
     }
 
@@ -58,8 +63,34 @@ class PostConfigurationTest {
                 true, "claude-haiku-5-5", "claude-opus-5-5", "https://api.anthropic.com", "2023-06-01");
         LlmCallTelemetryService mockTelemetry = org.mockito.Mockito.mock(LlmCallTelemetryService.class);
         AlternateEndingsGenerator result = configuration.jokeOrchestrator(
-                anthropicProps, ALL_ENABLED, "test-api-key", mockTelemetry);
+                anthropicProps, ALL_ENABLED, "test-api-key", mockTelemetry, FULL_PRICING);
         assertThat(result).isInstanceOf(JokeOrchestrator.class);
+    }
+
+    @Test
+    void anthropicEnabledWithMissingPricingThrowsIllegalStateException() {
+        AnthropicProperties anthropicProps = new AnthropicProperties(
+                true, "claude-haiku-5-5", "claude-opus-5-5", "https://api.anthropic.com", "2023-06-01");
+        LlmCallTelemetryService mockTelemetry = org.mockito.Mockito.mock(LlmCallTelemetryService.class);
+        LlmPricingProperties emptyPricing = new LlmPricingProperties(java.util.Map.of());
+        assertThatThrownBy(() -> configuration.jokeOrchestrator(
+                anthropicProps, ALL_ENABLED, "test-key", mockTelemetry, emptyPricing))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("claude-haiku-5-5");
+    }
+
+    @Test
+    void anthropicEnabledWithPartialPricingThrowsIllegalStateException() {
+        AnthropicProperties anthropicProps = new AnthropicProperties(
+                true, "claude-haiku-5-5", "claude-opus-5-5", "https://api.anthropic.com", "2023-06-01");
+        LlmCallTelemetryService mockTelemetry = org.mockito.Mockito.mock(LlmCallTelemetryService.class);
+        // Only haiku pricing, missing opus pricing
+        LlmPricingProperties partialPricing = new LlmPricingProperties(
+                java.util.Map.of("claude-haiku-5-5", new LlmPricingProperties.ModelPrice(0.8, 4.0)));
+        assertThatThrownBy(() -> configuration.jokeOrchestrator(
+                anthropicProps, ALL_ENABLED, "test-key", mockTelemetry, partialPricing))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("claude-opus-5-5");
     }
 
     // ---- Spring wiring via ApplicationContextRunner (F2) ----
@@ -85,11 +116,36 @@ class PostConfigurationTest {
                 .withPropertyValues(
                         "app.post.anthropic.enabled=true",
                         "app.post.anthropic.base-url=http://localhost:0",
-                        "ANTHROPIC_API_KEY=test-wiring-key")
+                        "ANTHROPIC_API_KEY=test-wiring-key",
+                        "app.post.llm-pricing.prices.claude-haiku-5-5.input-per-million-usd=0.8",
+                        "app.post.llm-pricing.prices.claude-haiku-5-5.output-per-million-usd=4.0",
+                        "app.post.llm-pricing.prices.claude-opus-5-5.input-per-million-usd=15.0",
+                        "app.post.llm-pricing.prices.claude-opus-5-5.output-per-million-usd=75.0")
                 .run(ctx -> {
                     assertThat(ctx).hasSingleBean(AlternateEndingsGenerator.class);
                     assertThat(ctx.getBean(AlternateEndingsGenerator.class))
                             .isInstanceOf(JokeOrchestrator.class);
+                });
+    }
+
+    @Test
+    void springContextFailsWhenAnthropicEnabledAndPricingMissingForModel() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(PostConfiguration.class)
+                .withBean(LlmCallTelemetryService.class,
+                        () -> org.mockito.Mockito.mock(LlmCallTelemetryService.class))
+                .withPropertyValues(
+                        "app.post.anthropic.enabled=true",
+                        "app.post.anthropic.base-url=http://localhost:0",
+                        "ANTHROPIC_API_KEY=test-wiring-key")
+                        // no llm-pricing configured → both models lack prices
+                .run(ctx -> {
+                    assertThat(ctx).hasFailed();
+                    Throwable root = ctx.getStartupFailure();
+                    while (root.getCause() != null) root = root.getCause();
+                    assertThat(root)
+                            .isInstanceOf(IllegalStateException.class)
+                            .hasMessageContaining("llm-pricing");
                 });
     }
 
