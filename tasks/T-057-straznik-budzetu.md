@@ -2,7 +2,7 @@
 id: T-057
 epic: E-EV
 title: Strażnik miesięcznego budżetu wywołań LLM
-status: todo
+status: done
 depends_on: [T-056]
 manual_review: true
 ---

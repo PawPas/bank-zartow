@@ -55,6 +55,7 @@ public class AlternateEndingSseController {
     private final CandidateWriteService candidateWriteService;
     private final GenerationTelemetryService generationTelemetryService;
     private final PipelineProperties pipelineProperties;
+    private final LlmBudgetGuardService budgetGuardService;
     private final Duration heartbeatInterval;
 
     public AlternateEndingSseController(JokeService jokeService,
@@ -62,12 +63,14 @@ public class AlternateEndingSseController {
                                         CandidateWriteService candidateWriteService,
                                         AlternateEndingsProperties properties,
                                         GenerationTelemetryService generationTelemetryService,
-                                        PipelineProperties pipelineProperties) {
+                                        PipelineProperties pipelineProperties,
+                                        LlmBudgetGuardService budgetGuardService) {
         this.jokeService = jokeService;
         this.alternateEndingsService = alternateEndingsService;
         this.candidateWriteService = candidateWriteService;
         this.generationTelemetryService = generationTelemetryService;
         this.pipelineProperties = pipelineProperties;
+        this.budgetGuardService = budgetGuardService;
         this.heartbeatInterval = properties.heartbeatInterval();
     }
 
@@ -96,6 +99,13 @@ public class AlternateEndingSseController {
         AtomicInteger candidateCount = new AtomicInteger(0);
 
         SseEmitter emitter = new SseEmitter(0L); // timeout managed by AlternateEndingsService
+
+        try {
+            budgetGuardService.ensureWithinBudget();
+        } catch (BudgetExceededException e) {
+            handleError(emitter, e);
+            return emitter;
+        }
 
         Disposable subscription = alternateEndingsService.generate(request)
                 .contextWrite(ctx -> ctx.put("generationId", generationId)
@@ -182,6 +192,7 @@ public class AlternateEndingSseController {
     }
 
     private static String mapErrorType(Throwable error) {
+        if (error instanceof BudgetExceededException) return "budgetExceeded";
         if (error instanceof AlternateEndingsException.Timeout) return "timeout";
         if (error instanceof AlternateEndingsException.LimitExceeded) return "limitExceeded";
         if (error instanceof AlternateEndingsException.ProposalTooLong) return "proposalTooLong";

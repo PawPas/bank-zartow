@@ -28,7 +28,7 @@ import java.time.Duration;
  */
 @Configuration
 @EnableConfigurationProperties({AlternateEndingsProperties.class, AnthropicProperties.class,
-        PipelineProperties.class})
+        PipelineProperties.class, LlmPricingProperties.class, LlmBudgetProperties.class})
 public class PostConfiguration {
 
     /**
@@ -41,11 +41,20 @@ public class PostConfiguration {
             AnthropicProperties properties,
             PipelineProperties pipelineProperties,
             @Value("${ANTHROPIC_API_KEY:#{null}}") String apiKey,
-            LlmCallTelemetryService llmCallTelemetryService) {
+            LlmCallTelemetryService llmCallTelemetryService,
+            LlmPricingProperties pricingProperties) {
         if (apiKey == null || apiKey.isBlank()) {
             throw new IllegalStateException(
                     "app.post.anthropic.enabled=true but ANTHROPIC_API_KEY is not set; "
                             + "provide the secret or set app.post.anthropic.enabled=false");
+        }
+        for (String model : java.util.List.of(properties.model(), properties.writerModel())) {
+            if (!pricingProperties.prices().containsKey(model)) {
+                throw new IllegalStateException(
+                        "app.post.anthropic.enabled=true but no LLM pricing configured for model '"
+                                + model + "'; add app.post.llm-pricing.prices."
+                                + model + ".input-per-million-usd and output-per-million-usd");
+            }
         }
         PromptLoader promptLoader = new PromptLoader();
         WebClient webClient = WebClient.builder()
