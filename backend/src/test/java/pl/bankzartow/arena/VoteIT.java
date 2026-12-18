@@ -515,4 +515,28 @@ class VoteIT {
                 .as("rating must NOT exist in punchlines scope for an ARENA_JOKES duel")
                 .isEmpty();
     }
+
+    // -------------------------------------------------------------------------
+    // Cross-setup vote rejection (T-058 acceptance criterion): a PUNCHLINES duel whose
+    // candidates have different setupGroupId must be rejected, without any history/Elo change.
+
+    @Test
+    void voteOnPunchlinesDuelWithDifferentSetupGroupIdsIsRejected() throws Exception {
+        long aId = createPunchlinesCandidate(OWNER, "group-x", "Puenta X");
+        long bId = createPunchlinesCandidate(OWNER, "group-y", "Puenta Y");
+        UUID duelId = UUID.randomUUID();
+        registerArenaDuel(duelId, OWNER, ArenaMode.ARENA_PUNCHLINES, aId, bId);
+        ArenaHttpClient http = authenticatedClient();
+
+        int status = http.postJson("/api/arena/duels/" + duelId + "/vote",
+                voteBody(aId, bId, "A_WINS")).statusCode();
+
+        assertThat(status).isEqualTo(422);
+        assertThat(comparisonRepository.count())
+                .as("no comparison must be written when setupGroupId differs")
+                .isZero();
+        assertThat(ratingRepository.count())
+                .as("no rating must be written when setupGroupId differs")
+                .isZero();
+    }
 }
