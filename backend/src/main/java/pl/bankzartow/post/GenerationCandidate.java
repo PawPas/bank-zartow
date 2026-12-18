@@ -1,0 +1,80 @@
+package pl.bankzartow.post;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.time.Instant;
+
+@Entity
+@Table(name = "generation_candidate")
+public class GenerationCandidate {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "generation_id", nullable = false, updatable = false)
+    private String generationId;
+
+    @Column(nullable = false, updatable = false)
+    private String punchline;
+
+    @Column(nullable = false, updatable = false)
+    private String technique;
+
+    @Column(nullable = false, updatable = false)
+    private String provider;
+
+    @Column(nullable = false, updatable = false)
+    private String model;
+
+    @Column(name = "prompt_version", nullable = false, updatable = false)
+    private String promptVersion;
+
+    @Column(name = "rejection_stage")
+    private String rejectionStage;
+
+    @Column(name = "rejection_reason")
+    private String rejectionReason;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    protected GenerationCandidate() {
+    }
+
+    GenerationCandidate(String generationId,
+                        String punchline,
+                        String technique,
+                        String provider,
+                        String model,
+                        String promptVersion,
+                        Instant createdAt) {
+        this.generationId = generationId;
+        this.punchline = punchline;
+        this.technique = technique;
+        this.provider = provider;
+        this.model = model;
+        this.promptVersion = promptVersion;
+        this.createdAt = createdAt;
+    }
+
+    public Long getId() { return id; }
+    public String getGenerationId() { return generationId; }
+    public String getPunchline() { return punchline; }
+    public String getTechnique() { return technique; }
+    public String getProvider() { return provider; }
+    public String getModel() { return model; }
+    public String getPromptVersion() { return promptVersion; }
+    public String getRejectionStage() { return rejectionStage; }
+    public String getRejectionReason() { return rejectionReason; }
+    public Instant getCreatedAt() { return createdAt; }
+
+    void markRejected(String stage, String reason) {
+        this.rejectionStage = stage;
+        this.rejectionReason = reason;
+    }
+}

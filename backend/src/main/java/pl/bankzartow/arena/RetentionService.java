@@ -6,6 +6,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import pl.bankzartow.post.GenerationCandidateService;
 
 /**
  * Enforces the Arena candidate retention policy (D-AR-5, task T-049).
@@ -34,15 +35,18 @@ class RetentionService {
 
     private final JokeCandidateRepository repository;
     private final JokeComparisonRepository comparisonRepository;
+    private final GenerationCandidateService generationCandidateService;
     private final RetentionProperties properties;
     private final Clock clock;
 
     RetentionService(JokeCandidateRepository repository,
                      JokeComparisonRepository comparisonRepository,
+                     GenerationCandidateService generationCandidateService,
                      RetentionProperties properties,
                      Clock clock) {
         this.repository = repository;
         this.comparisonRepository = comparisonRepository;
+        this.generationCandidateService = generationCandidateService;
         this.properties = properties;
         this.clock = clock;
     }
@@ -50,6 +54,8 @@ class RetentionService {
     @Transactional
     public void applyRetention() {
         Instant threshold = clock.instant().minus(properties.getRetentionDays(), ChronoUnit.DAYS);
+
+        generationCandidateService.deleteOlderThan(threshold);
 
         // Classification must run after locking: a vote that finished while we waited
         // is visible in the next SQL statement under PostgreSQL READ COMMITTED.
