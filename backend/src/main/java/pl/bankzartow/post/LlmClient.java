@@ -16,15 +16,20 @@ import java.util.Objects;
 
 /**
  * Low-level non-streaming HTTP client for the Anthropic Messages API.
- * Shared by all three roles in JokeOrchestrator.
+ * Shared by all four roles in JokeOrchestrator.
  *
- * Uses stream:false (unlike the old SSE adapter) since all three roles need
+ * Uses stream:false (unlike the old SSE adapter) since all roles need
  * the full JSON response before the next role can proceed.
  *
  * Error contract: any failure ends as LlmCallException — never exposes API key,
  * prompt text, or response content. Total deadline managed by AlternateEndingsService;
  * a per-call timeout (45s in production, configurable) is enforced here so a single
  * hung call cannot eat the whole budget without a clear signal.
+ *
+ * Telemetry: one {@link LlmCall} row is written per call (success or failure) via
+ * {@link LlmCallTelemetryService}. generationId and ownerUserId are read from Reactor
+ * Context (set by the SSE controller via contextWrite); both are nullable (null outside
+ * of a generation request, e.g. in direct tests).
  */
 class LlmClient {
 
@@ -45,47 +50,72 @@ class LlmClient {
     private final String model;
     private final String apiVersion;
     private final Duration perCallTimeout;
+    private final LlmCallTelemetryService telemetryService;
 
     /** Production constructor: uses {@link #DEFAULT_PER_CALL_TIMEOUT}. */
-    LlmClient(WebClient webClient, String apiKey, String model, String apiVersion) {
-        this(webClient, apiKey, model, apiVersion, DEFAULT_PER_CALL_TIMEOUT);
+    LlmClient(WebClient webClient, String apiKey, String model, String apiVersion,
+              LlmCallTelemetryService telemetryService) {
+        this(webClient, apiKey, model, apiVersion, DEFAULT_PER_CALL_TIMEOUT, telemetryService);
     }
 
     LlmClient(WebClient webClient, String apiKey, String model, String apiVersion,
-              Duration perCallTimeout) {
+              Duration perCallTimeout, LlmCallTelemetryService telemetryService) {
         this.webClient = Objects.requireNonNull(webClient, "webClient");
         this.apiKey = Objects.requireNonNull(apiKey, "apiKey");
         this.model = Objects.requireNonNull(model, "model");
         this.apiVersion = Objects.requireNonNull(apiVersion, "apiVersion");
         this.perCallTimeout = Objects.requireNonNull(perCallTimeout, "perCallTimeout");
+        this.telemetryService = Objects.requireNonNull(telemetryService, "telemetryService");
     }
 
     String modelName() {
         return model;
     }
 
-    Mono<String> call(String systemPrompt, String userMessage, int maxTokens, ThinkingConfig thinking) {
+    Mono<String> call(String role, String promptVersion,
+                      String systemPrompt, String userMessage,
+                      int maxTokens, ThinkingConfig thinking) {
+        Objects.requireNonNull(role, "role");
         Objects.requireNonNull(systemPrompt, "systemPrompt");
         Objects.requireNonNull(userMessage, "userMessage");
         Objects.requireNonNull(thinking, "thinking");
 
         Map<String, Object> body = buildBody(systemPrompt, userMessage, maxTokens, thinking);
 
-        return webClient.post()
-                .uri(API_PATH)
-                .header(HEADER_API_KEY, apiKey)
-                .header(HEADER_VERSION, apiVersion)
-                .bodyValue(body)
-                .retrieve()
-                .onStatus(status -> !status.is2xxSuccessful(),
-                        resp -> Mono.error(new LlmHttpStatusError(resp.statusCode().value())))
-                .bodyToMono(String.class)
-                .timeout(perCallTimeout)
-                .map(LlmClient::extractTextContent)
-                .onErrorMap(e -> !(e instanceof LlmCallException), LlmClient::sanitizeError)
-                .doOnSubscribe(s -> log.debug("LLM call started"))
-                .doOnSuccess(s -> log.debug("LLM call completed"))
-                .doOnError(e -> log.debug("LLM call error: {}", e.getClass().getSimpleName()));
+        return Mono.deferContextual(ctx -> {
+            String generationId = ctx.getOrDefault("generationId", null);
+            String ownerUserId = ctx.getOrDefault("ownerUserId", null);
+            long startMs = System.currentTimeMillis();
+
+            return webClient.post()
+                    .uri(API_PATH)
+                    .header(HEADER_API_KEY, apiKey)
+                    .header(HEADER_VERSION, apiVersion)
+                    .bodyValue(body)
+                    .retrieve()
+                    .onStatus(status -> !status.is2xxSuccessful(),
+                            resp -> Mono.error(new LlmHttpStatusError(resp.statusCode().value())))
+                    .bodyToMono(String.class)
+                    .timeout(perCallTimeout)
+                    .map(LlmClient::parseBody)
+                    .doOnSuccess(parsed -> {
+                        long durationMs = System.currentTimeMillis() - startMs;
+                        telemetryService.record(generationId, role, "anthropic", model,
+                                promptVersion, parsed.inputTokens(), parsed.outputTokens(),
+                                durationMs, parsed.stopReason(), null, ownerUserId);
+                    })
+                    .doOnError(e -> {
+                        long durationMs = System.currentTimeMillis() - startMs;
+                        telemetryService.record(generationId, role, "anthropic", model,
+                                promptVersion, null, null, durationMs, null,
+                                e.getClass().getSimpleName(), ownerUserId);
+                    })
+                    .onErrorMap(e -> !(e instanceof LlmCallException), LlmClient::sanitizeError)
+                    .map(ParsedResponse::text)
+                    .doOnSubscribe(s -> log.debug("LLM call started"))
+                    .doOnSuccess(s -> log.debug("LLM call completed"))
+                    .doOnError(e -> log.debug("LLM call error: {}", e.getClass().getSimpleName()));
+        });
     }
 
     private Map<String, Object> buildBody(String systemPrompt, String userMessage,
@@ -103,7 +133,10 @@ class LlmClient {
         return body;
     }
 
-    static String extractTextContent(String responseBody) {
+    private record ParsedResponse(String text, Integer inputTokens, Integer outputTokens,
+                                   String stopReason) {}
+
+    private static ParsedResponse parseBody(String responseBody) {
         try {
             JsonNode root = JSON_MAPPER.readTree(responseBody);
             String stopReason = root.path("stop_reason").asText();
@@ -125,12 +158,24 @@ class LlmClient {
             if (text.isEmpty() || text.toString().isBlank()) {
                 throw new LlmCallException("No text content in LLM response");
             }
-            return text.toString();
+            JsonNode usage = root.path("usage");
+            Integer inputTokens = usage.isMissingNode() ? null
+                    : (usage.path("input_tokens").isMissingNode() ? null
+                       : usage.path("input_tokens").asInt());
+            Integer outputTokens = usage.isMissingNode() ? null
+                    : (usage.path("output_tokens").isMissingNode() ? null
+                       : usage.path("output_tokens").asInt());
+            return new ParsedResponse(text.toString(), inputTokens, outputTokens, stopReason);
         } catch (LlmCallException e) {
             throw e;
         } catch (Exception e) {
             throw new LlmCallException("Failed to parse LLM response");
         }
+    }
+
+    /** Kept for backward compatibility with tests that call extractTextContent directly. */
+    static String extractTextContent(String responseBody) {
+        return parseBody(responseBody).text();
     }
 
     static String extractJson(String text) {

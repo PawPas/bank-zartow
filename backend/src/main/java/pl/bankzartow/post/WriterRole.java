@@ -56,7 +56,8 @@ class WriterRole {
                 // Serialization of analysis unexpectedly failed — proceed without it
             }
         }
-        return client.call(promptText.content(), sb.toString(), MAX_TOKENS, THINKING)
+        return client.call("writer", promptText.version(), promptText.content(), sb.toString(),
+                        MAX_TOKENS, THINKING)
                 .map(WriterRole::parseResponse);
     }
 
