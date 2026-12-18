@@ -157,6 +157,12 @@ class JokeAnalyzerRole {
             + "Zawsze ustaw true.\n\n"
             + "avoidForeignLanguageWordplay:\n"
             + "Ustaw true, chyba że sam wstęp wyraźnie wykorzystuje wielojęzyczność lub przełączanie między językami.\n\n"
+            + "ETAP 6b – CZARNA LISTA OCZYWISTYCH ZAKOŃCZEŃ\n\n"
+            + "Podaj do 5 najbardziej przewidywalnych zakończeń tego żartu.\n\n"
+            + "Zakończenie jest przewidywalne, jeżeli większość odbiorców natychmiast je przewidziałaby: wynika bezpośrednio z kontekstu, jest kliché lub powszechnie znane.\n\n"
+            + "Każde zakończenie to jeden krótki zwrot lub zdanie – jak gotowa puenta, której należy unikać.\n"
+            + "Lista może mieć od 0 do 5 elementów. Nie wymuszaj maksymalnej liczby.\n"
+            + "Pole jest opcjonalne – pomiń je, jeżeli żadne zakończenie nie jest oczywiste.\n\n"
             + "ETAP 7 – KONTROLA JAKOŚCI ANALIZY\n\n"
             + "Przed zwróceniem wyniku sprawdź:\n"
             + "- Czy prawidłowo rozpoznano konstrukcję?\n"
@@ -182,8 +188,9 @@ class JokeAnalyzerRole {
             + "\"keywords\":[...],"
             + "\"preferredMechanisms\":[...],\"semanticAssociations\":[...],"
             + "\"constraints\":{\"preferredMaxWords\":0,\"preserveDialogue\":true,"
-            + "\"preserveSetup\":true,\"avoidForeignLanguageWordplay\":true}}"
-            + " (pole expectedAnswerType jest opcjonalne – pomiń je, jeżeli nie dotyczy)";
+            + "\"preserveSetup\":true,\"avoidForeignLanguageWordplay\":true},"
+            + "\"predictableEndings\":[\"...\"]}"
+            + " (pola expectedAnswerType i predictableEndings są opcjonalne – pomiń je, jeżeli nie dotyczą)";
 
     private final LlmClient client;
     private final PromptLoader.PromptText promptText;
@@ -257,10 +264,16 @@ class JokeAnalyzerRole {
             boolean avoidForeignLanguageWordplay =
                     constraintsNode.path("avoidForeignLanguageWordplay").asBoolean();
 
+            List<String> predictableEndings = parseStringList(root.path("predictableEndings"));
+            if (predictableEndings.size() > 5) {
+                predictableEndings = new ArrayList<>(predictableEndings.subList(0, 5));
+            }
+
             return new JokeAnalysis(jokeType, language, expectedAnswerType, keywords,
                     preferredMechanisms, semanticAssociations,
                     new Constraints(preferredMaxWords, preserveDialogue, preserveSetup,
-                            avoidForeignLanguageWordplay));
+                            avoidForeignLanguageWordplay),
+                    predictableEndings);
         } catch (LlmClient.LlmCallException e) {
             throw e;
         } catch (Exception e) {
@@ -288,7 +301,8 @@ class JokeAnalyzerRole {
             List<String> keywords,
             List<String> preferredMechanisms,
             List<String> semanticAssociations,
-            Constraints constraints) {}
+            Constraints constraints,
+            List<String> predictableEndings) {}
 
     record Constraints(
             int preferredMaxWords,
