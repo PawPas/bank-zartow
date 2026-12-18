@@ -119,10 +119,13 @@ class EvalHarnessRunnerTest {
     }
 
     @Test
-    void realisticDifferenceOfOneHundredthIsNotATie() {
-        // The smallest real distinct composite gap (1/100.0) must resolve to a winner,
-        // not a false tie — otherwise the fix would silently swallow all real verdicts.
-        assertThat(EvalHarnessRunner.verdictFromComposites(5.01, 5.00, true))
+    void realisticDifferenceOfOneTwentiethIsNotATie() {
+        // CriticRole.computeComposite weights are 30/20/15/15/10/10 — all multiples of 5 —
+        // so the integer numerator is always a multiple of 5 and the smallest achievable
+        // distinct composite gap is 5/100.0 = 0.05, not an arbitrarily small value. That
+        // real gap must resolve to a winner, not a false tie — otherwise the fix would
+        // silently swallow all real verdicts.
+        assertThat(EvalHarnessRunner.verdictFromComposites(5.05, 5.00, true))
                 .isEqualTo(EvalHarnessRunner.CriticVerdict.A_WINS);
     }
 
