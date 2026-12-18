@@ -150,6 +150,6 @@ class CriticRoleTest {
     @Test
     void parseResponse_throwsOnInvalidJson() {
         assertThatThrownBy(() -> CriticRole.parseResponse("not json"))
-                .isInstanceOf(LlmClient.LlmCallException.class);
+                .isInstanceOf(LlmPort.LlmCallException.class);
     }
 }

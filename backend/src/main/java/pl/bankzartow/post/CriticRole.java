@@ -24,7 +24,7 @@ class CriticRole {
     // free-text fields (justification/strongest/weaknesses/suggestions), can
     // exceed 4000 output tokens even without thinking overhead.
     static final int MAX_TOKENS = 10000;
-    private static final LlmClient.ThinkingConfig THINKING = LlmClient.ThinkingConfig.disabled();
+    private static final LlmPort.ThinkingConfig THINKING = LlmPort.ThinkingConfig.disabled();
 
     static final String SYSTEM_PROMPT =
             "Jesteś wymagającym krytykiem komediowym, redaktorem humoru i konsultantem stand-upu. Oceniasz żarty napisane przez innych autorów. Twoim zadaniem nie jest chwalenie autora, lecz eliminowanie słabego humoru. Oceniaj każdą puentę niezależnie, w kontekście dostarczonego wstępu.\n\n"
@@ -61,10 +61,10 @@ class CriticRole {
             + "Zwróć wyłącznie dane zgodne ze schematem JSON.\n"
             + "Analiza wstępna jest materiałem pomocniczym — jeśli jest błędna lub nietrafna, zignoruj ją i oceniaj na podstawie wstępu i puenty.";
 
-    private final LlmClient client;
+    private final LlmPort client;
     private final PromptLoader.PromptText promptText;
 
-    CriticRole(LlmClient client, PromptLoader promptLoader) {
+    CriticRole(LlmPort client, PromptLoader promptLoader) {
         this.client = Objects.requireNonNull(client, "client");
         this.promptText = promptLoader.load("critic");
     }
@@ -88,7 +88,7 @@ class CriticRole {
         if (analysis != null) {
             try {
                 sb.append("\nAnaliza kontekstu (materiał pomocniczy, nie wiążący):\n");
-                sb.append(LlmClient.JSON_MAPPER.writeValueAsString(analysis));
+                sb.append(LlmPort.JSON_MAPPER.writeValueAsString(analysis));
             } catch (Exception ignored) {
                 // Serialization of analysis unexpectedly failed — proceed without it
             }
@@ -100,8 +100,8 @@ class CriticRole {
 
     static CriticResponse parseResponse(String text) {
         try {
-            String json = LlmClient.extractJson(text);
-            JsonNode root = LlmClient.JSON_MAPPER.readTree(json);
+            String json = LlmPort.extractJson(text);
+            JsonNode root = LlmPort.JSON_MAPPER.readTree(json);
             List<CriticReview> reviews = new ArrayList<>();
             JsonNode reviewsNode = root.path("reviews");
             if (reviewsNode.isArray()) {
@@ -130,7 +130,7 @@ class CriticRole {
             }
             return new CriticResponse(reviews);
         } catch (Exception e) {
-            throw new LlmClient.LlmCallException("Failed to parse Critic response");
+            throw new LlmPort.LlmCallException("Failed to parse Critic response");
         }
     }
 

@@ -82,7 +82,7 @@ class LlmCallTelemetryIT {
 
         buildClient(Duration.ofSeconds(10))
                 .call("writer", "writer/v1", "system", "user", 1000,
-                        LlmClient.ThinkingConfig.disabled())
+                        LlmPort.ThinkingConfig.disabled())
                 .block(Duration.ofSeconds(5));
 
         List<LlmCall> rows = llmCallRepository.findAll();
@@ -116,7 +116,7 @@ class LlmCallTelemetryIT {
         try {
             buildClient(Duration.ofSeconds(10))
                     .call("critic", "critic/v1", "system", "user", 1000,
-                            LlmClient.ThinkingConfig.disabled())
+                            LlmPort.ThinkingConfig.disabled())
                     .block(Duration.ofSeconds(5));
         } catch (Exception ignored) {
             // expected error
@@ -146,7 +146,7 @@ class LlmCallTelemetryIT {
         try {
             buildClient(Duration.ofMillis(200))
                     .call("doctor", "doctor/v1", "system", "user", 1000,
-                            LlmClient.ThinkingConfig.disabled())
+                            LlmPort.ThinkingConfig.disabled())
                     .block(Duration.ofSeconds(5));
         } catch (Exception ignored) {
             // expected error

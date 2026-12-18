@@ -13,7 +13,7 @@ class DoctorRole {
     // max_tokens incident — Doctor also uses thinking=highEffort and can batch
     // several REVISE items (each up to 3 versions), so it needs similar headroom.
     static final int MAX_TOKENS = 14000;
-    private static final LlmClient.ThinkingConfig THINKING = LlmClient.ThinkingConfig.highEffort();
+    private static final LlmPort.ThinkingConfig THINKING = LlmPort.ThinkingConfig.highEffort();
 
     static final String SYSTEM_PROMPT =
             "Jesteś specjalistą od poprawiania materiałów komediowych (comedy script doctor). Otrzymujesz: oryginalny wstęp żartu, aktualną puentę, recenzję krytyka, historię poprzednich prób. Twoim zadaniem jest znaczące podniesienie jakości komediowej puenty.\n"
@@ -23,10 +23,10 @@ class DoctorRole {
             + "Jeżeli żart nie rokuje, zwróć status DISCARD.\n"
             + "Zwróć wyłącznie dane zgodne ze schematem JSON.";
 
-    private final LlmClient client;
+    private final LlmPort client;
     private final PromptLoader.PromptText promptText;
 
-    DoctorRole(LlmClient client, PromptLoader promptLoader) {
+    DoctorRole(LlmPort client, PromptLoader promptLoader) {
         this.client = Objects.requireNonNull(client, "client");
         this.promptText = promptLoader.load("doctor");
     }
@@ -59,7 +59,7 @@ class DoctorRole {
         if (analysis != null) {
             try {
                 sb.append("\nAnaliza kontekstu (materiał pomocniczy, nie wiążący):\n");
-                sb.append(LlmClient.JSON_MAPPER.writeValueAsString(analysis));
+                sb.append(LlmPort.JSON_MAPPER.writeValueAsString(analysis));
             } catch (Exception ignored) {
                 // Serialization of analysis unexpectedly failed — proceed without it
             }
@@ -71,8 +71,8 @@ class DoctorRole {
 
     static List<DoctorResult> parseBatchedResponse(String text) {
         try {
-            String json = LlmClient.extractJson(text);
-            JsonNode root = LlmClient.JSON_MAPPER.readTree(json);
+            String json = LlmPort.extractJson(text);
+            JsonNode root = LlmPort.JSON_MAPPER.readTree(json);
             List<DoctorResult> results = new ArrayList<>();
             JsonNode resultsNode = root.path("results");
             if (resultsNode.isArray()) {
@@ -93,7 +93,7 @@ class DoctorRole {
             }
             return results;
         } catch (Exception e) {
-            throw new LlmClient.LlmCallException("Failed to parse Doctor response");
+            throw new LlmPort.LlmCallException("Failed to parse Doctor response");
         }
     }
 

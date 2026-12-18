@@ -47,7 +47,7 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
     private final boolean doctorEnabled;
     private final String writerModelName;
 
-    JokeOrchestrator(LlmClient writerClient, LlmClient mainClient, LlmClient analyzerClient,
+    JokeOrchestrator(LlmPort writerClient, LlmPort mainClient, LlmPort analyzerClient,
                      boolean analyzerEnabled, boolean criticEnabled, boolean doctorEnabled,
                      PromptLoader promptLoader) {
         Objects.requireNonNull(writerClient, "writerClient");

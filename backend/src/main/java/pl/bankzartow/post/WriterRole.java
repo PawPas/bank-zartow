@@ -12,7 +12,7 @@ import java.util.Objects;
 class WriterRole {
 
     static final int MAX_TOKENS = 8000;
-    private static final LlmClient.ThinkingConfig THINKING = LlmClient.ThinkingConfig.highEffort();
+    private static final LlmPort.ThinkingConfig THINKING = LlmPort.ThinkingConfig.highEffort();
 
     static final String SYSTEM_PROMPT =
             "Jesteś wybitnym polskim komikiem, który potrafi dostrzegać nieoczywiste skojarzenia.\n\n"
@@ -27,10 +27,10 @@ class WriterRole {
             + "Dla każdej zwróconej propozycji podaj w polu technique krótką nazwę zastosowanego mechanizmu komediowego oraz oceń w polu selfScore (skala 1-10) jej potencjał rozbawienia odbiorcy - to kryterium, którego użyłeś przy wyborze maksymalnie trzech najlepszych pomysłów.\n"
             + "Zwróć wynik zgodny ze schematem JSON. Bez komentarzy i dodatkowego formatowania.";
 
-    private final LlmClient client;
+    private final LlmPort client;
     private final PromptLoader.PromptText promptText;
 
-    WriterRole(LlmClient client, PromptLoader promptLoader) {
+    WriterRole(LlmPort client, PromptLoader promptLoader) {
         this.client = Objects.requireNonNull(client, "client");
         this.promptText = promptLoader.load("writer");
     }
@@ -51,7 +51,7 @@ class WriterRole {
         if (analysis != null) {
             try {
                 sb.append("\nAnaliza kontekstu (materiał pomocniczy, nie wiążący):\n");
-                sb.append(LlmClient.JSON_MAPPER.writeValueAsString(analysis));
+                sb.append(LlmPort.JSON_MAPPER.writeValueAsString(analysis));
             } catch (Exception ignored) {
                 // Serialization of analysis unexpectedly failed — proceed without it
             }
@@ -63,8 +63,8 @@ class WriterRole {
 
     static WriterResponse parseResponse(String text) {
         try {
-            String json = LlmClient.extractJson(text);
-            JsonNode root = LlmClient.JSON_MAPPER.readTree(json);
+            String json = LlmPort.extractJson(text);
+            JsonNode root = LlmPort.JSON_MAPPER.readTree(json);
             String status = root.path("status").asText();
             List<WriterProposal> proposals = new ArrayList<>();
             JsonNode proposalsNode = root.path("proposals");
@@ -87,7 +87,7 @@ class WriterRole {
             }
             return new WriterResponse(status, deduplicateByTechnique(proposals));
         } catch (Exception e) {
-            throw new LlmClient.LlmCallException("Failed to parse Writer response");
+            throw new LlmPort.LlmCallException("Failed to parse Writer response");
         }
     }
 

@@ -2,7 +2,7 @@
 id: T-062
 epic: E-MP
 title: Port LlmPort wydzielony z LlmClient
-status: todo
+status: done
 depends_on: []
 manual_review: false
 ---
