@@ -333,9 +333,11 @@ class RetentionIT {
         return Instant.now().minus(10, ChronoUnit.DAYS);
     }
 
+    private int candidateSeq = 0;
+
     private JokeCandidate candidate(CandidateStatus status, Instant createdAt) {
         return new JokeCandidate(
-                OWNER, null, "group-ret",
+                OWNER, null, "group-ret-" + candidateSeq++,
                 "Setup retencji", "Punchline retencji",
                 "pl", CandidateOrigin.USER_CREATED,
                 CandidateVisibility.PRIVATE, status,

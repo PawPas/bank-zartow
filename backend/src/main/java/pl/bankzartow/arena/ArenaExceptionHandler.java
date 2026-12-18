@@ -36,4 +36,13 @@ class ArenaExceptionHandler {
         problem.setTitle("Nieobsługiwany tryb areny");
         return problem;
     }
+
+    @ExceptionHandler(IdenticalPunchlinesException.class)
+    ProblemDetail handleIdenticalPunchlines(IdenticalPunchlinesException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.UNPROCESSABLE_ENTITY, "Obie puenty muszą być różne.");
+        problem.setTitle("Identyczne puenty");
+        problem.setProperty("code", "IDENTICAL_PUNCHLINES");
+        return problem;
+    }
 }

@@ -68,8 +68,12 @@ class RankingReadIT {
     }
 
     private long createCandidate(String owner, String setup, String punchline) {
+        return createCandidate(owner, setup, punchline, "group-test");
+    }
+
+    private long createCandidate(String owner, String setup, String punchline, String setupGroupId) {
         JokeCandidate c = new JokeCandidate(
-                owner, null, "group-test",
+                owner, null, setupGroupId,
                 setup, punchline,
                 "pl", CandidateOrigin.USER_CREATED,
                 CandidateVisibility.PRIVATE, CandidateStatus.GENERATED,
@@ -211,8 +215,8 @@ class RankingReadIT {
 
     @Test
     void voteCastViaApiIsVisibleInRankingReadWithoutExplicitScopeParam() throws Exception {
-        long candidateAId = createCandidate(OWNER, "Setup A", "Punchline A");
-        long candidateBId = createCandidate(OWNER, "Setup B", "Punchline B");
+        long candidateAId = createCandidate(OWNER, "Setup A", "Punchline A", "group-a");
+        long candidateBId = createCandidate(OWNER, "Setup B", "Punchline B", "group-b");
 
         ArenaHttpClient http = authenticatedClient();
         var voteResponse = http.postJson(

@@ -84,8 +84,18 @@ class VoteIT {
 
     private long createCandidateB(String owner) {
         JokeCandidate c = new JokeCandidate(
-                owner, null, "group-test",
+                owner, null, "group-test-b",
                 "Setup B", "Puenta B",
+                "pl", CandidateOrigin.USER_CREATED,
+                CandidateVisibility.PRIVATE, CandidateStatus.GENERATED,
+                null, null, null, null, NOW);
+        return candidateRepository.saveAndFlush(c).getId();
+    }
+
+    private long createPunchlinesCandidate(String owner, String setupGroupId, String punchline) {
+        JokeCandidate c = new JokeCandidate(
+                owner, null, setupGroupId,
+                "Wspólny wstęp", punchline,
                 "pl", CandidateOrigin.USER_CREATED,
                 CandidateVisibility.PRIVATE, CandidateStatus.GENERATED,
                 null, null, null, null, NOW);
@@ -348,5 +358,55 @@ class VoteIT {
 
         assertThat(status).isEqualTo(401);
         assertThat(ratingRepository.count()).isZero();
+    }
+
+    // -------------------------------------------------------------------------
+    // ARENA_PUNCHLINES: same setupGroupId + different punchlines → mode=PUNCHLINES, punchlines scope
+
+    @Test
+    void voteOnSameGroupDifferentPunchlinesUsesPunchlinesMode() throws Exception {
+        long aId = createPunchlinesCandidate(OWNER, "group-punchlines", "Puenta pierwsza");
+        long bId = createPunchlinesCandidate(OWNER, "group-punchlines", "Puenta druga");
+        UUID duelId = UUID.randomUUID();
+        ArenaHttpClient http = authenticatedClient();
+
+        int status = http.postJson("/api/arena/duels/" + duelId + "/vote",
+                voteBody(aId, bId, "A_WINS")).statusCode();
+
+        assertThat(status).isEqualTo(204);
+
+        JokeComparison comparison = comparisonRepository.findByDuelId(duelId).orElseThrow();
+        assertThat(comparison.getArenaMode()).isEqualTo(ArenaMode.ARENA_PUNCHLINES);
+        assertThat(comparison.getRankingScope()).isEqualTo("pl-punchlines-v1");
+
+        UserJokeRating ratingA = ratingRepository
+                .findByOwnerUserIdAndRankingScopeAndCandidateId(OWNER, "pl-punchlines-v1", aId).orElseThrow();
+        assertThat(ratingA.getElo()).isEqualByComparingTo(java.math.BigDecimal.valueOf(1516.0));
+
+        assertThat(ratingRepository.findByOwnerUserIdAndRankingScopeAndCandidateId(OWNER, SCOPE, aId))
+                .as("punchlines vote must NOT write to jokes scope")
+                .isEmpty();
+    }
+
+    // -------------------------------------------------------------------------
+    // ARENA_PUNCHLINES: same setupGroupId + identical punchlines → rejected, nothing written
+
+    @Test
+    void voteOnSameGroupIdenticalPunchlinesIsRejected() throws Exception {
+        long aId = createPunchlinesCandidate(OWNER, "group-punchlines", "Identyczna puenta");
+        long bId = createPunchlinesCandidate(OWNER, "group-punchlines", "Identyczna puenta");
+        UUID duelId = UUID.randomUUID();
+        ArenaHttpClient http = authenticatedClient();
+
+        int status = http.postJson("/api/arena/duels/" + duelId + "/vote",
+                voteBody(aId, bId, "A_WINS")).statusCode();
+
+        assertThat(status).isEqualTo(422);
+        assertThat(comparisonRepository.count())
+                .as("no JokeComparison must be written when punchlines are identical")
+                .isZero();
+        assertThat(ratingRepository.count())
+                .as("no UserJokeRating must be written when punchlines are identical")
+                .isZero();
     }
 }

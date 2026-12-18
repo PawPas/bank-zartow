@@ -15,12 +15,25 @@ final class RankingScopes {
     /** Suffix for the private, full-joke ranking scope (ARENA_JOKES, D-AR-2). */
     private static final String JOKES_SUFFIX = "-jokes-v1";
 
+    /** Suffix for the private, punchline ranking scope (ARENA_PUNCHLINES, T-058). */
+    private static final String PUNCHLINES_SUFFIX = "-punchlines-v1";
+
     private RankingScopes() {
     }
 
     /** The scope a vote on {@code language} candidates is recorded under and read back from. */
     static String jokesScope(String language) {
         return language + JOKES_SUFFIX;
+    }
+
+    /** The scope a punchline vote on {@code language} candidates is recorded under. */
+    static String punchlinesScope(String language) {
+        return language + PUNCHLINES_SUFFIX;
+    }
+
+    /** Delegates to {@link #jokesScope} or {@link #punchlinesScope} based on the arena mode. */
+    static String scopeFor(ArenaMode mode, String language) {
+        return mode == ArenaMode.ARENA_PUNCHLINES ? punchlinesScope(language) : jokesScope(language);
     }
 
     /**

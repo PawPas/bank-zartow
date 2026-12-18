@@ -49,12 +49,18 @@ class VoteTransactor {
         List<JokeCandidate> locked = candidateRepository.lockCandidates(List.of(a.getId(), b.getId()));
         a = requireActive(locked, a.getId(), ownerUserId);
         b = requireActive(locked, b.getId(), ownerUserId);
-        String rankingScope = RankingScopes.jokesScope(a.getLanguage());
+
+        ArenaMode mode = deriveMode(a, b);
+        if (mode == ArenaMode.ARENA_PUNCHLINES && a.getPunchline().equals(b.getPunchline())) {
+            throw new IdenticalPunchlinesException();
+        }
+        String rankingScope = RankingScopes.scopeFor(mode, a.getLanguage());
+        String setupGroupId = mode == ArenaMode.ARENA_PUNCHLINES ? a.getSetupGroupId() : null;
 
         JokeComparison comparison = new JokeComparison(
                 duelId, ownerUserId, a.getId(), b.getId(),
-                ArenaMode.ARENA_JOKES, rankingScope, a.getLanguage(),
-                null, request.result(), request.reason(),
+                mode, rankingScope, a.getLanguage(),
+                setupGroupId, request.result(), request.reason(),
                 now, RatingUpdater.ALGORITHM_VERSION);
         comparisonRepository.saveAndFlush(comparison);
 
@@ -73,5 +79,14 @@ class VoteTransactor {
                         && c.getStatus() != CandidateStatus.ARCHIVED)
                 .findFirst()
                 .orElseThrow(() -> new CandidateNotFoundException(id));
+    }
+
+    private static ArenaMode deriveMode(JokeCandidate a, JokeCandidate b) {
+        String sgA = a.getSetupGroupId();
+        String sgB = b.getSetupGroupId();
+        if (sgA != null && sgA.equals(sgB)) {
+            return ArenaMode.ARENA_PUNCHLINES;
+        }
+        return ArenaMode.ARENA_JOKES;
     }
 }

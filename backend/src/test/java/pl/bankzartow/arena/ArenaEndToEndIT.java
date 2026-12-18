@@ -37,7 +37,7 @@ import pl.bankzartow.joke.JokeRepository;
 @Import({TestcontainersConfiguration.class, GateFullPrerequisitesConfiguration.class})
 class ArenaEndToEndIT {
 
-    private static final String SCOPE = "pl-jokes-v1";
+    private static final String SCOPE = "pl-punchlines-v1";
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @LocalServerPort
