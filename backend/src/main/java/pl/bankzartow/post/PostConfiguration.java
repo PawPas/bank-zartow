@@ -29,7 +29,7 @@ import java.util.List;
 @Configuration
 @EnableConfigurationProperties({AlternateEndingsProperties.class, AnthropicProperties.class,
         PipelineProperties.class, LlmPricingProperties.class, LlmBudgetProperties.class,
-        RoleLlmProperties.class})
+        RoleLlmProperties.class, FilterProperties.class})
 public class PostConfiguration {
 
     @Bean

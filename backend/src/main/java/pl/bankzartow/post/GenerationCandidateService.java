@@ -37,6 +37,22 @@ public class GenerationCandidateService {
     }
 
     @Transactional
+    public GenerationCandidate saveRejected(String generationId,
+                                            String punchline,
+                                            String technique,
+                                            String provider,
+                                            String model,
+                                            String promptVersion,
+                                            String stage,
+                                            String reason) {
+        GenerationCandidate candidate = new GenerationCandidate(
+                generationId, punchline, technique, provider, model, promptVersion,
+                Instant.now(clock));
+        candidate.markRejected(stage, reason);
+        return repository.save(candidate);
+    }
+
+    @Transactional
     public int deleteOlderThan(Instant threshold) {
         return repository.deleteByCreatedAtBefore(threshold);
     }
