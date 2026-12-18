@@ -2,7 +2,7 @@
 id: T-061
 epic: E-EV
 title: Ślepe porównanie konfiguracji pipeline'u w Arenie
-status: todo
+status: done
 depends_on: [T-056, T-058]
 manual_review: true
 ---
