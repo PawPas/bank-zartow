@@ -39,12 +39,17 @@ public class MockAlternateEndingsGenerator implements AlternateEndingsGenerator 
     }
 
     @Override
-    public Flux<AlternateEnding> generate(AlternateEndingsRequest request) {
+    public Flux<GenerationEvent> generate(AlternateEndingsRequest request) {
         Objects.requireNonNull(request, "request");
-        return Flux.fromIterable(proposalsFor(request))
+        Flux<GenerationEvent> stages = Flux.just(
+                new GenerationEvent.StageReached("writer"),
+                new GenerationEvent.StageReached("critic"));
+        Flux<GenerationEvent> proposals = Flux.fromIterable(proposalsFor(request))
                 .delayElements(interval)
                 .doOnNext(proposal -> emittedCount.incrementAndGet())
-                .doOnCancel(() -> cancelled.set(true));
+                .doOnCancel(() -> cancelled.set(true))
+                .map(GenerationEvent.EndingProposed::new);
+        return Flux.concat(stages, proposals);
     }
 
     /** Number of proposals actually emitted so far across subscriptions. */

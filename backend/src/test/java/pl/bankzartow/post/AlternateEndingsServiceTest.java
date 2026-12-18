@@ -23,8 +23,8 @@ class AlternateEndingsServiceTest {
     private static final AlternateEndingsRequest REQUEST =
             new AlternateEndingsRequest("Wprowadzenie", "Oryginalna puenta");
 
-    private static AlternateEnding ending(String text) {
-        return new AlternateEnding(text);
+    private static GenerationEvent.EndingProposed ep(String text) {
+        return new GenerationEvent.EndingProposed(new AlternateEnding(text));
     }
 
     private static AlternateEndingsService service(AlternateEndingsGenerator source,
@@ -35,11 +35,29 @@ class AlternateEndingsServiceTest {
     @Test
     void emitsProposalsWhenSourceWithinLimits() {
         AlternateEndingsService service = service(
-                request -> Flux.just(ending("a"), ending("b"), ending("c")),
+                request -> Flux.just(ep("a"), ep("b"), ep("c")),
                 5, 100, Duration.ofSeconds(10));
 
         StepVerifier.create(service.generate(REQUEST))
-                .expectNext(ending("a"), ending("b"), ending("c"))
+                .expectNext(ep("a"), ep("b"), ep("c"))
+                .verifyComplete();
+    }
+
+    @Test
+    void stageEventsPassThroughUnchanged() {
+        AlternateEndingsService service = service(
+                request -> Flux.just(
+                        new GenerationEvent.StageReached("writer"),
+                        ep("a"),
+                        new GenerationEvent.StageReached("critic"),
+                        ep("b")),
+                5, 100, Duration.ofSeconds(10));
+
+        StepVerifier.create(service.generate(REQUEST))
+                .expectNext(new GenerationEvent.StageReached("writer"))
+                .expectNext(ep("a"))
+                .expectNext(new GenerationEvent.StageReached("critic"))
+                .expectNext(ep("b"))
                 .verifyComplete();
     }
 
@@ -48,23 +66,47 @@ class AlternateEndingsServiceTest {
         // Source offers four proposals but the limit is three: the first three
         // pass, then the stream fails explicitly instead of silently completing.
         AlternateEndingsService service = service(
-                request -> Flux.just(ending("a"), ending("b"), ending("c"), ending("d")),
+                request -> Flux.just(ep("a"), ep("b"), ep("c"), ep("d")),
                 3, 100, Duration.ofSeconds(10));
 
         StepVerifier.create(service.generate(REQUEST))
-                .expectNext(ending("a"), ending("b"), ending("c"))
+                .expectNext(ep("a"), ep("b"), ep("c"))
                 .expectError(AlternateEndingsException.LimitExceeded.class)
                 .verify();
     }
 
     @Test
+    void stageEventsDoNotCountTowardLimit() {
+        // Three stage signals + three proposals: none of the stage signals should
+        // consume the count, so all three proposals pass with maxCount=3.
+        AlternateEndingsService service = service(
+                request -> Flux.just(
+                        new GenerationEvent.StageReached("writer"),
+                        ep("a"),
+                        new GenerationEvent.StageReached("critic"),
+                        ep("b"),
+                        new GenerationEvent.StageReached("doctor"),
+                        ep("c")),
+                3, 100, Duration.ofSeconds(10));
+
+        StepVerifier.create(service.generate(REQUEST))
+                .expectNext(new GenerationEvent.StageReached("writer"))
+                .expectNext(ep("a"))
+                .expectNext(new GenerationEvent.StageReached("critic"))
+                .expectNext(ep("b"))
+                .expectNext(new GenerationEvent.StageReached("doctor"))
+                .expectNext(ep("c"))
+                .verifyComplete();
+    }
+
+    @Test
     void failsWhenProposalExceedsLength() {
         AlternateEndingsService service = service(
-                request -> Flux.just(ending("ok"), ending("waytoolong")),
+                request -> Flux.just(ep("ok"), ep("waytoolong")),
                 10, 4, Duration.ofSeconds(10));
 
         StepVerifier.create(service.generate(REQUEST))
-                .expectNext(ending("ok"))
+                .expectNext(ep("ok"))
                 .expectError(AlternateEndingsException.ProposalTooLong.class)
                 .verify();
     }
@@ -77,11 +119,11 @@ class AlternateEndingsServiceTest {
         // exceeds the limit, proving length is counted in code points.
         String emoji = "😀";
         AlternateEndingsService service = service(
-                request -> Flux.just(ending(emoji.repeat(2)), ending(emoji.repeat(3))),
+                request -> Flux.just(ep(emoji.repeat(2)), ep(emoji.repeat(3))),
                 10, 3, Duration.ofSeconds(10));
 
         StepVerifier.create(service.generate(REQUEST))
-                .expectNext(ending(emoji.repeat(2)), ending(emoji.repeat(3)))
+                .expectNext(ep(emoji.repeat(2)), ep(emoji.repeat(3)))
                 .verifyComplete();
     }
 
@@ -89,7 +131,7 @@ class AlternateEndingsServiceTest {
     void failsWhenProposalExceedsLengthInCodePoints() {
         String emoji = "😀";
         AlternateEndingsService service = service(
-                request -> Flux.just(ending(emoji.repeat(4))),
+                request -> Flux.just(ep(emoji.repeat(4))),
                 10, 3, Duration.ofSeconds(10));
 
         StepVerifier.create(service.generate(REQUEST))
@@ -110,7 +152,7 @@ class AlternateEndingsServiceTest {
         // time keeps the test instant. The high count limit ensures the timeout,
         // not the count rule, ends the stream.
         StepVerifier.withVirtualTime(() -> service(
-                        request -> Flux.interval(Duration.ofMillis(100)).map(i -> ending("x" + i)),
+                        request -> Flux.interval(Duration.ofMillis(100)).map(i -> ep("x" + i)),
                         1_000, 100, Duration.ofMillis(500))
                         .generate(REQUEST))
                 .thenAwait(Duration.ofMillis(500))
@@ -137,11 +179,11 @@ class AlternateEndingsServiceTest {
         // The source finishes immediately; the deadline must be cancelled, so the
         // stream completes at once without waiting for (or firing) the 10s timeout.
         AlternateEndingsService service = service(
-                request -> Flux.just(ending("a"), ending("b")),
+                request -> Flux.just(ep("a"), ep("b")),
                 5, 100, Duration.ofSeconds(10));
 
         StepVerifier.create(service.generate(REQUEST))
-                .expectNext(ending("a"), ending("b"))
+                .expectNext(ep("a"), ep("b"))
                 .verifyComplete();
     }
 
@@ -187,11 +229,11 @@ class AlternateEndingsServiceTest {
         // further ("fallback") proposals appear after the error.
         IOException cause = new IOException("provider down mid-stream");
         AlternateEndingsService service = service(
-                request -> Flux.concat(Flux.just(ending("a")), Flux.error(cause)),
+                request -> Flux.concat(Flux.just(ep("a")), Flux.error(cause)),
                 5, 100, Duration.ofSeconds(10));
 
         StepVerifier.create(service.generate(REQUEST))
-                .expectNext(ending("a"))
+                .expectNext(ep("a"))
                 .expectError(AlternateEndingsException.SourceFailed.class)
                 .verify();
     }
@@ -209,12 +251,15 @@ class AlternateEndingsServiceTest {
             MockAlternateEndingsGenerator mock = new MockAlternateEndingsGenerator(3, interval);
             AlternateEndingsService service = service(mock, 5, 280, Duration.ofSeconds(10));
 
-            List<AlternateEnding> received = new CopyOnWriteArrayList<>();
+            List<GenerationEvent> received = new CopyOnWriteArrayList<>();
             Disposable subscription = service.generate(REQUEST).subscribe(received::add);
 
-            // First proposal is produced after one interval.
+            // Stage events are emitted synchronously (time=0); first proposal after one interval.
             scheduler.advanceTimeBy(interval);
-            assertThat(received).hasSize(1);
+            long endingCountAfterFirstInterval = received.stream()
+                    .filter(e -> e instanceof GenerationEvent.EndingProposed)
+                    .count();
+            assertThat(endingCountAfterFirstInterval).isEqualTo(1);
             assertThat(mock.emittedCount()).isEqualTo(1);
 
             // Cancel through the core; the source observes the cancellation.
@@ -224,7 +269,10 @@ class AlternateEndingsServiceTest {
             // Clock still active: move well past the next scheduled emissions
             // (at 300ms and 450ms). Nothing more is produced.
             scheduler.advanceTimeBy(interval.multipliedBy(5));
-            assertThat(received).hasSize(1);
+            long endingCountAfterCancel = received.stream()
+                    .filter(e -> e instanceof GenerationEvent.EndingProposed)
+                    .count();
+            assertThat(endingCountAfterCancel).isEqualTo(1);
             assertThat(mock.emittedCount()).isEqualTo(1);
         } finally {
             VirtualTimeScheduler.reset();

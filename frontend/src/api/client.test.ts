@@ -361,6 +361,7 @@ function makeCallbacks(): { callbacks: SseCallbacks; onProposal: ReturnType<type
   const onProposal = vi.fn();
   const onSseError = vi.fn();
   const onEnd = vi.fn();
+  // onStage is intentionally omitted to verify stage events are silently ignored without it.
   return { callbacks: { onProposal, onSseError, onEnd }, onProposal, onSseError, onEnd };
 }
 
@@ -496,6 +497,47 @@ describe("streamAlternateEndings", () => {
 
     await expect(streamAlternateEndings(7, callbacks, abort.signal))
       .rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("calls onStage with the stageName when a stage event arrives", async () => {
+    const { callbacks, onProposal, onEnd } = makeCallbacks();
+    const onStage = vi.fn();
+    callbacks.onStage = onStage;
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: sseBodyFrom([
+        { name: "stage", data: { stageName: "writer" } },
+        { name: "stage", data: { stageName: "critic" } },
+        { name: "proposal", data: { text: "Propozycja 1" } },
+      ]),
+    }));
+
+    await streamAlternateEndings(7, callbacks, new AbortController().signal);
+
+    expect(onStage).toHaveBeenCalledTimes(2);
+    expect(onStage).toHaveBeenNthCalledWith(1, "writer");
+    expect(onStage).toHaveBeenNthCalledWith(2, "critic");
+    expect(onProposal).toHaveBeenCalledWith("Propozycja 1");
+    expect(onEnd).toHaveBeenCalledOnce();
+  });
+
+  it("ignores stage events silently when onStage callback is not provided", async () => {
+    const { callbacks, onProposal, onEnd } = makeCallbacks();
+    // callbacks.onStage is undefined
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: sseBodyFrom([
+        { name: "stage", data: { stageName: "writer" } },
+        { name: "proposal", data: { text: "Propozycja 1" } },
+      ]),
+    }));
+
+    await streamAlternateEndings(7, callbacks, new AbortController().signal);
+
+    expect(onProposal).toHaveBeenCalledWith("Propozycja 1");
+    expect(onEnd).toHaveBeenCalledOnce();
   });
 
   it("does not reconnect after the stream ends — fetch is called exactly once", async () => {

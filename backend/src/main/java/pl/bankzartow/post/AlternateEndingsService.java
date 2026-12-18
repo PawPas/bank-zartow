@@ -4,8 +4,6 @@ import java.time.Duration;
 import java.util.Objects;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
-import reactor.core.publisher.SynchronousSink;
-import reactor.util.function.Tuple2;
 
 /**
  * Provider-neutral core of the alternate-endings feature. It wraps any
@@ -71,48 +69,46 @@ public class AlternateEndingsService {
         return source.writerPromptVersion();
     }
 
-    public Flux<AlternateEnding> generate(AlternateEndingsRequest request) {
+    public Flux<GenerationEvent> generate(AlternateEndingsRequest request) {
         Objects.requireNonNull(request, "request");
 
         // defer so that even a synchronous throw from source.generate (not just an
         // errored Flux) happens inside the reactive chain at subscription time and
         // is mapped to a domain error, instead of escaping this method directly.
-        Flux<AlternateEnding> ruled = Flux.defer(() -> source.generate(request))
-                // Map only source-origin errors; our own domain errors (added by
-                // the rules below) are introduced after this operator and keep
-                // their type. No fallback to another source.
-                .onErrorMap(error -> !(error instanceof AlternateEndingsException),
-                        AlternateEndingsException.SourceFailed::new)
-                .handle(this::enforceLength)
-                .index()
-                .handle(this::enforceCount);
+        // The int[] counter lives inside the defer closure so each subscription gets
+        // its own independent count. Only EndingProposed items count toward the limit;
+        // StageReached signals pass through unconditionally.
+        // onErrorMap is outside the defer so it also catches synchronous throws from
+        // source.generate (which Flux.defer converts to an error signal before the
+        // inner chain is assembled). Domain errors introduced by handle keep their type
+        // because all of them extend AlternateEndingsException (the predicate is false).
+        Flux<GenerationEvent> ruled = Flux.<GenerationEvent>defer(() -> {
+            int[] endingCount = {0};
+            return source.generate(request)
+                    .handle((event, sink) -> {
+                        if (event instanceof GenerationEvent.StageReached) {
+                            sink.next(event);
+                        } else if (event instanceof GenerationEvent.EndingProposed ep) {
+                            String text = ep.ending().text();
+                            int length = text.codePointCount(0, text.length());
+                            if (length > maxLength) {
+                                sink.error(new AlternateEndingsException.ProposalTooLong(length, maxLength));
+                                return;
+                            }
+                            if (endingCount[0] >= maxCount) {
+                                sink.error(new AlternateEndingsException.LimitExceeded(maxCount));
+                                return;
+                            }
+                            endingCount[0]++;
+                            sink.next(event);
+                        }
+                    });
+        })
+        .onErrorMap(error -> !(error instanceof AlternateEndingsException),
+                AlternateEndingsException.SourceFailed::new);
 
-        // Total deadline from subscription: a companion that stays silent and then
-        // errors after `timeout`. takeUntilOther relays source items until the
-        // companion signals, propagating the timeout error on the deadline; when
-        // the source finishes first the companion is cancelled, so an in-time
-        // stream never errors and nothing hangs.
-        Mono<AlternateEnding> deadline = Mono.delay(timeout)
+        Mono<GenerationEvent> deadline = Mono.delay(timeout)
                 .then(Mono.error(() -> new AlternateEndingsException.Timeout(timeout)));
         return ruled.takeUntilOther(deadline);
-    }
-
-    private void enforceLength(AlternateEnding ending, SynchronousSink<AlternateEnding> sink) {
-        String text = ending.text();
-        int length = text.codePointCount(0, text.length());
-        if (length > maxLength) {
-            sink.error(new AlternateEndingsException.ProposalTooLong(length, maxLength));
-        } else {
-            sink.next(ending);
-        }
-    }
-
-    private void enforceCount(Tuple2<Long, AlternateEnding> indexed,
-                              SynchronousSink<AlternateEnding> sink) {
-        if (indexed.getT1() >= maxCount) {
-            sink.error(new AlternateEndingsException.LimitExceeded(maxCount));
-        } else {
-            sink.next(indexed.getT2());
-        }
     }
 }

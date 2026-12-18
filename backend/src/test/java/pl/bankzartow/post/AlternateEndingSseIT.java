@@ -87,12 +87,17 @@ class AlternateEndingSseIT {
             }
         }
 
-        assertThat(events).hasSize(3);
-        assertThat(events.stream().map(SseEvent::name)).containsOnly("proposal");
-        for (SseEvent e : events) {
+        // Filter to proposal events only — the stream now also contains stage events.
+        List<SseEvent> proposalEvents = events.stream()
+                .filter(e -> "proposal".equals(e.name()))
+                .toList();
+        assertThat(proposalEvents).hasSize(3);
+        for (SseEvent e : proposalEvents) {
             String text = JsonPath.read(e.data(), "$.text");
             assertThat(text).isNotBlank();
         }
+        // Stage events must also be present in the stream.
+        assertThat(events.stream().anyMatch(e -> "stage".equals(e.name()))).isTrue();
     }
 
     @Test

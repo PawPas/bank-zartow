@@ -111,10 +111,14 @@ public class AlternateEndingSseController {
                 .contextWrite(ctx -> ctx.put("generationId", generationId)
                                         .put("ownerUserId", ownerUserId))
                 .subscribe(
-                        ending -> {
-                            sendProposal(emitter, ending, ownerUserId, joke.getId(), request.intro(),
-                                    generationId, writerModel, writerPromptVersion);
-                            candidateCount.incrementAndGet();
+                        event -> {
+                            if (event instanceof GenerationEvent.EndingProposed ep) {
+                                sendProposal(emitter, ep.ending(), ownerUserId, joke.getId(),
+                                        request.intro(), generationId, writerModel, writerPromptVersion);
+                                candidateCount.incrementAndGet();
+                            } else if (event instanceof GenerationEvent.StageReached sr) {
+                                sendStage(emitter, sr.stageName());
+                            }
                         },
                         error -> {
                             recordTelemetry(generationId, writerModel, ownerUserId,
@@ -158,6 +162,16 @@ public class AlternateEndingSseController {
         String intro = content.substring(0, utf16Offset);
         String originalEnding = content.substring(utf16Offset);
         return new AlternateEndingsRequest(intro, originalEnding);
+    }
+
+    private static void sendStage(SseEmitter emitter, String stageName) {
+        try {
+            emitter.send(SseEmitter.event()
+                    .name("stage")
+                    .data(new AlternateEndingStageEvent(stageName), MediaType.APPLICATION_JSON));
+        } catch (IOException | IllegalStateException e) {
+            // Client disconnected; onCompletion fires and cancels the subscription.
+        }
     }
 
     private static void sendHeartbeat(SseEmitter emitter) {

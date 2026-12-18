@@ -16,22 +16,25 @@ class MockAlternateEndingsGeneratorTest {
             new AlternateEndingsRequest("Wprowadzenie", "Oryginalna puenta");
     private static final Duration INTERVAL = Duration.ofMillis(150);
 
-    private static AlternateEnding ending(int index) {
-        return new AlternateEnding(
-                "Wariant %d dla puenty: %s".formatted(index, REQUEST.originalEnding()));
+    private static GenerationEvent.EndingProposed ep(int index) {
+        return new GenerationEvent.EndingProposed(new AlternateEnding(
+                "Wariant %d dla puenty: %s".formatted(index, REQUEST.originalEnding())));
     }
 
     @Test
-    void emitsDeterministicProposalsWithoutApiKeyOrNetwork() {
+    void emitsTwoStageSignalsBeforeProposals() {
         MockAlternateEndingsGenerator mock = new MockAlternateEndingsGenerator(3, INTERVAL);
 
         StepVerifier.withVirtualTime(() -> mock.generate(REQUEST))
+                // Stage signals are emitted synchronously before the first delayed proposal.
+                .expectNext(new GenerationEvent.StageReached("writer"))
+                .expectNext(new GenerationEvent.StageReached("critic"))
                 .thenAwait(INTERVAL)
-                .expectNext(ending(1))
+                .expectNext(ep(1))
                 .thenAwait(INTERVAL)
-                .expectNext(ending(2))
+                .expectNext(ep(2))
                 .thenAwait(INTERVAL)
-                .expectNext(ending(3))
+                .expectNext(ep(3))
                 .verifyComplete();
 
         assertThat(mock.emittedCount()).isEqualTo(3);
