@@ -2,7 +2,7 @@
 id: T-056
 epic: E-EV
 title: Telemetria pojedynczych wywołań LLM (bez treści)
-status: todo
+status: done
 depends_on: [T-055]
 manual_review: true
 ---

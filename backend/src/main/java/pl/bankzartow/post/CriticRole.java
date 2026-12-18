@@ -62,11 +62,11 @@ class CriticRole {
             + "Analiza wstępna jest materiałem pomocniczym — jeśli jest błędna lub nietrafna, zignoruj ją i oceniaj na podstawie wstępu i puenty.";
 
     private final LlmClient client;
-    private final String systemPromptText;
+    private final PromptLoader.PromptText promptText;
 
     CriticRole(LlmClient client, PromptLoader promptLoader) {
         this.client = Objects.requireNonNull(client, "client");
-        this.systemPromptText = promptLoader.load("critic").content();
+        this.promptText = promptLoader.load("critic");
     }
 
     Mono<CriticResponse> evaluate(AlternateEndingsRequest request,
@@ -93,7 +93,8 @@ class CriticRole {
                 // Serialization of analysis unexpectedly failed — proceed without it
             }
         }
-        return client.call(systemPromptText, sb.toString(), MAX_TOKENS, THINKING)
+        return client.call("critic", promptText.version(), promptText.content(), sb.toString(),
+                        MAX_TOKENS, THINKING)
                 .map(CriticRole::parseResponse);
     }
 

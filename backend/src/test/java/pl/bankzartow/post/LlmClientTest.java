@@ -5,6 +5,7 @@ import okhttp3.mockwebserver.MockWebServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.test.StepVerifier;
 
@@ -32,7 +33,8 @@ class LlmClientTest {
         WebClient webClient = WebClient.builder()
                 .baseUrl("http://localhost:" + server.getPort())
                 .build();
-        client = new LlmClient(webClient, API_KEY, MODEL, API_VERSION);
+        LlmCallTelemetryService noOpTelemetry = Mockito.mock(LlmCallTelemetryService.class);
+        client = new LlmClient(webClient, API_KEY, MODEL, API_VERSION, noOpTelemetry);
     }
 
     @AfterEach
@@ -61,7 +63,7 @@ class LlmClientTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody(anthropicResponse("Hello from LLM")));
 
-        StepVerifier.create(client.call("system", "user", 1000, LlmClient.ThinkingConfig.disabled()))
+        StepVerifier.create(client.call("writer", "writer/v1", "system", "user", 1000, LlmClient.ThinkingConfig.disabled()))
                 .expectNext("Hello from LLM")
                 .verifyComplete();
     }
@@ -73,7 +75,7 @@ class LlmClientTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody(anthropicResponse("ok")));
 
-        StepVerifier.create(client.call("sys", "usr", 500, LlmClient.ThinkingConfig.disabled()))
+        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 500, LlmClient.ThinkingConfig.disabled()))
                 .expectNextCount(1)
                 .verifyComplete();
 
@@ -91,7 +93,7 @@ class LlmClientTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody(anthropicResponse("ok")));
 
-        StepVerifier.create(client.call("sys", "usr", 500, LlmClient.ThinkingConfig.disabled()))
+        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 500, LlmClient.ThinkingConfig.disabled()))
                 .expectNextCount(1)
                 .verifyComplete();
 
@@ -108,7 +110,7 @@ class LlmClientTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody(anthropicResponse("ok")));
 
-        StepVerifier.create(client.call("sys", "usr", 8000, LlmClient.ThinkingConfig.highEffort()))
+        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 8000, LlmClient.ThinkingConfig.highEffort()))
                 .expectNextCount(1)
                 .verifyComplete();
 
@@ -126,7 +128,7 @@ class LlmClientTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody(anthropicResponse("ok")));
 
-        StepVerifier.create(client.call("sys", "usr", 4000, LlmClient.ThinkingConfig.disabled()))
+        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 4000, LlmClient.ThinkingConfig.disabled()))
                 .expectNextCount(1)
                 .verifyComplete();
 
@@ -145,7 +147,7 @@ class LlmClientTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody("{\"error\":{\"type\":\"rate_limit_error\"}}"));
 
-        StepVerifier.create(client.call("sys", "usr", 1000, LlmClient.ThinkingConfig.disabled()))
+        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 1000, LlmClient.ThinkingConfig.disabled()))
                 .expectErrorMatches(e -> e instanceof LlmClient.LlmCallException)
                 .verify();
     }
@@ -157,7 +159,7 @@ class LlmClientTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody("{\"error\":{\"type\":\"invalid_request_error\"}}"));
 
-        StepVerifier.create(client.call("sys", "usr", 1000, LlmClient.ThinkingConfig.disabled()))
+        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 1000, LlmClient.ThinkingConfig.disabled()))
                 .expectErrorMatches(e -> e instanceof LlmClient.LlmCallException)
                 .verify();
     }
@@ -169,7 +171,7 @@ class LlmClientTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody("NOT_VALID_JSON_AT_ALL"));
 
-        StepVerifier.create(client.call("sys", "usr", 1000, LlmClient.ThinkingConfig.disabled()))
+        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 1000, LlmClient.ThinkingConfig.disabled()))
                 .expectErrorMatches(e -> e instanceof LlmClient.LlmCallException)
                 .verify();
     }
@@ -185,7 +187,7 @@ class LlmClientTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody(responseWithMaxTokens));
 
-        StepVerifier.create(client.call("sys", "usr", 1000, LlmClient.ThinkingConfig.disabled()))
+        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 1000, LlmClient.ThinkingConfig.disabled()))
                 .expectErrorMatches(e -> e instanceof LlmClient.LlmCallException
                         && e.getMessage().contains("stop_reason"))
                 .verify();
@@ -202,7 +204,7 @@ class LlmClientTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody(responseNoText));
 
-        StepVerifier.create(client.call("sys", "usr", 1000, LlmClient.ThinkingConfig.disabled()))
+        StepVerifier.create(client.call("writer", "writer/v1", "sys", "usr", 1000, LlmClient.ThinkingConfig.disabled()))
                 .expectErrorMatches(e -> e instanceof LlmClient.LlmCallException
                         && e.getMessage().contains("No text content"))
                 .verify();
@@ -218,9 +220,11 @@ class LlmClientTest {
         WebClient failingWebClient = WebClient.builder()
                 .baseUrl("http://localhost:" + port)
                 .build();
-        LlmClient failingClient = new LlmClient(failingWebClient, "SECRET_KEY", MODEL, API_VERSION);
+        LlmClient failingClient = new LlmClient(failingWebClient, "SECRET_KEY", MODEL, API_VERSION,
+                Mockito.mock(LlmCallTelemetryService.class));
 
-        StepVerifier.create(failingClient.call("sys", "usr", 1000, LlmClient.ThinkingConfig.disabled()))
+        StepVerifier.create(failingClient.call("writer", "writer/v1", "sys", "usr", 1000,
+                        LlmClient.ThinkingConfig.disabled()))
                 .consumeErrorWith(error -> {
                     assertThat(error).isInstanceOf(LlmClient.LlmCallException.class);
                     // Verify the exception chain does not contain the API key
@@ -246,7 +250,8 @@ class LlmClientTest {
                 .baseUrl("http://localhost:" + server.getPort())
                 .build();
         LlmClient fastTimeoutClient =
-                new LlmClient(webClient, API_KEY, MODEL, API_VERSION, shortTimeout);
+                new LlmClient(webClient, API_KEY, MODEL, API_VERSION, shortTimeout,
+                        Mockito.mock(LlmCallTelemetryService.class));
 
         server.enqueue(new MockResponse()
                 .setBodyDelay(2, java.util.concurrent.TimeUnit.SECONDS)
@@ -254,7 +259,7 @@ class LlmClientTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody(anthropicResponse("delayed")));
 
-        StepVerifier.create(fastTimeoutClient.call("sys", "usr", 1000,
+        StepVerifier.create(fastTimeoutClient.call("writer", "writer/v1", "sys", "usr", 1000,
                         LlmClient.ThinkingConfig.disabled()))
                 .expectError()
                 .verify(java.time.Duration.ofSeconds(5));

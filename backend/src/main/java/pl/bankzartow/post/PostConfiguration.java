@@ -40,7 +40,8 @@ public class PostConfiguration {
     AlternateEndingsGenerator jokeOrchestrator(
             AnthropicProperties properties,
             PipelineProperties pipelineProperties,
-            @Value("${ANTHROPIC_API_KEY:#{null}}") String apiKey) {
+            @Value("${ANTHROPIC_API_KEY:#{null}}") String apiKey,
+            LlmCallTelemetryService llmCallTelemetryService) {
         if (apiKey == null || apiKey.isBlank()) {
             throw new IllegalStateException(
                     "app.post.anthropic.enabled=true but ANTHROPIC_API_KEY is not set; "
@@ -51,10 +52,11 @@ public class PostConfiguration {
                 .baseUrl(properties.baseUrl())
                 .build();
         LlmClient writerClient = new LlmClient(webClient, apiKey, properties.writerModel(),
-                properties.apiVersion(), Duration.ofSeconds(60));
-        LlmClient mainClient = new LlmClient(webClient, apiKey, properties.model(), properties.apiVersion());
+                properties.apiVersion(), Duration.ofSeconds(60), llmCallTelemetryService);
+        LlmClient mainClient = new LlmClient(webClient, apiKey, properties.model(),
+                properties.apiVersion(), LlmClient.DEFAULT_PER_CALL_TIMEOUT, llmCallTelemetryService);
         LlmClient analyzerClient = new LlmClient(webClient, apiKey, properties.model(),
-                properties.apiVersion(), Duration.ofSeconds(15));
+                properties.apiVersion(), Duration.ofSeconds(15), llmCallTelemetryService);
         return new JokeOrchestrator(writerClient, mainClient, analyzerClient,
                 pipelineProperties.analyzerEnabled(), pipelineProperties.criticEnabled(),
                 pipelineProperties.doctorEnabled(), promptLoader);

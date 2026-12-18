@@ -186,16 +186,17 @@ class JokeAnalyzerRole {
             + " (pole expectedAnswerType jest opcjonalne – pomiń je, jeżeli nie dotyczy)";
 
     private final LlmClient client;
-    private final String systemPromptText;
+    private final PromptLoader.PromptText promptText;
 
     JokeAnalyzerRole(LlmClient client, PromptLoader promptLoader) {
         this.client = Objects.requireNonNull(client, "client");
-        this.systemPromptText = promptLoader.load("analyzer").content();
+        this.promptText = promptLoader.load("analyzer");
     }
 
     Mono<JokeAnalysis> analyze(AlternateEndingsRequest request) {
         String userMessage = "Wstęp żartu: " + request.intro();
-        return client.call(systemPromptText, userMessage, MAX_TOKENS, THINKING)
+        return client.call("analyzer", promptText.version(), promptText.content(), userMessage,
+                        MAX_TOKENS, THINKING)
                 .map(JokeAnalyzerRole::parseResponse);
     }
 

@@ -98,6 +98,8 @@ public class AlternateEndingSseController {
         SseEmitter emitter = new SseEmitter(0L); // timeout managed by AlternateEndingsService
 
         Disposable subscription = alternateEndingsService.generate(request)
+                .contextWrite(ctx -> ctx.put("generationId", generationId)
+                                        .put("ownerUserId", ownerUserId))
                 .subscribe(
                         ending -> {
                             sendProposal(emitter, ending, ownerUserId, joke.getId(), request.intro(),

@@ -39,7 +39,7 @@ class PostConfigurationTest {
     void anthropicEnabledWithNullKeyThrowsIllegalStateException() {
         AnthropicProperties anthropicProps = new AnthropicProperties(
                 true, "claude-haiku-5-5", "claude-opus-5-5", "https://api.anthropic.com", "2023-06-01");
-        assertThatThrownBy(() -> configuration.jokeOrchestrator(anthropicProps, ALL_ENABLED, null))
+        assertThatThrownBy(() -> configuration.jokeOrchestrator(anthropicProps, ALL_ENABLED, null, null))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("ANTHROPIC_API_KEY");
     }
@@ -48,7 +48,7 @@ class PostConfigurationTest {
     void anthropicEnabledWithBlankKeyThrowsIllegalStateException() {
         AnthropicProperties anthropicProps = new AnthropicProperties(
                 true, "claude-haiku-5-5", "claude-opus-5-5", "https://api.anthropic.com", "2023-06-01");
-        assertThatThrownBy(() -> configuration.jokeOrchestrator(anthropicProps, ALL_ENABLED, "   "))
+        assertThatThrownBy(() -> configuration.jokeOrchestrator(anthropicProps, ALL_ENABLED, "   ", null))
                 .isInstanceOf(IllegalStateException.class);
     }
 
@@ -56,8 +56,9 @@ class PostConfigurationTest {
     void anthropicEnabledWithValidKeyRegistersJokeOrchestrator() {
         AnthropicProperties anthropicProps = new AnthropicProperties(
                 true, "claude-haiku-5-5", "claude-opus-5-5", "https://api.anthropic.com", "2023-06-01");
+        LlmCallTelemetryService mockTelemetry = org.mockito.Mockito.mock(LlmCallTelemetryService.class);
         AlternateEndingsGenerator result = configuration.jokeOrchestrator(
-                anthropicProps, ALL_ENABLED, "test-api-key");
+                anthropicProps, ALL_ENABLED, "test-api-key", mockTelemetry);
         assertThat(result).isInstanceOf(JokeOrchestrator.class);
     }
 
@@ -79,6 +80,8 @@ class PostConfigurationTest {
     void springContextRegistersExactlyOneJokeOrchestratorWhenEnabledWithKey() {
         new ApplicationContextRunner()
                 .withUserConfiguration(PostConfiguration.class)
+                .withBean(LlmCallTelemetryService.class,
+                        () -> org.mockito.Mockito.mock(LlmCallTelemetryService.class))
                 .withPropertyValues(
                         "app.post.anthropic.enabled=true",
                         "app.post.anthropic.base-url=http://localhost:0",
@@ -94,6 +97,8 @@ class PostConfigurationTest {
     void springContextFailsWhenAnthropicEnabledAndKeyEmpty() {
         new ApplicationContextRunner()
                 .withUserConfiguration(PostConfiguration.class)
+                .withBean(LlmCallTelemetryService.class,
+                        () -> org.mockito.Mockito.mock(LlmCallTelemetryService.class))
                 .withPropertyValues(
                         "app.post.anthropic.enabled=true",
                         "ANTHROPIC_API_KEY=")
@@ -111,6 +116,8 @@ class PostConfigurationTest {
     void springContextFailsWhenAnthropicEnabledAndKeyWhitespace() {
         new ApplicationContextRunner()
                 .withUserConfiguration(PostConfiguration.class)
+                .withBean(LlmCallTelemetryService.class,
+                        () -> org.mockito.Mockito.mock(LlmCallTelemetryService.class))
                 .withPropertyValues(
                         "app.post.anthropic.enabled=true",
                         "ANTHROPIC_API_KEY=   ")
@@ -129,6 +136,8 @@ class PostConfigurationTest {
                 "ANTHROPIC_API_KEY is set in environment — skipping absent-key test");
         new ApplicationContextRunner()
                 .withUserConfiguration(PostConfiguration.class)
+                .withBean(LlmCallTelemetryService.class,
+                        () -> org.mockito.Mockito.mock(LlmCallTelemetryService.class))
                 .withPropertyValues(
                         "app.post.anthropic.enabled=true",
                         "app.post.anthropic.base-url=http://localhost:0")
