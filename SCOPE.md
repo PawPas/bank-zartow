@@ -1,7 +1,8 @@
 # SCOPE: Bank żartów (pilot)
 
 Status: **do zatwierdzenia** (bramka 1)
-Wersja: 0.6, 2026-12-13 (dodano epik E-AR wg briefu właściciela `docs/bank-zartow-brief-v1.1-single-user.txt`, zweryfikowanego wobec kodu przez niezależną analizę Opusa; decyzje D-AR-1..6 podjęte przez właściciela 2026-12-13, zapis wykonany mechanicznie na jego zlecenie)
+Wersja: 0.7, 2026-12-17 (dodano epiki E-EV, E-MP, E-WR, E-FL, E-TR, E-PU, E-AS, E-FB (turniejowy pipeline puent), zmieniono kryterium anulowania w E-RX i rozstrzygnięto D3; decyzje D-TP-1..8 podjęte przez właściciela 2026-12-17, zapis wykonany mechanicznie na jego zlecenie)
+Wersja poprzednia: 0.6, 2026-12-13 (dodano epik E-AR wg briefu właściciela `docs/bank-zartow-brief-v1.1-single-user.txt`, zweryfikowanego wobec kodu przez niezależną analizę Opusa; decyzje D-AR-1..6 podjęte przez właściciela 2026-12-13, zapis wykonany mechanicznie na jego zlecenie)
 Wersja poprzednia: 0.5, 2026-11-28 (dodano epik E-ML wg zaakceptowanej propozycji `docs/MAGIC-LINK-SCOPE-PROPOSAL.md`; decyzja właściciela D-ML1 z 2026-11-28, zapis wykonany mechanicznie na jego zlecenie)
 Wersja poprzednia: 0.4, 2026-11-02 (dodano epik E-RX jako rozszerzenie E2, autoryzowane przez właściciela)
 
@@ -129,6 +130,12 @@ Kryteria akceptacji:
 - testy obejmują anulowanie, timeout, limity i błędy, a ścieżka testowa jest niezależna od realnego dostawcy (mock/zaślepka)
 - realny adapter dostawcy powstaje dopiero po rekomendacji `go` ze spike'u i osobnym zatwierdzeniu właściciela; brak automatycznego fallbacku na płatne API
 
+Zmiana (zatwierdzona przez właściciela 2026-12-17, decyzja D-TP-5; zastępuje kryterium „rozłączenie klienta anuluje generowanie” oraz regułę anulowania przy rozłączeniu z zakresu):
+- rozłączenie klienta nie przerywa generowania; generacja kończy się na serwerze, a wynik jest
+  dostępny po ponownym połączeniu (task T-068); do merge T-068 obowiązuje dotychczasowe zachowanie
+- timeout i błąd nadal są zgłaszane, nie przemilczane; brak automatycznego fallbacku na innego
+  dostawcę pozostaje bez zmian
+
 ### Epik E-ML: logowanie magic linkiem (rozszerzenie decyzji D2)
 
 Logowanie jedynego użytkownika bez hasła na telefonie: formularz z adresem e-mail,
@@ -201,6 +208,80 @@ kodu — nowe tabele `joke_candidate`/`joke_comparison`/`user_joke_rating`, nowy
 humorystyczny, E5-E7 briefu) i Etap 3 (platforma ogólnopolska, E8-E11 briefu) są poza
 zakresem obecnego planowania.
 
+### Epiki E-EV, E-MP, E-WR, E-FL, E-TR, E-PU, E-AS, E-FB: turniejowy pipeline puent
+
+Rozbudowa pipeline'u generowania puent (moduł `post`) i Areny: szeroka generacja, selekcja przez
+porównania parami i pętla z głosami właściciela. Realizują je taski T-055..T-091. Dotychczasowy
+pipeline (Analyzer → Writer → Critic → Doctor) zostaje jako tryb `classic` i jest domyślny do
+osobnej decyzji właściciela.
+
+Decyzje właściciela obowiązujące te epiki (2026-12-17):
+- D-TP-1: dodatkowi dostawcy to OpenAI i Google Gemini; każdy realny adapter dopiero po spike'u
+  go/no-go (T-064) i zgodzie właściciela; brak automatycznego fallbacku pozostaje.
+- D-TP-2: limit kosztu 100 USD miesięcznie na wszystkie wywołania LLM; po przekroczeniu nowa
+  generacja nie startuje.
+- D-TP-3: embeddingi liczone w pamięci na czas generacji; bez bazy wektorowej i bez pgvector.
+- D-TP-4: telemetria wywołań LLM we własnej tabeli, bez treści promptów, odpowiedzi i żartów.
+- D-TP-5: rozłączenie klienta nie przerywa generowania (zmiana kryterium E-RX).
+- D-TP-6: własny port LLM wydzielony z istniejącego klienta; bez Spring AI.
+- D-TP-7: limit czasu jednej generacji 240 s.
+- D-TP-8: parametry startowe trybu turniejowego (6 scenarzystów po 8 puent, przesiew do 16,
+  4 rundy, 2 sędziów, punch-up 4 finalistów) są konfiguracją do strojenia na pomiarach.
+- D-TP-9: awarię pojedynczego wywołania zgłasza adapter (błąd wywołania), a o wyniku całego
+  etapu decyduje orkiestrator. Do progu K użytecznych odpowiedzi wliczają się tylko autorzy
+  z co najmniej jedną poprawną puentą; timeouty i błędy wywołań się nie liczą. Przy K = 2:
+  dwie użyteczne puenty i jeden timeout to sukces etapu, a jedna użyteczna puenta i dwa
+  timeouty kończą etap błędem. W obu przypadkach obowiązuje zakaz automatycznej zmiany
+  dostawcy (brak fallbacku) — orkiestrator nie podstawia innego dostawcy po błędzie.
+
+Epik E-EV, pomiar jakości (T-055..T-057, T-059..T-061):
+- zakres: prompty ról w plikach z wersją, telemetria każdego wywołania LLM, strażnik miesięcznego
+  budżetu, zestaw ewaluacyjny z głosów Areny, harness zgodności sędziego, ślepe porównanie
+  konfiguracji
+- kryterium: dla dwóch konfiguracji pipeline'u da się podać odsetek wygranych w głosach
+  właściciela i koszt w tokenach
+
+Epik E-MP, wielu dostawców (T-062..T-066):
+- zakres: port LLM, dostawca i model per rola w konfiguracji, spike i adaptery OpenAI oraz Gemini
+- kryterium: rolę przełącza się na innego dostawcę samą konfiguracją; awaria wywołania dostawcy
+  jest zgłaszana przez adapter, a orkiestrator kończy etap błędem, gdy nie zebrał progu K
+  użytecznych odpowiedzi (patrz D-TP-9); zakaz automatycznej zmiany dostawcy obowiązuje
+
+Epik E-WR, pokój scenarzystów (T-069..T-073):
+- zakres: czarna lista oczywistych puent, Writer z mechanizmem komediowym, równolegli scenarzyści,
+  robocza tabela kandydatów, tryb `wide`
+- kryterium: jedna generacja daje konfigurowalną pulę kandydatów; do `joke_candidate` trafia
+  wyłącznie wynik końcowy
+
+Epik E-FL, filtr i różnorodność (T-074..T-076, T-082):
+- zakres: filtr deterministyczny, embeddingi w pamięci, klastrowanie, reprezentanci klastrów
+- kryterium: pierwsze trzy puenty wyniku pochodzą z różnych klastrów, gdy istnieją co najmniej trzy
+
+Epik E-TR, turniej sędziów (T-077..T-081, T-083):
+- zakres: rola sędziego porównującego pary, osobna historia meczów AI, ranking Bradley-Terry,
+  Critic jako przesiew, orkiestracja turnieju, tryb `tournament`
+- kryterium: panel sędziów ma na zestawie ewaluacyjnym wyższą zgodność z głosami właściciela niż
+  Critic; Elo Areny i głosy właściciela pozostają bez zmian
+
+Epik E-PU, punch-up i zimne czytanie (T-084..T-086):
+- zakres: poprawki finalistów, mecze wariant kontra oryginał, odrzucanie puent wymagających
+  wyjaśnienia
+- kryterium: wariant zastępuje oryginał wyłącznie wynikiem meczów
+
+Epik E-AS, postęp i praca w tle (T-067, T-068, T-087, T-088):
+- zakres: zdarzenia etapów w SSE, generacja kończona na serwerze, wynik wstępny, UI w JokeDetails
+- kryterium: użytkownik widzi etap, dostaje wynik wstępny przed turniejem i po powrocie na ekran
+  widzi trwającą albo zakończoną generację
+
+Epik E-FB, pętla z głosami z Areny (T-058, T-089..T-091; pokrywa E5 i E6 briefu):
+- zakres: tryb `ARENA_PUNCHLINES`, dobór par, najlepiej oceniane puenty jako przykłady dla
+  scenarzystów, dobór panelu sędziów z danych
+- kryterium: głosy właściciela wpływają na przykłady dla scenarzystów i na skład panelu sędziów;
+  zmianę panelu zatwierdza właściciel
+
+Poza zakresem tych epików: trenowanie własnego modelu oceniającego, profil humorystyczny
+(E7 briefu), baza wektorowa, zewnętrzne narzędzia obserwowalności otrzymujące treść żartów.
+
 ## 5. Poza zakresem
 
 - wielu użytkowników, role, rejestracja
@@ -233,6 +314,18 @@ par) i T-045 (odczyt rankingu), na końcu T-046/T-047 (UI), T-048 (telemetria),
 T-049 (retencja — wymaga D-AR-5) i T-050 (domknięcie testów regresji). Dopisanie
 tasków E-AR nie autoryzuje żadnych zmian w pozostałych epikach.
 
+Epiki turniejowego pipeline'u (E-EV, E-MP, E-WR, E-FL, E-TR, E-PU, E-AS, E-FB) zależą od
+modułów `post` i `arena`, a nie od E1–E3. Numeracja T-055..T-091 jest kolejnością wykonania:
+pomiar, budżet i Arena puent (T-055..T-061), dostawcy (T-062..T-066), postęp i praca w tle
+(T-067, T-068), pokój scenarzystów (T-069..T-073), filtr i klastry (T-074..T-076), turniej
+(T-077..T-083), punch-up (T-084..T-086), szybki wynik i UI (T-087, T-088), pętla z głosami
+(T-089..T-091). T-065 i T-066 czekają na wynik `go` z T-064. Sama numeracja nie wystarcza:
+reguła wyboru z `tasks/README.md` bierze najniższy dostępny numer, więc zależności twarde
+są zapisane w `depends_on` odpowiednich tasków. W szczególności T-059 i eksperyment T-061
+wymagają obu trybów Areny z T-058, T-073 wymaga etykiety konfiguracji z T-061, T-081 wymaga
+zdarzeń etapu z T-067, a T-090 wymaga rankingu puent z T-058. Dopisanie tych tasków nie
+autoryzuje żadnych zmian w pozostałych epikach.
+
 ## 7. Decyzje do podjęcia przy zatwierdzeniu
 
 - **D1. Format plansz.** Rozstrzygnięte: 1080 × 1350 px (pion 4:5).
@@ -243,7 +336,7 @@ tasków E-AR nie autoryzuje żadnych zmian w pozostałych epikach.
   działającym magic linku to osobna decyzja właściciela (D-ML5 w
   `docs/EPIC-MAGIC-LINK.md`); do jej podjęcia hasło i fail-closed start pozostają
   bez zmian.
-- **D3. Dostawca AI dla przycisku w edytorze.** Do wskazania, wraz z miesięcznym limitem kosztu.
+- **D3. Dostawca AI dla przycisku w edytorze.** Rozstrzygnięte 2026-12-17: Anthropic oraz, po spike'u go/no-go (T-064) i zgodzie właściciela, OpenAI i Google Gemini; limit 100 USD miesięcznie na wszystkie wywołania LLM, egzekwowany przez strażnika budżetu (T-057).
 - **D4. Wygląd szablonów.** Rozstrzygnięte: jasne tło, jeden krój pisma, bez grafik i bez wariantu ciemnego w pilocie.
 
 ## 8. Zasady dla agentów
