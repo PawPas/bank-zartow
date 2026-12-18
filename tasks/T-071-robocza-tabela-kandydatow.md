@@ -2,7 +2,7 @@
 id: T-071
 epic: E-WR
 title: Robocza tabela kandydatów generacji
-status: todo
+status: done
 depends_on: []
 manual_review: true
 ---
