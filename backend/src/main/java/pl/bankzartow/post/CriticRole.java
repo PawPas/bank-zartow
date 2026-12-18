@@ -61,10 +61,10 @@ class CriticRole {
             + "Zwróć wyłącznie dane zgodne ze schematem JSON.\n"
             + "Analiza wstępna jest materiałem pomocniczym — jeśli jest błędna lub nietrafna, zignoruj ją i oceniaj na podstawie wstępu i puenty.";
 
-    private final LlmClient client;
+    private final LlmPort client;
     private final PromptLoader.PromptText promptText;
 
-    CriticRole(LlmClient client, PromptLoader promptLoader) {
+    CriticRole(LlmPort client, PromptLoader promptLoader) {
         this.client = Objects.requireNonNull(client, "client");
         this.promptText = promptLoader.load("critic");
     }

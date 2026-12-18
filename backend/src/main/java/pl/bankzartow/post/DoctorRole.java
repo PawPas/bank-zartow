@@ -23,10 +23,10 @@ class DoctorRole {
             + "Jeżeli żart nie rokuje, zwróć status DISCARD.\n"
             + "Zwróć wyłącznie dane zgodne ze schematem JSON.";
 
-    private final LlmClient client;
+    private final LlmPort client;
     private final PromptLoader.PromptText promptText;
 
-    DoctorRole(LlmClient client, PromptLoader promptLoader) {
+    DoctorRole(LlmPort client, PromptLoader promptLoader) {
         this.client = Objects.requireNonNull(client, "client");
         this.promptText = promptLoader.load("doctor");
     }

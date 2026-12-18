@@ -27,10 +27,10 @@ class WriterRole {
             + "Dla każdej zwróconej propozycji podaj w polu technique krótką nazwę zastosowanego mechanizmu komediowego oraz oceń w polu selfScore (skala 1-10) jej potencjał rozbawienia odbiorcy - to kryterium, którego użyłeś przy wyborze maksymalnie trzech najlepszych pomysłów.\n"
             + "Zwróć wynik zgodny ze schematem JSON. Bez komentarzy i dodatkowego formatowania.";
 
-    private final LlmClient client;
+    private final LlmPort client;
     private final PromptLoader.PromptText promptText;
 
-    WriterRole(LlmClient client, PromptLoader promptLoader) {
+    WriterRole(LlmPort client, PromptLoader promptLoader) {
         this.client = Objects.requireNonNull(client, "client");
         this.promptText = promptLoader.load("writer");
     }

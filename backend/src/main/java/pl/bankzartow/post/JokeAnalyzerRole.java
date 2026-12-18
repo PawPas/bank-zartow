@@ -192,10 +192,10 @@ class JokeAnalyzerRole {
             + "\"predictableEndings\":[\"...\"]}"
             + " (pola expectedAnswerType i predictableEndings są opcjonalne – pomiń je, jeżeli nie dotyczą)";
 
-    private final LlmClient client;
+    private final LlmPort client;
     private final PromptLoader.PromptText promptText;
 
-    JokeAnalyzerRole(LlmClient client, PromptLoader promptLoader) {
+    JokeAnalyzerRole(LlmPort client, PromptLoader promptLoader) {
         this.client = Objects.requireNonNull(client, "client");
         this.promptText = promptLoader.load("analyzer");
     }

@@ -31,7 +31,7 @@ import java.util.Objects;
  * Context (set by the SSE controller via contextWrite); both are nullable (null outside
  * of a generation request, e.g. in direct tests).
  */
-class LlmClient {
+class LlmClient implements LlmPort {
 
     private static final Logger log = LoggerFactory.getLogger(LlmClient.class);
     private static final String API_PATH = "/v1/messages";
@@ -68,11 +68,18 @@ class LlmClient {
         this.telemetryService = Objects.requireNonNull(telemetryService, "telemetryService");
     }
 
-    String modelName() {
+    @Override
+    public String modelName() {
         return model;
     }
 
-    Mono<String> call(String role, String promptVersion,
+    @Override
+    public String provider() {
+        return "anthropic";
+    }
+
+    @Override
+    public Mono<String> call(String role, String promptVersion,
                       String systemPrompt, String userMessage,
                       int maxTokens, ThinkingConfig thinking) {
         Objects.requireNonNull(role, "role");
