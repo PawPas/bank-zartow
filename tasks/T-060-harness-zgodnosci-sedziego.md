@@ -2,7 +2,7 @@
 id: T-060
 epic: E-EV
 title: Harness zgodności sędziego z głosami właściciela (make eval)
-status: todo
+status: done
 depends_on: [T-059]
 manual_review: false
 ---
@@ -21,10 +21,10 @@ Każdą rolę oceniającą trzeba móc zmierzyć: jak często wskazuje tę samą
 - Automatyczna zmiana konfiguracji na podstawie wyniku.
 
 ## Kryteria akceptacji
-- [ ] raport podaje liczbę par, odsetek zgodności z głosami właściciela i koszt w tokenach
-- [ ] kolejność A/B jest losowana dla każdej pary
-- [ ] obecny Critic daje się uruchomić jako punkt odniesienia
-- [ ] komenda nie jest częścią `make test`, `make test-fast` ani CI i wymaga jawnie podanego klucza
+- [x] raport podaje liczbę par, odsetek zgodności z głosami właściciela i koszt w tokenach
+- [x] kolejność A/B jest losowana dla każdej pary
+- [x] obecny Critic daje się uruchomić jako punkt odniesienia
+- [x] komenda nie jest częścią `make test`, `make test-fast` ani CI i wymaga jawnie podanego klucza
 
 ## Testy
 Testy jednostkowe liczenia zgodności i losowania kolejności na zamockowanym oceniającym; bez realnych wywołań.
