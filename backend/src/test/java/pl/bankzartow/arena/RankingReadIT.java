@@ -40,7 +40,11 @@ class RankingReadIT {
     private int port;
 
     @Autowired
+    private ArenaDuelRepository arenaDuelRepository;
+    @Autowired
     private JokeCandidateRepository candidateRepository;
+    @Autowired
+    private JokeComparisonRepository comparisonRepository;
     @Autowired
     private UserJokeRatingRepository ratingRepository;
     @Autowired
@@ -58,6 +62,8 @@ class RankingReadIT {
     @BeforeEach
     void clearData() {
         ratingRepository.deleteAll();
+        comparisonRepository.deleteAll();
+        arenaDuelRepository.deleteAll();
         candidateRepository.deleteAll();
     }
 
@@ -68,8 +74,12 @@ class RankingReadIT {
     }
 
     private long createCandidate(String owner, String setup, String punchline) {
+        return createCandidate(owner, setup, punchline, "group-test");
+    }
+
+    private long createCandidate(String owner, String setup, String punchline, String setupGroupId) {
         JokeCandidate c = new JokeCandidate(
-                owner, null, "group-test",
+                owner, null, setupGroupId,
                 setup, punchline,
                 "pl", CandidateOrigin.USER_CREATED,
                 CandidateVisibility.PRIVATE, CandidateStatus.GENERATED,
@@ -211,12 +221,16 @@ class RankingReadIT {
 
     @Test
     void voteCastViaApiIsVisibleInRankingReadWithoutExplicitScopeParam() throws Exception {
-        long candidateAId = createCandidate(OWNER, "Setup A", "Punchline A");
-        long candidateBId = createCandidate(OWNER, "Setup B", "Punchline B");
+        long candidateAId = createCandidate(OWNER, "Setup A", "Punchline A", "group-a");
+        long candidateBId = createCandidate(OWNER, "Setup B", "Punchline B", "group-b");
+
+        java.util.UUID duelId = java.util.UUID.randomUUID();
+        arenaDuelRepository.saveAndFlush(new ArenaDuel(
+                duelId, OWNER, ArenaMode.ARENA_JOKES, candidateAId, candidateBId, NOW));
 
         ArenaHttpClient http = authenticatedClient();
         var voteResponse = http.postJson(
-                "/api/arena/duels/" + java.util.UUID.randomUUID() + "/vote",
+                "/api/arena/duels/" + duelId + "/vote",
                 "{\"candidateAId\":" + candidateAId + ",\"candidateBId\":" + candidateBId
                         + ",\"result\":\"A_WINS\"}");
         assertThat(voteResponse.statusCode()).isEqualTo(204);

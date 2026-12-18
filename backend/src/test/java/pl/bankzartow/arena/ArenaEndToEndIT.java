@@ -37,12 +37,14 @@ import pl.bankzartow.joke.JokeRepository;
 @Import({TestcontainersConfiguration.class, GateFullPrerequisitesConfiguration.class})
 class ArenaEndToEndIT {
 
-    private static final String SCOPE = "pl-jokes-v1";
+    private static final String SCOPE = "pl-punchlines-v1";
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @LocalServerPort
     private int port;
 
+    @Autowired
+    private ArenaDuelRepository arenaDuelRepository;
     @Autowired
     private JokeCandidateRepository candidateRepository;
     @Autowired
@@ -69,6 +71,7 @@ class ArenaEndToEndIT {
     void clearData() {
         ratingRepository.deleteAll();
         comparisonRepository.deleteAll();
+        arenaDuelRepository.deleteAll();
         candidateRepository.deleteAll();
         jokeRepository.deleteAll();
     }
@@ -94,8 +97,8 @@ class ArenaEndToEndIT {
                 .as("mock generator must produce 2 candidates (arena needs at least 2)")
                 .hasSize(2);
 
-        // Step 2: request a duel pair — both candidates come from mock-generated ones
-        var pairResp = http.postJson("/api/arena/duels", "{\"mode\":\"ARENA_JOKES\"}");
+        // Step 2: request a duel pair — both candidates come from mock-generated ones (same setupGroupId)
+        var pairResp = http.postJson("/api/arena/duels", "{\"mode\":\"ARENA_PUNCHLINES\"}");
         assertThat(pairResp.statusCode()).as("pair selection must succeed").isEqualTo(200);
         JsonNode pair = MAPPER.readTree(pairResp.body());
         String duelId = pair.path("duelId").asText();

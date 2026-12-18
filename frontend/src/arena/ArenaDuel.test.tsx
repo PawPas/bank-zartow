@@ -6,6 +6,7 @@ import {
   createDuel,
   NoPairsAvailableError,
   UnauthorizedError,
+  type ArenaMode,
   type DuelResponse,
 } from "../api/client.ts";
 
@@ -26,15 +27,26 @@ const castVoteMock = vi.mocked(castVote);
 function duel(overrides: Partial<DuelResponse> = {}): DuelResponse {
   return {
     duelId: "uuid-1",
+    mode: "ARENA_JOKES" as ArenaMode,
     candidateA: { id: 10, setup: "Wstęp A", punchline: "Puenta A" },
     candidateB: { id: 20, setup: "Wstęp B", punchline: "Puenta B" },
     ...overrides,
   };
 }
 
+function punchlinesDuel(): DuelResponse {
+  return {
+    duelId: "uuid-p",
+    mode: "ARENA_PUNCHLINES" as ArenaMode,
+    candidateA: { id: 10, setup: "Wspólny wstęp", punchline: "Puenta pierwsza" },
+    candidateB: { id: 20, setup: "Wspólny wstęp", punchline: "Puenta druga" },
+  };
+}
+
 function secondDuel(): DuelResponse {
   return {
     duelId: "uuid-2",
+    mode: "ARENA_JOKES" as ArenaMode,
     candidateA: { id: 30, setup: "Wstęp C", punchline: "Puenta C" },
     candidateB: { id: 40, setup: "Wstęp D", punchline: "Puenta D" },
   };
@@ -156,5 +168,79 @@ describe("ArenaDuel", () => {
     const { onSessionExpired } = renderArena();
 
     await waitFor(() => expect(onSessionExpired).toHaveBeenCalledOnce());
+  });
+
+  // -------------------------------------------------------------------------
+  // Mode switcher
+
+  it("renders mode switcher buttons for Żarty and Puenty", async () => {
+    createDuelMock.mockResolvedValueOnce(duel());
+
+    renderArena();
+    await screen.findByText("Wstęp A");
+
+    expect(screen.getByRole("button", { name: "Żarty" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Puenty" })).toBeInTheDocument();
+  });
+
+  it("clicking Puenty calls createDuel with ARENA_PUNCHLINES", async () => {
+    createDuelMock
+      .mockResolvedValueOnce(duel())
+      .mockResolvedValueOnce(punchlinesDuel());
+
+    renderArena();
+    await screen.findByText("Wstęp A");
+
+    fireEvent.click(screen.getByRole("button", { name: "Puenty" }));
+
+    await waitFor(() =>
+      expect(createDuelMock).toHaveBeenCalledWith("ARENA_PUNCHLINES"),
+    );
+  });
+
+  it("clicking Żarty after Puenty calls createDuel with ARENA_JOKES", async () => {
+    createDuelMock
+      .mockResolvedValueOnce(duel())
+      .mockResolvedValueOnce(punchlinesDuel())
+      .mockResolvedValueOnce(duel());
+
+    renderArena();
+    await screen.findByText("Wstęp A");
+
+    fireEvent.click(screen.getByRole("button", { name: "Puenty" }));
+    await screen.findByText("Wspólny wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Żarty" }));
+
+    await waitFor(() =>
+      expect(createDuelMock).toHaveBeenLastCalledWith("ARENA_JOKES"),
+    );
+  });
+
+  // -------------------------------------------------------------------------
+  // ARENA_PUNCHLINES layout: shared setup shown once, two punchlines below
+
+  it("shows shared setup once and two punchlines in ARENA_PUNCHLINES mode", async () => {
+    createDuelMock.mockResolvedValueOnce(punchlinesDuel());
+
+    renderArena();
+
+    expect(await screen.findByText("Wspólny wstęp")).toBeInTheDocument();
+    expect(screen.getByText("Puenta pierwsza")).toBeInTheDocument();
+    expect(screen.getByText("Puenta druga")).toBeInTheDocument();
+
+    // Shared setup must appear only once (not duplicated per candidate)
+    expect(screen.getAllByText("Wspólny wstęp")).toHaveLength(1);
+  });
+
+  it("does not show duplicate setup sections in ARENA_PUNCHLINES mode", async () => {
+    createDuelMock.mockResolvedValueOnce(punchlinesDuel());
+
+    renderArena();
+    await screen.findByText("Wspólny wstęp");
+
+    // No second setup element (candidateB.setup is the same string — only one element should appear)
+    const setupElements = screen.queryAllByText("Wspólny wstęp");
+    expect(setupElements).toHaveLength(1);
   });
 });

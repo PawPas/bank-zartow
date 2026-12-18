@@ -92,8 +92,11 @@ export interface CandidateSlot {
   punchline: string;
 }
 
+export type ArenaMode = "ARENA_JOKES" | "ARENA_PUNCHLINES";
+
 export interface DuelResponse {
   duelId: string;
+  mode: ArenaMode;
   candidateA: CandidateSlot;
   candidateB: CandidateSlot;
 }
@@ -480,7 +483,7 @@ export async function streamAlternateEndings(
 }
 
 /** Selects a random pair of arena candidates and returns a duel proposal. */
-export async function createDuel(): Promise<DuelResponse> {
+export async function createDuel(mode: ArenaMode = "ARENA_JOKES"): Promise<DuelResponse> {
   const response = await fetch(`${baseUrl}/api/arena/duels`, {
     method: "POST",
     credentials: "include",
@@ -488,7 +491,7 @@ export async function createDuel(): Promise<DuelResponse> {
       "Content-Type": "application/json",
       ...csrfHeaders(),
     },
-    body: JSON.stringify({ mode: "ARENA_JOKES" }),
+    body: JSON.stringify({ mode }),
   });
   if (response.status === 401) {
     throw new UnauthorizedError();

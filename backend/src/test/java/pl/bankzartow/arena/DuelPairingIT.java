@@ -38,6 +38,8 @@ class DuelPairingIT {
     private int port;
 
     @Autowired
+    private ArenaDuelRepository arenaDuelRepository;
+    @Autowired
     private JokeCandidateRepository candidateRepository;
     @Autowired
     private JokeComparisonRepository comparisonRepository;
@@ -61,6 +63,7 @@ class DuelPairingIT {
     void clearData() {
         ratingRepository.deleteAll();
         comparisonRepository.deleteAll();
+        arenaDuelRepository.deleteAll();
         candidateRepository.deleteAll();
     }
 
@@ -85,6 +88,16 @@ class DuelPairingIT {
                 owner, null, "group-test",
                 setup, punchline,
                 language, CandidateOrigin.USER_CREATED,
+                CandidateVisibility.PRIVATE, CandidateStatus.GENERATED,
+                null, null, null, null, NOW);
+        return candidateRepository.saveAndFlush(c).getId();
+    }
+
+    private long createCandidateWithGroup(String owner, String setup, String punchline, String setupGroupId) {
+        JokeCandidate c = new JokeCandidate(
+                owner, null, setupGroupId,
+                setup, punchline,
+                "pl", CandidateOrigin.USER_CREATED,
                 CandidateVisibility.PRIVATE, CandidateStatus.GENERATED,
                 null, null, null, null, NOW);
         return candidateRepository.saveAndFlush(c).getId();
@@ -142,17 +155,38 @@ class DuelPairingIT {
     }
 
     // -------------------------------------------------------------------------
-    // mode=ARENA_PUNCHLINES → 400 (not supported in MVP)
+    // mode=ARENA_PUNCHLINES → returns pair from qualifying group (same setupGroupId, different punchlines)
 
     @Test
-    void rejectsArenaPunchlinesMode() throws Exception {
-        createCandidate(OWNER, "Setup A", "Puenta A");
-        createCandidate(OWNER, "Setup B", "Puenta B");
+    void returnsPairOfPunchlinesFromQualifyingGroup() throws Exception {
+        long idA = createCandidate(OWNER, "Wspólny Setup", "Puenta Pierwsza");
+        long idB = createCandidate(OWNER, "Wspólny Setup", "Puenta Druga");
         ArenaHttpClient http = authenticatedClient();
 
         var response = http.postJson("/api/arena/duels", "{\"mode\":\"ARENA_PUNCHLINES\"}");
 
-        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.statusCode()).isEqualTo(200);
+        JsonNode json = objectMapper.readTree(response.body());
+        assertThat(json.has("duelId")).isTrue();
+        long returnedA = json.path("candidateA").path("id").asLong();
+        long returnedB = json.path("candidateB").path("id").asLong();
+        assertThat(Set.of(returnedA, returnedB)).containsExactlyInAnyOrder(idA, idB);
+        assertThat(returnedA).isNotEqualTo(returnedB);
+    }
+
+    // -------------------------------------------------------------------------
+    // mode=ARENA_PUNCHLINES, no qualifying group (each setupGroupId has only one candidate) → 404
+
+    @Test
+    void returnNoPairsForPunchlinesWhenNoQualifyingGroup() throws Exception {
+        createCandidateWithGroup(OWNER, "Setup Alpha", "Puenta Alpha", "group-alpha");
+        createCandidateWithGroup(OWNER, "Setup Beta", "Puenta Beta", "group-beta");
+        ArenaHttpClient http = authenticatedClient();
+
+        var response = http.postJson("/api/arena/duels", "{\"mode\":\"ARENA_PUNCHLINES\"}");
+
+        assertThat(response.statusCode()).isEqualTo(404);
+        assertThat(response.body()).contains("NO_PAIRS_AVAILABLE");
     }
 
     // -------------------------------------------------------------------------

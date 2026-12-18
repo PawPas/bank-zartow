@@ -2,7 +2,7 @@
 id: T-058
 epic: E-FB
 title: "Arena puent: tryb ARENA_PUNCHLINES"
-status: todo
+status: done
 depends_on: []
 manual_review: true
 ---
