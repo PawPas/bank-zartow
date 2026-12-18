@@ -18,6 +18,8 @@ public interface JokeComparisonRepository extends JpaRepository<JokeComparison, 
 
     Optional<JokeComparison> findByDuelId(UUID duelId);
 
+    List<JokeComparison> findByDuelIdIn(Collection<UUID> duelIds);
+
     List<JokeComparison> findByOwnerUserIdAndRankingScopeOrderBySequenceAsc(
             String ownerUserId, String rankingScope);
 
