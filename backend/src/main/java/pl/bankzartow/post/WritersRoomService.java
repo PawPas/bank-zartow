@@ -96,7 +96,7 @@ class WritersRoomService {
                     candidateService.save(
                             generationId,
                             proposal.text(),
-                            proposal.technique(),
+                            result.author().slot().mechanism().name(),
                             result.author().slot().port().provider(),
                             result.author().slot().port().modelName(),
                             result.author().role().promptVersion());

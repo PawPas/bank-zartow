@@ -19,4 +19,11 @@ public sealed interface GenerationEvent {
             this(ending, null);
         }
     }
+
+    /**
+     * Emitted by {@link WidePipelineOrchestrator} once after the final selection is complete,
+     * carrying mechanism-diversity telemetry. Never forwarded to SSE clients.
+     */
+    record SelectionMetadata(int relaxedLimitCount, String returnedMechanisms)
+            implements GenerationEvent {}
 }

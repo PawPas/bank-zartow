@@ -88,6 +88,8 @@ public class AlternateEndingsService {
                     .handle((event, sink) -> {
                         if (event instanceof GenerationEvent.StageReached) {
                             sink.next(event);
+                        } else if (event instanceof GenerationEvent.SelectionMetadata) {
+                            sink.next(event);
                         } else if (event instanceof GenerationEvent.EndingProposed ep) {
                             String text = ep.ending().text();
                             int length = text.codePointCount(0, text.length());
