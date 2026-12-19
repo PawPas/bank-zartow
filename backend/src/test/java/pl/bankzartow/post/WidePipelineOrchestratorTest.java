@@ -170,4 +170,41 @@ class WidePipelineOrchestratorTest {
         // 48 candidates / 10 per batch → 5 batches (40 + 8)
         verify(criticClient, times(5)).call(any(), any(), any(), any(), anyInt(), any());
     }
+
+    @Test
+    void oneFailedCriticBatchDoesNotSinkTheWholeGeneration() {
+        // Regression test for a production incident: 2 Critic batches, one of them
+        // (timeout/parse error/etc.) failed and the whole generation errored out with
+        // zero candidates, even though the other batch succeeded.
+        List<GenerationCandidate> candidates = new ArrayList<>();
+        for (int i = 1; i <= 20; i++) {
+            candidates.add(mockCandidate(i, "Puenta " + i));
+        }
+
+        stubWritersRoom(candidates, new FilterResult(
+                candidates.stream().map(c -> new FilteredCandidate(c, null)).toList()));
+
+        // Batch 1 (ids 1-10) fails; batch 2 (ids 11-20) succeeds with ACCEPT for all.
+        when(criticClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> {
+                    String userPrompt = inv.getArgument(3);
+                    if (userPrompt.contains("ID: 1\n")) {
+                        return Mono.error(new LlmPort.LlmCallException("Critic batch 1 timed out"));
+                    }
+                    return Mono.just(buildAcceptJson(userPrompt));
+                });
+
+        List<GenerationEvent> emitted = new ArrayList<>();
+        StepVerifier.create(
+                orchestrator.generate(REQUEST)
+                        .filter(e -> e instanceof GenerationEvent.EndingProposed)
+                        .doOnNext(emitted::add))
+                .expectNextCount(MAX_COUNT)
+                .verifyComplete();
+
+        // Generation succeeds using only the surviving batch's candidates, capped at maxCount —
+        // it must NOT error out with zero candidates just because one batch failed.
+        assertThat(emitted).hasSize(MAX_COUNT);
+        verify(criticClient, times(2)).call(any(), any(), any(), any(), anyInt(), any());
+    }
 }
