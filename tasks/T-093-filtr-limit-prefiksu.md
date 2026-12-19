@@ -2,7 +2,7 @@
 id: T-093
 epic: E-FL
 title: Filtr deterministyczny — limit powtarzalnych początków
-status: todo
+status: done
 depends_on: [T-074]
 manual_review: false
 ---
