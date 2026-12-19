@@ -2,7 +2,7 @@
 id: T-072
 epic: E-WR
 title: Równoległy pokój scenarzystów
-status: todo
+status: done
 depends_on: [T-063, T-070, T-071]
 manual_review: false
 ---
