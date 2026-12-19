@@ -22,12 +22,14 @@ public class GenerationTelemetryService {
 
     public void record(String generationId, String writerModel,
                        boolean analyzerEnabled, boolean criticEnabled, boolean doctorEnabled,
-                       int candidateCount, long durationMs, String errorType, String ownerUserId) {
+                       int candidateCount, long durationMs, String errorType, String ownerUserId,
+                       int relaxedLimitCount, String returnedMechanisms) {
         try {
             repository.save(new GenerationTelemetry(
                     generationId, writerModel,
                     analyzerEnabled, criticEnabled, doctorEnabled,
-                    candidateCount, durationMs, errorType, ownerUserId, Instant.now()));
+                    candidateCount, durationMs, errorType, ownerUserId, Instant.now(),
+                    relaxedLimitCount, returnedMechanisms));
             log.debug("Generation telemetry recorded: generationId={}, candidateCount={}, errorType={}",
                     generationId, candidateCount, errorType);
         } catch (Exception e) {

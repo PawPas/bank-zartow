@@ -2,7 +2,7 @@
 id: T-092
 epic: E-WR
 title: Wybór finałowych puent z limitem na mechanizm
-status: todo
+status: done
 depends_on: [T-073]
 manual_review: false
 ---

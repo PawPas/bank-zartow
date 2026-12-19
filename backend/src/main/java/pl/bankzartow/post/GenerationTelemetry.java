@@ -50,6 +50,12 @@ public class GenerationTelemetry {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @Column(name = "relaxed_limit_count", nullable = false, updatable = false)
+    private int relaxedLimitCount;
+
+    @Column(name = "returned_mechanisms", updatable = false)
+    private String returnedMechanisms;
+
     protected GenerationTelemetry() {
     }
 
@@ -63,7 +69,9 @@ public class GenerationTelemetry {
             long durationMs,
             String errorType,
             String ownerUserId,
-            Instant createdAt) {
+            Instant createdAt,
+            int relaxedLimitCount,
+            String returnedMechanisms) {
         this.generationId = generationId;
         this.writerModel = writerModel;
         this.analyzerEnabled = analyzerEnabled;
@@ -74,6 +82,8 @@ public class GenerationTelemetry {
         this.errorType = errorType;
         this.ownerUserId = ownerUserId;
         this.createdAt = createdAt;
+        this.relaxedLimitCount = relaxedLimitCount;
+        this.returnedMechanisms = returnedMechanisms;
     }
 
     public Long getId() { return id; }
@@ -87,4 +97,6 @@ public class GenerationTelemetry {
     public String getErrorType() { return errorType; }
     public String getOwnerUserId() { return ownerUserId; }
     public Instant getCreatedAt() { return createdAt; }
+    public int getRelaxedLimitCount() { return relaxedLimitCount; }
+    public String getReturnedMechanisms() { return returnedMechanisms; }
 }

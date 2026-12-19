@@ -234,6 +234,7 @@ public class PostConfiguration {
                 pipelineProperties.criticEnabled(),
                 pipelineProperties.doctorEnabled(),
                 alternateEndingsProperties.maxCount(),
+                pipelineProperties.maxPerMechanism(),
                 promptLoader);
     }
 

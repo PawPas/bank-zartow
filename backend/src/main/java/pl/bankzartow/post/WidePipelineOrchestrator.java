@@ -8,10 +8,10 @@ import reactor.core.scheduler.Schedulers;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -34,6 +34,11 @@ import java.util.stream.Collectors;
  * <p>Result is capped to {@code maxCount} (from {@link AlternateEndingsProperties})
  * before emission — required because {@link AlternateEndingsService} throws
  * {@link AlternateEndingsException.LimitExceeded} when the source over-produces.
+ *
+ * <p>Mechanism diversity: the final selection applies a per-mechanism slot limit
+ * ({@code maxPerMechanism}). After the first pass, if fewer than {@code maxCount}
+ * candidates were selected, the remaining slots are filled from the skip list
+ * regardless of mechanism (relaxed-limit pass).
  */
 class WidePipelineOrchestrator implements AlternateEndingsGenerator {
 
@@ -52,6 +57,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
     private final boolean criticEnabled;
     private final boolean doctorEnabled;
     private final int maxCount;
+    private final int maxPerMechanism;
 
     WidePipelineOrchestrator(LlmPort analyzerClient,
                               WritersRoomService writersRoom,
@@ -63,6 +69,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
                               boolean criticEnabled,
                               boolean doctorEnabled,
                               int maxCount,
+                              int maxPerMechanism,
                               PromptLoader promptLoader) {
         Objects.requireNonNull(analyzerClient, "analyzerClient");
         Objects.requireNonNull(writersRoom, "writersRoom");
@@ -81,6 +88,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
         this.criticEnabled = criticEnabled;
         this.doctorEnabled = doctorEnabled;
         this.maxCount = maxCount;
+        this.maxPerMechanism = maxPerMechanism;
     }
 
     @Override
@@ -90,18 +98,18 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
             String generationId = ctx.getOrDefault("generationId", "unknown");
             log.debug("WidePipelineOrchestrator: starting generation id={}", generationId);
 
-            Mono<Optional<JokeAnalyzerRole.JokeAnalysis>> analysisMono;
+            Mono<java.util.Optional<JokeAnalyzerRole.JokeAnalysis>> analysisMono;
             if (analyzerEnabled) {
                 analysisMono = analyzer.analyze(request)
-                        .map(Optional::of)
+                        .map(java.util.Optional::of)
                         .onErrorResume(e -> {
                             log.debug("WidePipelineOrchestrator: analyzer failed: {}",
                                     e.getClass().getSimpleName());
-                            return Mono.just(Optional.<JokeAnalyzerRole.JokeAnalysis>empty());
+                            return Mono.just(java.util.Optional.<JokeAnalyzerRole.JokeAnalysis>empty());
                         })
-                        .defaultIfEmpty(Optional.empty());
+                        .defaultIfEmpty(java.util.Optional.empty());
             } else {
-                analysisMono = Mono.just(Optional.empty());
+                analysisMono = Mono.just(java.util.Optional.empty());
             }
 
             if (analyzerEnabled) {
@@ -256,7 +264,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
                                                    List<DoctorRole.DoctorResult> doctorResults,
                                                    JokeAnalyzerRole.JokeAnalysis analysis) {
         List<WriterRole.WriterProposal> syntheticCandidates =
-                buildSyntheticCandidates(toRevise, doctorResults);
+                buildSyntheticCandidates(toRevise, doctorResults, byId);
 
         if (syntheticCandidates.isEmpty()) {
             return buildFinalFlux(criticAccepted, byId, toRevise, doctorResults,
@@ -285,33 +293,45 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
             List<DoctorRole.ReviseItem> toRevise,
             List<DoctorRole.DoctorResult> doctorResults,
             CriticRole.CriticResponse reReviewCr) {
-        List<AlternateEnding> all = buildFinalList(criticAccepted, byId, toRevise, doctorResults, reReviewCr);
-        List<AlternateEnding> capped = all.stream().limit(maxCount).toList();
+        List<ScoredCandidate> allScored =
+                buildScoredList(criticAccepted, byId, toRevise, doctorResults, reReviewCr);
+        FinalSelection selection = applyMechanismLimit(allScored, maxPerMechanism, maxCount);
+        List<ScoredCandidate> selected = selection.selected();
 
-        if (capped.isEmpty()) {
+        if (selected.isEmpty()) {
             return Flux.error(new JokeOrchestrator.NoUsablePunchlineException(
                     "No usable punchline after Critic/Doctor review"));
         }
 
-        return Flux.fromIterable(capped.stream()
-                .map(e -> (GenerationEvent) new GenerationEvent.EndingProposed(e))
-                .toList());
+        String returnedMechanisms = selected.stream()
+                .map(ScoredCandidate::mechanism)
+                .collect(Collectors.joining(","));
+
+        List<GenerationEvent> events = new ArrayList<>();
+        events.add(new GenerationEvent.SelectionMetadata(selection.relaxedCount(), returnedMechanisms));
+        for (ScoredCandidate c : selected) {
+            events.add(new GenerationEvent.EndingProposed(c.ending()));
+        }
+        return Flux.fromIterable(events);
     }
 
     private static List<WriterRole.WriterProposal> buildSyntheticCandidates(
             List<DoctorRole.ReviseItem> toRevise,
-            List<DoctorRole.DoctorResult> doctorResults) {
+            List<DoctorRole.DoctorResult> doctorResults,
+            Map<String, WriterRole.WriterProposal> byId) {
         Map<String, DoctorRole.DoctorResult> doctorById = doctorResults.stream()
                 .collect(Collectors.toMap(DoctorRole.DoctorResult::id, d -> d));
         List<WriterRole.WriterProposal> candidates = new ArrayList<>();
         for (DoctorRole.ReviseItem item : toRevise) {
             DoctorRole.DoctorResult result = doctorById.get(item.proposalId());
             if (result != null && "OK".equals(result.status()) && !result.versions().isEmpty()) {
+                WriterRole.WriterProposal original = byId.get(item.proposalId());
+                String mechanism = original != null ? original.technique() : "";
                 for (DoctorRole.DoctorVersion version : result.versions()) {
                     candidates.add(new WriterRole.WriterProposal(
                             item.proposalId() + "::" + version.variant(),
                             version.text(),
-                            version.variant(),
+                            mechanism,
                             8));
                 }
             }
@@ -319,19 +339,20 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
         return candidates;
     }
 
-    private static List<AlternateEnding> buildFinalList(
+    private static List<ScoredCandidate> buildScoredList(
             List<CriticRole.CriticReview> criticAccepted,
             Map<String, WriterRole.WriterProposal> byId,
             List<DoctorRole.ReviseItem> toRevise,
             List<DoctorRole.DoctorResult> doctorResults,
             CriticRole.CriticResponse reReviewCr) {
 
-        List<Map.Entry<Double, AlternateEnding>> scored = new ArrayList<>();
+        List<ScoredCandidate> scored = new ArrayList<>();
 
         for (CriticRole.CriticReview review : criticAccepted) {
             WriterRole.WriterProposal p = byId.get(review.id());
             if (p != null) {
-                scored.add(Map.entry(review.composite(), new AlternateEnding(p.text())));
+                scored.add(new ScoredCandidate(review.composite(),
+                        new AlternateEnding(p.text()), p.technique()));
             }
         }
 
@@ -345,6 +366,8 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
             if (result == null || !"OK".equals(result.status()) || result.versions().isEmpty()) {
                 continue;
             }
+            WriterRole.WriterProposal original = byId.get(item.proposalId());
+            String mechanism = original != null ? original.technique() : "";
             String prefix = item.proposalId() + "::";
             result.versions().stream()
                     .filter(v -> {
@@ -358,14 +381,57 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
                     .ifPresent(bestVersion -> {
                         CriticRole.CriticReview bestReview = reReviewById.get(prefix + bestVersion.variant());
                         if (bestReview != null) {
-                            scored.add(Map.entry(bestReview.composite(),
-                                    new AlternateEnding(bestVersion.text())));
+                            scored.add(new ScoredCandidate(bestReview.composite(),
+                                    new AlternateEnding(bestVersion.text()),
+                                    mechanism));
                         }
                     });
         }
 
-        scored.sort((a, b) -> Double.compare(b.getKey(), a.getKey()));
-        return scored.stream().map(Map.Entry::getValue).toList();
+        return scored;
+    }
+
+    /**
+     * Applies per-mechanism slot limit to a scored list.
+     *
+     * <p>Pass 1: iterate sorted-desc, pick candidates whose mechanism has remaining slots.
+     * Pass 2 (relaxed): if still below {@code maxCount}, fill from skipped list in score order.
+     * Final result is re-sorted descending by composite.
+     */
+    static FinalSelection applyMechanismLimit(List<ScoredCandidate> candidates,
+                                               int maxPerMechanism,
+                                               int maxCount) {
+        List<ScoredCandidate> sorted = candidates.stream()
+                .sorted(Comparator.comparingDouble(ScoredCandidate::composite).reversed())
+                .collect(Collectors.toList());
+
+        Map<String, Integer> slotsUsed = new HashMap<>();
+        List<ScoredCandidate> picked = new ArrayList<>();
+        List<ScoredCandidate> skipped = new ArrayList<>();
+
+        for (ScoredCandidate c : sorted) {
+            if (picked.size() >= maxCount) {
+                skipped.add(c);
+                continue;
+            }
+            int used = slotsUsed.getOrDefault(c.mechanism(), 0);
+            if (used < maxPerMechanism) {
+                picked.add(c);
+                slotsUsed.put(c.mechanism(), used + 1);
+            } else {
+                skipped.add(c);
+            }
+        }
+
+        int relaxedCount = 0;
+        for (ScoredCandidate c : skipped) {
+            if (picked.size() >= maxCount) break;
+            picked.add(c);
+            relaxedCount++;
+        }
+
+        picked.sort(Comparator.comparingDouble(ScoredCandidate::composite).reversed());
+        return new FinalSelection(List.copyOf(picked), relaxedCount);
     }
 
     private static Flux<GenerationEvent> stageSignal(String name) {
@@ -379,4 +445,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
         }
         return result;
     }
+
+    record ScoredCandidate(double composite, AlternateEnding ending, String mechanism) {}
+    record FinalSelection(List<ScoredCandidate> selected, int relaxedCount) {}
 }

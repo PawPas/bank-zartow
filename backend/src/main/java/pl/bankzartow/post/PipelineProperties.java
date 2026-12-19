@@ -22,5 +22,13 @@ public record PipelineProperties(
         @DefaultValue("true") boolean analyzerEnabled,
         @DefaultValue("true") boolean criticEnabled,
         @DefaultValue("true") boolean doctorEnabled,
-        @DefaultValue("classic") String mode) {
+        @DefaultValue("classic") String mode,
+        @DefaultValue("1") int maxPerMechanism) {
+
+    public PipelineProperties {
+        if (maxPerMechanism <= 0) {
+            throw new IllegalArgumentException(
+                    "app.post.pipeline.max-per-mechanism must be positive, was " + maxPerMechanism);
+        }
+    }
 }

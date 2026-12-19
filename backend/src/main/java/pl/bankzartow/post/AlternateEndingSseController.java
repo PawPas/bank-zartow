@@ -163,6 +163,8 @@ public class AlternateEndingSseController {
         String writerModel = alternateEndingsService.writerModelName();
         String writerPromptVersion = alternateEndingsService.writerPromptVersion();
         AtomicInteger candidateCount = new AtomicInteger(0);
+        java.util.concurrent.atomic.AtomicReference<GenerationEvent.SelectionMetadata> selectionMetadataRef =
+                new java.util.concurrent.atomic.AtomicReference<>();
 
         // Extra outer deadline; fires only if the service-level timeout somehow fails.
         Mono<GenerationEvent> jobDeadline = Mono.delay(jobTimeout)
@@ -193,6 +195,8 @@ public class AlternateEndingSseController {
                             } else if (event instanceof GenerationEvent.StageReached sr) {
                                 generationJobService.updateStage(generationId, sr.stageName());
                                 sink.tryEmitNext(event);
+                            } else if (event instanceof GenerationEvent.SelectionMetadata sm) {
+                                selectionMetadataRef.set(sm);
                             } else {
                                 sink.tryEmitNext(event);
                             }
@@ -202,14 +206,14 @@ public class AlternateEndingSseController {
                             Instant now = Instant.now();
                             generationJobService.markFailed(generationId, errorType, now);
                             recordTelemetry(generationId, writerModel, ownerUserId,
-                                    candidateCount.get(), startTime, errorType);
+                                    candidateCount.get(), startTime, errorType, selectionMetadataRef.get());
                             sink.tryEmitError(error);
                         },
                         () -> {
                             Instant now = Instant.now();
                             generationJobService.markCompleted(generationId, now);
                             recordTelemetry(generationId, writerModel, ownerUserId,
-                                    candidateCount.get(), startTime, null);
+                                    candidateCount.get(), startTime, null, selectionMetadataRef.get());
                             sink.tryEmitComplete();
                         });
     }
@@ -332,10 +336,14 @@ public class AlternateEndingSseController {
     }
 
     private void recordTelemetry(String generationId, String writerModel, String ownerUserId,
-                                  int count, Instant startTime, String errorType) {
+                                  int count, Instant startTime, String errorType,
+                                  GenerationEvent.SelectionMetadata selectionMetadata) {
         long durationMs = Duration.between(startTime, Instant.now()).toMillis();
+        int relaxedLimitCount = selectionMetadata != null ? selectionMetadata.relaxedLimitCount() : 0;
+        String returnedMechanisms = selectionMetadata != null ? selectionMetadata.returnedMechanisms() : null;
         generationTelemetryService.record(generationId, writerModel,
                 pipelineProperties.analyzerEnabled(), pipelineProperties.criticEnabled(),
-                pipelineProperties.doctorEnabled(), count, durationMs, errorType, ownerUserId);
+                pipelineProperties.doctorEnabled(), count, durationMs, errorType, ownerUserId,
+                relaxedLimitCount, returnedMechanisms);
     }
 }

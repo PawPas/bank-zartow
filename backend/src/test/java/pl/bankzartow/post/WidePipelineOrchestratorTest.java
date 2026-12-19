@@ -10,6 +10,7 @@ import reactor.test.StepVerifier;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -48,14 +49,18 @@ class WidePipelineOrchestratorTest {
         orchestrator = new WidePipelineOrchestrator(
                 analyzerClient, writersRoom, candidateRepository, candidateFilter,
                 criticClient, doctorClient,
-                false, true, false, MAX_COUNT, promptLoader);
+                false, true, false, MAX_COUNT, 1, promptLoader);
     }
 
     private static GenerationCandidate mockCandidate(long id, String punchline) {
+        return mockCandidate(id, punchline, "irony");
+    }
+
+    private static GenerationCandidate mockCandidate(long id, String punchline, String technique) {
         GenerationCandidate c = mock(GenerationCandidate.class);
         when(c.getId()).thenReturn(id);
         when(c.getPunchline()).thenReturn(punchline);
-        when(c.getTechnique()).thenReturn("irony");
+        when(c.getTechnique()).thenReturn(technique);
         return c;
     }
 
@@ -169,6 +174,75 @@ class WidePipelineOrchestratorTest {
         assertThat(emitted).hasSize(MAX_COUNT);
         // 48 candidates / 10 per batch → 5 batches (40 + 8)
         verify(criticClient, times(5)).call(any(), any(), any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void doctorRevisedVersionInheritsOriginalMechanism() {
+        // Candidate 1: ABSURD mechanism → Critic says REVISE → Doctor creates version A
+        // Candidate 2: GRA_SLOW mechanism → Critic says ACCEPT
+        // Expected: final SelectionMetadata contains "GRA_SLOW,ABSURD" (or similar, mechanism not "A")
+        GenerationCandidate c1 = mockCandidate(1L, "Puenta A", "ABSURD");
+        GenerationCandidate c2 = mockCandidate(2L, "Puenta B", "GRA_SLOW");
+
+        WidePipelineOrchestrator doctorOrchestrator = new WidePipelineOrchestrator(
+                analyzerClient, writersRoom, candidateRepository, candidateFilter,
+                criticClient, doctorClient,
+                false, true, true, MAX_COUNT, 2, promptLoader);
+
+        stubWritersRoom(List.of(c1, c2), new FilterResult(
+                List.of(new FilteredCandidate(c1, null), new FilteredCandidate(c2, null))));
+
+        // Critic1: id "1" → REVISE, id "2" → ACCEPT; Critic2: accept whatever synthetic id comes
+        when(criticClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> {
+                    String prompt = inv.getArgument(3);
+                    if (prompt.contains("ID: 1\n")) {
+                        // First Critic pass with original proposals
+                        return Mono.just(
+                                "{\"reviews\":["
+                                + "{\"id\":\"1\",\"scores\":{\"potencjal_komediowy\":6,\"zaskoczenie\":6,"
+                                + "\"spojnosc\":6,\"oryginalnosc\":6,\"naturalnosc\":6,\"rytm\":6},"
+                                + "\"composite\":6.0,\"justification\":\"ok\",\"strongest\":\"s\","
+                                + "\"weaknesses\":\"w\",\"suggestions\":\"s\",\"decision\":\"REVISE\"},"
+                                + "{\"id\":\"2\",\"scores\":{\"potencjal_komediowy\":8,\"zaskoczenie\":8,"
+                                + "\"spojnosc\":8,\"oryginalnosc\":8,\"naturalnosc\":8,\"rytm\":8},"
+                                + "\"composite\":8.0,\"justification\":\"ok\",\"strongest\":\"s\","
+                                + "\"weaknesses\":\"w\",\"suggestions\":\"s\",\"decision\":\"ACCEPT\"}"
+                                + "]}");
+                    }
+                    // Critic2 pass with synthetic candidate (id like "1::A")
+                    return Mono.just(buildAcceptJson(prompt));
+                });
+
+        // Doctor: revises id "1", creates version "A"
+        when(doctorClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenReturn(Mono.just(
+                        "{\"results\":[{\"id\":\"1\",\"status\":\"OK\","
+                        + "\"versions\":[{\"variant\":\"A\",\"text\":\"Puenta A zmieniona\"}]}]}"));
+
+        List<GenerationEvent.SelectionMetadata> metadataEvents = new ArrayList<>();
+        List<String> texts = new ArrayList<>();
+
+        StepVerifier.create(
+                doctorOrchestrator.generate(REQUEST)
+                        .doOnNext(e -> {
+                            if (e instanceof GenerationEvent.SelectionMetadata sm) {
+                                metadataEvents.add(sm);
+                            }
+                        })
+                        .filter(e -> e instanceof GenerationEvent.EndingProposed)
+                        .cast(GenerationEvent.EndingProposed.class)
+                        .map(e -> e.ending().text())
+                        .doOnNext(texts::add))
+                .expectNextCount(2)
+                .verifyComplete();
+
+        assertThat(metadataEvents).hasSize(1);
+        String mechanisms = metadataEvents.get(0).returnedMechanisms();
+        List<String> mechanismTokens = List.of(mechanisms.split(","));
+        // Mechanism of Doctor-revised version must be original ("ABSURD"), not variant name ("A")
+        assertThat(mechanismTokens).contains("ABSURD");
+        assertThat(mechanismTokens).doesNotContain("A"); // "A" is the Doctor variant name, not a mechanism
     }
 
     @Test
