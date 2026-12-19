@@ -8,6 +8,7 @@ import {
   fetchJokeDetail,
   NotFoundError,
   selectPunchline,
+  startAlternateEndings,
   streamAlternateEndings,
   UnauthorizedError,
   updateEditorFields,
@@ -24,11 +25,14 @@ vi.mock("../api/client.ts", () => ({
   deletePunchline: vi.fn(),
   addPunchline: vi.fn(),
   selectPunchline: vi.fn(),
+  startAlternateEndings: vi.fn().mockResolvedValue("test-gen-id"),
   streamAlternateEndings: vi.fn(),
   UnauthorizedError: class UnauthorizedError extends Error {},
   VersionConflictError: class VersionConflictError extends Error {},
   NotFoundError: class NotFoundError extends Error {},
 }));
+
+const startAlternateEndingsMock = vi.mocked(startAlternateEndings);
 
 const fetchJokeDetailMock = vi.mocked(fetchJokeDetail);
 const updateEditorFieldsMock = vi.mocked(updateEditorFields);
@@ -79,6 +83,7 @@ function renderDetails(
 describe("JokeDetails", () => {
   beforeEach(() => {
     fetchJokeDetailMock.mockResolvedValue(detail());
+    startAlternateEndingsMock.mockResolvedValue("test-gen-id");
   });
 
   afterEach(() => {
@@ -358,7 +363,7 @@ describe("JokeDetails", () => {
 
   it("original joke content is not modified by proposal arrival or save", async () => {
     let capturedCallbacks!: SseCallbacks;
-    streamAlternateEndingsMock.mockImplementationOnce((_id, callbacks) => {
+    streamAlternateEndingsMock.mockImplementationOnce((_id, _genId, callbacks) => {
       capturedCallbacks = callbacks;
       return new Promise<void>(() => {});
     });
@@ -371,6 +376,7 @@ describe("JokeDetails", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
+      await Promise.resolve();
       capturedCallbacks.onProposal("Jakaś puenta");
       await Promise.resolve();
     });
@@ -945,7 +951,7 @@ describe("JokeDetails", () => {
     let resolveStream!: () => void;
     let rejectStream!: (reason: unknown) => void;
 
-    streamAlternateEndingsMock.mockImplementationOnce((_id, callbacks, signal) => {
+    streamAlternateEndingsMock.mockImplementationOnce((_id, _genId, callbacks, signal) => {
       captured = { callbacks, signal };
       return new Promise<void>((res, rej) => {
         resolveStream = res;
@@ -999,6 +1005,7 @@ describe("JokeDetails", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
+      await Promise.resolve();
       stream.callbacks.onProposal("Propozycja 1");
       await Promise.resolve();
     });
@@ -1040,6 +1047,7 @@ describe("JokeDetails", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
+      await Promise.resolve();
       stream.callbacks.onSseError("timeout");
       await Promise.resolve();
     });
@@ -1057,6 +1065,7 @@ describe("JokeDetails", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
+      await Promise.resolve();
       stream.callbacks.onSseError("limitExceeded");
       await Promise.resolve();
     });
@@ -1072,6 +1081,7 @@ describe("JokeDetails", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
+      await Promise.resolve();
       stream.callbacks.onSseError("sourceFailed");
       await Promise.resolve();
     });
@@ -1089,6 +1099,7 @@ describe("JokeDetails", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
+      await Promise.resolve();
       stream.fail(new TypeError("Network error"));
       await Promise.resolve();
     });
@@ -1105,6 +1116,7 @@ describe("JokeDetails", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
+      await Promise.resolve();
       stream.callbacks.onEnd();
       stream.end();
       await Promise.resolve();
@@ -1121,6 +1133,7 @@ describe("JokeDetails", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
+      await Promise.resolve();
       stream.fail(new UnauthorizedError());
       await Promise.resolve();
     });
@@ -1137,6 +1150,7 @@ describe("JokeDetails", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
+      await Promise.resolve();
       stream.callbacks.onProposal("Propozycja konfliktu");
       await Promise.resolve();
     });
@@ -1158,6 +1172,7 @@ describe("JokeDetails", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
+      await Promise.resolve();
       firstStream.callbacks.onProposal("Stara propozycja");
       await Promise.resolve();
     });
@@ -1176,6 +1191,7 @@ describe("JokeDetails", () => {
     view.unmount();
 
     await act(async () => {
+      await Promise.resolve();
       stream.callbacks.onProposal("Propozycja po unmount");
       await Promise.resolve();
     });
@@ -1196,6 +1212,7 @@ describe("JokeDetails", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
+      await Promise.resolve();
       stream.callbacks.onProposal("Propozycja dedup");
       await Promise.resolve();
     });
@@ -1224,6 +1241,7 @@ describe("JokeDetails", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
 
     await act(async () => {
+      await Promise.resolve();
       stream.callbacks.onProposal("Zapisana");
       await Promise.resolve();
     });
@@ -1280,7 +1298,7 @@ describe("JokeDetails", () => {
     );
 
     let capturedCallbacks!: SseCallbacks;
-    streamAlternateEndingsMock.mockImplementationOnce((_id, callbacks) => {
+    streamAlternateEndingsMock.mockImplementationOnce((_id, _genId, callbacks) => {
       capturedCallbacks = callbacks;
       return new Promise<void>(() => {}); // never resolves naturally
     });

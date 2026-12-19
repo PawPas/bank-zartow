@@ -3,17 +3,19 @@ package pl.bankzartow.post;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.jayway.jsonpath.JsonPath;
-import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -30,6 +32,7 @@ import pl.bankzartow.auth.GateFullPrerequisitesConfiguration;
 import pl.bankzartow.auth.LoginTokenService;
 import pl.bankzartow.joke.Joke;
 import pl.bankzartow.joke.JokeRepository;
+import pl.bankzartow.joke.JokeService;
 import pl.bankzartow.post.SseTestClient.SseEvent;
 import pl.bankzartow.post.SseTestClient.SseStream;
 import reactor.core.publisher.Flux;
@@ -66,6 +69,9 @@ class GenerationJobIT {
 
     @Autowired
     private JokeRepository jokeRepository;
+
+    @Autowired
+    private JokeService jokeService;
 
     @Autowired
     private JokeCandidateRepository candidateRepository;
@@ -147,7 +153,7 @@ class GenerationJobIT {
     }
 
     // -------------------------------------------------------------------------
-    // 2. Two parallel start requests → same generationId
+    // 2. Sequential start requests → same generationId (idempotency)
     // -------------------------------------------------------------------------
 
     @Test
@@ -170,32 +176,48 @@ class GenerationJobIT {
     }
 
     // -------------------------------------------------------------------------
-    // 3. Job timeout marks job as FAILED
+    // 3. Concurrent starts race the unique partial index
     // -------------------------------------------------------------------------
 
     @Test
-    void jobTimeoutMarksJobAsFailedWithTimeoutErrorType() throws Exception {
-        // This test uses the hanging generator from AlternateEndingsStreamTimeoutIT pattern
-        // but via dynamic properties; MockConfig above is overridden per-test only via
-        // @Primary on the MockConfig bean. The timeout is set via properties.
-        // We rely on the service-level timeout (200ms) to fire before the job-timeout (300ms).
-        // Note: the MockConfig in this class uses a slow (but finishing) generator.
-        // For the timeout test we need a never-finishing generator — handled in a separate IT.
-        // This test verifies the job status is FAILED after the stream error event.
-        SseTestClient client = authenticatedClient();
-        Joke joke = jokeRepository.save(new Joke("Żart timeout job", Instant.now()));
+    void concurrentStartForSameVersionReturnsSameGenerationId() throws Exception {
+        Joke joke = jokeRepository.save(new Joke("Żart wyścigu", Instant.now()));
+        SseTestClient client1 = authenticatedClient();
+        SseTestClient client2 = authenticatedClient();
 
-        // Use the normal mock which finishes; just verify job COMPLETED with no error
-        String generationId = client.startGeneration(joke.getId());
+        CyclicBarrier barrier = new CyclicBarrier(2);
+        ExecutorService exec = Executors.newFixedThreadPool(2);
 
-        try (SseStream stream = client.openStream(joke.getId(), generationId)) {
-            while (stream.poll(Duration.ofSeconds(5)) != null) { /* drain */ }
+        Future<String> fut1 = exec.submit(() -> {
+            barrier.await();
+            return client1.startGeneration(joke.getId());
+        });
+        Future<String> fut2 = exec.submit(() -> {
+            barrier.await();
+            return client2.startGeneration(joke.getId());
+        });
+
+        exec.shutdown();
+        String gid1 = fut1.get(10, TimeUnit.SECONDS);
+        String gid2 = fut2.get(10, TimeUnit.SECONDS);
+
+        assertThat(gid1)
+                .as("both concurrent starts must return the same generationId — unique partial index deduplication")
+                .isEqualTo(gid2);
+
+        // Wait for the single generation to finish
+        boolean done = slowAllDone.await(10, TimeUnit.SECONDS);
+        assertThat(done).isTrue();
+
+        // Only 1 generation ran: exactly 3 candidates for this generationId
+        var candidates = candidateRepository.findByGenerationIdOrderById(gid1);
+        assertThat(candidates)
+                .as("unique partial index must ensure only one generation ran — exactly 3 candidates expected")
+                .hasSize(3);
+
+        try (SseStream s = client1.openStream(joke.getId(), gid1)) {
+            while (s.poll(Duration.ofSeconds(2)) != null) { /* drain */ }
         }
-
-        GenerationJob job = generationJobRepository.findById(generationId).orElseThrow();
-        assertThat(job.getStatus()).isEqualTo(GenerationJobStatus.COMPLETED);
-        assertThat(job.getErrorType()).isNull();
-        assertThat(job.getFinishedAt()).isNotNull();
     }
 
     // -------------------------------------------------------------------------
@@ -228,50 +250,60 @@ class GenerationJobIT {
     }
 
     // -------------------------------------------------------------------------
-    // 5. Edit A→B: different hash → different job
+    // 5. Edit A→B: different hash → different job, isolated candidates
     // -------------------------------------------------------------------------
 
     @Test
     void differentContentVersionCreatesNewJob() throws Exception {
         SseTestClient client = authenticatedClient();
-        Joke joke = jokeRepository.save(new Joke("Wersja A żartu", Instant.now()));
+
+        // Create joke with a split so originalEnding contains version-specific text
+        Joke blank = jokeRepository.save(new Joke("placeholder", Instant.now()));
+        Joke jokeA = jokeService.updateEditorFields(blank.getId(), "Setup: ", "Wersja A puenta", blank.getVersion());
 
         // Start generation for version A
-        String gidA = client.startGeneration(joke.getId());
-        assertThat(gidA).isNotBlank();
+        String gidA = client.startGeneration(jokeA.getId());
 
         // Drain version A completely
-        try (SseStream s = client.openStream(joke.getId(), gidA)) {
+        boolean doneA = slowAllDone.await(5, TimeUnit.SECONDS);
+        assertThat(doneA).isTrue();
+        try (SseStream s = client.openStream(jokeA.getId(), gidA)) {
             while (s.poll(Duration.ofSeconds(5)) != null) { /* drain */ }
         }
 
-        // "Edit" the joke content (simulate A→B by saving a new joke with different content)
-        // Using a fresh joke simulates the hash difference (intro + originalEnding differs)
-        Joke jokeB = jokeRepository.save(new Joke("Wersja B żartu (zmieniona)", Instant.now()));
-
-        // Reset latches for second generation
+        // Update SAME joke to version B (same jokeId, different content → different hash)
         slowAllDone = new CountDownLatch(1);
+        slowFirstEmitted = new CountDownLatch(1);
+        Joke jokeB = jokeService.updateEditorFields(jokeA.getId(), "Setup: ", "Wersja B puenta", jokeA.getVersion());
 
+        // Start generation for same joke, now with version B content
         String gidB = client.startGeneration(jokeB.getId());
 
         assertThat(gidB)
-                .as("different content must yield a new generationId")
+                .as("different content version must yield a new generationId")
                 .isNotEqualTo(gidA);
 
-        // Stream for B shows only B's proposals (not A's)
-        List<String> proposalTextsB = new ArrayList<>();
+        // Wait for B to complete
+        boolean doneB = slowAllDone.await(5, TimeUnit.SECONDS);
+        assertThat(doneB).isTrue();
         try (SseStream s = client.openStream(jokeB.getId(), gidB)) {
-            SseEvent e;
-            while ((e = s.poll(Duration.ofSeconds(5))) != null) {
-                if ("proposal".equals(e.name())) {
-                    proposalTextsB.add((String) JsonPath.read(e.data(), "$.text"));
-                }
-            }
+            while (s.poll(Duration.ofSeconds(5)) != null) { /* drain */ }
         }
 
-        assertThat(proposalTextsB)
-                .as("proposals for version B must reference B's content, not A's")
-                .allMatch(text -> text.contains("Wersja B") || !text.contains("Wersja A"));
+        // Version A candidates: all 3 contain "Wersja A puenta", none contain "Wersja B puenta"
+        var candidatesA = candidateRepository.findByGenerationIdOrderById(gidA);
+        assertThat(candidatesA).hasSize(3);
+        assertThat(candidatesA)
+                .as("candidates for version A must reference A's ending text")
+                .allMatch(c -> c.getPunchline().contains("Wersja A puenta"));
+
+        // Version B candidates: all 3 contain "Wersja B puenta", none contain "Wersja A puenta"
+        var candidatesB = candidateRepository.findByGenerationIdOrderById(gidB);
+        assertThat(candidatesB).hasSize(3);
+        assertThat(candidatesB)
+                .as("candidates for version B must reference B's ending text, not A's")
+                .allMatch(c -> c.getPunchline().contains("Wersja B puenta")
+                        && !c.getPunchline().contains("Wersja A puenta"));
     }
 
     // -------------------------------------------------------------------------

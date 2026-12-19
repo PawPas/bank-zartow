@@ -17,6 +17,8 @@ class GenerationJobStore {
     private final ConcurrentHashMap<String, Sinks.Many<GenerationEvent>> activeSinks =
             new ConcurrentHashMap<>();
 
+    // TODO: activeSinks grows unboundedly — completed/failed sinks are never evicted.
+    // Fix in a future cleanup task: remove sinks when their job reaches a terminal state.
     Sinks.Many<GenerationEvent> createSink(String generationId) {
         Sinks.Many<GenerationEvent> sink = Sinks.many().replay().all();
         activeSinks.put(generationId, sink);

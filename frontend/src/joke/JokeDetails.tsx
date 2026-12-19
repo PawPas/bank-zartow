@@ -7,6 +7,7 @@ import {
   fetchJokeDetail,
   NotFoundError,
   selectPunchline,
+  startAlternateEndings,
   streamAlternateEndings,
   UnauthorizedError,
   updateEditorFields,
@@ -247,8 +248,10 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     }, 1000);
 
     try {
+      const generationId = await startAlternateEndings(jokeId);
       await streamAlternateEndings(
         jokeId,
+        generationId,
         {
           onProposal(text) {
             if (!mounted.current || streamEpoch.current !== epoch) return;

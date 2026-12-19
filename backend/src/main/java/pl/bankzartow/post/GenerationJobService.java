@@ -10,17 +10,24 @@ import org.springframework.transaction.annotation.Transactional;
 class GenerationJobService {
 
     private final GenerationJobRepository repository;
+    private final GenerationJobConflictRetry conflictRetry;
 
-    GenerationJobService(GenerationJobRepository repository) {
+    GenerationJobService(GenerationJobRepository repository,
+                         GenerationJobConflictRetry conflictRetry) {
         this.repository = repository;
+        this.conflictRetry = conflictRetry;
     }
 
     /**
      * Returns the existing RUNNING job for the given key if present; otherwise creates a new
      * RUNNING job and returns it. Handles a concurrent-creation race via the unique partial
      * index (retries the find on DataIntegrityViolationException).
+     *
+     * <p>Intentionally NOT @Transactional: after a PostgreSQL constraint violation the connection
+     * is in an aborted state. Running without an outer transaction lets each sub-operation (the
+     * INSERT, the retry SELECT) use its own independent transaction and connection, so the failed
+     * INSERT does not poison the retry SELECT.
      */
-    @Transactional
     GenerationJob startOrFindRunning(String newGenerationId, long jokeId, String ownerUserId,
                                      String inputVersionHash, Instant startedAt) {
         Optional<GenerationJob> existing = repository.findFirstByJokeIdAndOwnerUserIdAndInputVersionHashAndStatus(
@@ -33,10 +40,7 @@ class GenerationJobService {
         try {
             return repository.saveAndFlush(job);
         } catch (DataIntegrityViolationException e) {
-            return repository.findFirstByJokeIdAndOwnerUserIdAndInputVersionHashAndStatus(
-                    jokeId, ownerUserId, inputVersionHash, GenerationJobStatus.RUNNING)
-                    .orElseThrow(() -> new IllegalStateException(
-                            "Race condition: job not found after constraint violation", e));
+            return conflictRetry.findRunning(jokeId, ownerUserId, inputVersionHash, e);
         }
     }
 

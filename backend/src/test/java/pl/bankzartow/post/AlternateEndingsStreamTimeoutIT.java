@@ -27,6 +27,8 @@ import pl.bankzartow.post.SseTestClient.SseEvent;
 import pl.bankzartow.post.SseTestClient.SseStream;
 import reactor.core.publisher.Flux;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 /**
  * Verifies that a generation timeout reaches the client as a named {@code error} SSE event.
  */
@@ -51,6 +53,9 @@ class AlternateEndingsStreamTimeoutIT {
     private JokeRepository jokeRepository;
 
     @Autowired
+    private GenerationJobRepository generationJobRepository;
+
+    @Autowired
     private LoginTokenService tokenService;
 
     @DynamicPropertySource
@@ -65,7 +70,8 @@ class AlternateEndingsStreamTimeoutIT {
     }
 
     @BeforeEach
-    void clearJokes() {
+    void clearData() {
+        generationJobRepository.deleteAll();
         jokeRepository.deleteAll();
     }
 
@@ -90,5 +96,29 @@ class AlternateEndingsStreamTimeoutIT {
         assertThat(errorEvent.name()).isEqualTo("error");
         assertThat((String) JsonPath.read(errorEvent.data(), "$.errorType"))
                 .isEqualTo("timeout");
+    }
+
+    @Test
+    void jobTimeoutMarksJobAsFailedWithTimeoutErrorType() throws Exception {
+        SseTestClient client = new SseTestClient(port);
+        client.loginViaMagicLink(tokenService.issue().token());
+        Joke joke = jokeRepository.save(new Joke("Żart timeout DB", Instant.now()));
+
+        String generationId = client.startGeneration(joke.getId());
+
+        try (SseStream stream = client.openStream(joke.getId(), generationId)) {
+            stream.waitForEnd(Duration.ofSeconds(5));
+        }
+
+        GenerationJob job = generationJobRepository.findById(generationId).orElseThrow();
+        assertThat(job.getStatus())
+                .as("job must be FAILED after timeout")
+                .isEqualTo(GenerationJobStatus.FAILED);
+        assertThat(job.getErrorType())
+                .as("error_type must indicate timeout")
+                .isEqualTo("timeout");
+        assertThat(job.getFinishedAt())
+                .as("finished_at must be set")
+                .isNotNull();
     }
 }

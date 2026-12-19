@@ -394,6 +394,29 @@ export interface SseCallbacks {
 }
 
 /**
+ * Starts a background generation for the given joke (or attaches to an already-RUNNING
+ * one). Returns the {@code generationId} to pass to {@link streamAlternateEndings}.
+ *
+ * Throws {@link UnauthorizedError} on 401, {@link NotFoundError} on 404.
+ */
+export async function startAlternateEndings(jokeId: number): Promise<string> {
+  const response = await fetch(`${baseUrl}/api/jokes/${jokeId}/alternate-endings/start`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...csrfHeaders(),
+    },
+    body: "{}",
+  });
+  if (response.status === 401) throw new UnauthorizedError();
+  if (response.status === 404) throw new NotFoundError();
+  if (!response.ok) throw new Error(`Start generation failed with status ${response.status}`);
+  const { generationId } = (await response.json()) as { generationId: string };
+  return generationId;
+}
+
+/**
  * Opens a fetch-based SSE connection to the alternate-endings stream endpoint
  * and parses incoming `proposal` and `error` named events, calling the
  * appropriate callback for each. The stream is bounded: no auto-reconnect
@@ -406,14 +429,18 @@ export interface SseCallbacks {
  */
 export async function streamAlternateEndings(
   jokeId: number,
+  generationId: string,
   callbacks: SseCallbacks,
   signal: AbortSignal,
 ): Promise<void> {
-  const response = await fetch(`${baseUrl}/api/jokes/${jokeId}/alternate-endings/stream`, {
-    credentials: "include",
-    signal,
-    headers: { Accept: "text/event-stream" },
-  });
+  const response = await fetch(
+    `${baseUrl}/api/jokes/${jokeId}/alternate-endings/stream?generationId=${encodeURIComponent(generationId)}`,
+    {
+      credentials: "include",
+      signal,
+      headers: { Accept: "text/event-stream" },
+    },
+  );
 
   if (response.status === 401) throw new UnauthorizedError();
   if (response.status === 404) throw new NotFoundError();
