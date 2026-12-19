@@ -13,6 +13,7 @@ import {
   NotFoundError,
   requestMagicLink,
   selectPunchline,
+  startAlternateEndings,
   streamAlternateEndings,
   TooManyRequestsError,
   UnauthorizedError,
@@ -396,6 +397,37 @@ function sseBodyChunked(events: Array<{ name: string; data: unknown }>, chunkSiz
   });
 }
 
+describe("startAlternateEndings", () => {
+  it("POSTs to /start and returns the generationId", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ generationId: "gen-abc" }),
+      }),
+    );
+
+    const generationId = await startAlternateEndings(7);
+
+    expect(generationId).toBe("gen-abc");
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toBe("/api/jokes/7/alternate-endings/start");
+    expect(init?.method).toBe("POST");
+    expect(init?.credentials).toBe("include");
+  });
+
+  it("throws UnauthorizedError on 401", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 401 }));
+    await expect(startAlternateEndings(7)).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+
+  it("throws NotFoundError on 404", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 404 }));
+    await expect(startAlternateEndings(7)).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
 describe("streamAlternateEndings", () => {
   it("calls onProposal for each proposal event and onEnd when the stream closes", async () => {
     const { callbacks, onProposal, onEnd } = makeCallbacks();
@@ -408,7 +440,7 @@ describe("streamAlternateEndings", () => {
       ]),
     }));
 
-    await streamAlternateEndings(7, callbacks, new AbortController().signal);
+    await streamAlternateEndings(7, "gen-id", callbacks, new AbortController().signal);
 
     expect(onProposal).toHaveBeenCalledTimes(2);
     expect(onProposal).toHaveBeenNthCalledWith(1, "Propozycja 1");
@@ -424,10 +456,10 @@ describe("streamAlternateEndings", () => {
       body: sseBodyFrom([]),
     }));
 
-    await streamAlternateEndings(42, callbacks, new AbortController().signal);
+    await streamAlternateEndings(42, "gen-id-42", callbacks, new AbortController().signal);
 
     const [url, init] = vi.mocked(fetch).mock.calls[0];
-    expect(url).toBe("/api/jokes/42/alternate-endings/stream");
+    expect(url).toBe("/api/jokes/42/alternate-endings/stream?generationId=gen-id-42");
     expect(init?.credentials).toBe("include");
     expect((init?.headers as Record<string, string>)["Accept"]).toBe("text/event-stream");
   });
@@ -446,7 +478,7 @@ describe("streamAlternateEndings", () => {
       ),
     }));
 
-    await streamAlternateEndings(7, callbacks, new AbortController().signal);
+    await streamAlternateEndings(7, "gen-id", callbacks, new AbortController().signal);
 
     expect(onProposal).toHaveBeenCalledTimes(2);
     expect(onProposal).toHaveBeenNthCalledWith(1, "Podzielona");
@@ -462,7 +494,7 @@ describe("streamAlternateEndings", () => {
       body: sseBodyFrom([{ name: "error", data: { errorType: "timeout", message: "timed out" } }]),
     }));
 
-    await streamAlternateEndings(7, callbacks, new AbortController().signal);
+    await streamAlternateEndings(7, "gen-id", callbacks, new AbortController().signal);
 
     expect(onSseError).toHaveBeenCalledWith("timeout");
     expect(onEnd).toHaveBeenCalledOnce();
@@ -472,7 +504,7 @@ describe("streamAlternateEndings", () => {
     const { callbacks, onProposal, onSseError, onEnd } = makeCallbacks();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 401, body: null }));
 
-    await expect(streamAlternateEndings(7, callbacks, new AbortController().signal))
+    await expect(streamAlternateEndings(7, "gen-id", callbacks, new AbortController().signal))
       .rejects.toBeInstanceOf(UnauthorizedError);
     expect(onProposal).not.toHaveBeenCalled();
     expect(onSseError).not.toHaveBeenCalled();
@@ -483,7 +515,7 @@ describe("streamAlternateEndings", () => {
     const { callbacks } = makeCallbacks();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 404, body: null }));
 
-    await expect(streamAlternateEndings(7, callbacks, new AbortController().signal))
+    await expect(streamAlternateEndings(7, "gen-id", callbacks, new AbortController().signal))
       .rejects.toBeInstanceOf(NotFoundError);
   });
 
@@ -495,7 +527,7 @@ describe("streamAlternateEndings", () => {
     const abort = new AbortController();
     abort.abort();
 
-    await expect(streamAlternateEndings(7, callbacks, abort.signal))
+    await expect(streamAlternateEndings(7, "gen-id", callbacks, abort.signal))
       .rejects.toMatchObject({ name: "AbortError" });
   });
 
@@ -513,7 +545,7 @@ describe("streamAlternateEndings", () => {
       ]),
     }));
 
-    await streamAlternateEndings(7, callbacks, new AbortController().signal);
+    await streamAlternateEndings(7, "gen-id", callbacks, new AbortController().signal);
 
     expect(onStage).toHaveBeenCalledTimes(2);
     expect(onStage).toHaveBeenNthCalledWith(1, "writer");
@@ -534,7 +566,7 @@ describe("streamAlternateEndings", () => {
       ]),
     }));
 
-    await streamAlternateEndings(7, callbacks, new AbortController().signal);
+    await streamAlternateEndings(7, "gen-id", callbacks, new AbortController().signal);
 
     expect(onProposal).toHaveBeenCalledWith("Propozycja 1");
     expect(onEnd).toHaveBeenCalledOnce();
@@ -548,7 +580,7 @@ describe("streamAlternateEndings", () => {
       body: sseBodyFrom([{ name: "proposal", data: { text: "Jedyna" } }]),
     }));
 
-    await streamAlternateEndings(7, callbacks, new AbortController().signal);
+    await streamAlternateEndings(7, "gen-id", callbacks, new AbortController().signal);
 
     expect(fetch).toHaveBeenCalledOnce();
   });

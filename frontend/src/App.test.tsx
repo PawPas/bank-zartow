@@ -25,6 +25,7 @@ vi.mock("./api/client.ts", () => ({
   deleteJoke: vi.fn(),
   addPunchline: vi.fn(),
   selectPunchline: vi.fn(),
+  startAlternateEndings: vi.fn().mockResolvedValue("test-gen-id"),
   streamAlternateEndings: vi.fn(),
   requestMagicLink: vi.fn(),
   confirmMagicLink: vi.fn(),

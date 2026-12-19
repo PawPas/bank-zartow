@@ -123,8 +123,9 @@ class CandidatePersistenceIT {
     }
 
     private List<SseEvent> drainSse(SseTestClient client, long jokeId) throws Exception {
+        String generationId = client.startGeneration(jokeId);
         List<SseEvent> events = new ArrayList<>();
-        try (SseStream stream = client.openSseStream("/api/jokes/" + jokeId + "/alternate-endings/stream")) {
+        try (SseStream stream = client.openStream(jokeId, generationId)) {
             SseEvent event;
             while ((event = stream.poll(Duration.ofSeconds(5))) != null) {
                 if ("proposal".equals(event.name())) {

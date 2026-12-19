@@ -4,45 +4,46 @@ import java.io.IOException;
 import java.security.Principal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import pl.bankzartow.arena.CandidateWriteService;
 import pl.bankzartow.arena.JokeCandidate;
+import pl.bankzartow.arena.JokeCandidateRepository;
 import pl.bankzartow.joke.Joke;
 import pl.bankzartow.joke.JokeService;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
+import reactor.core.scheduler.Schedulers;
 
 /**
- * SSE endpoint that streams alternate-ending proposals for a joke.
+ * Two-endpoint SSE architecture for alternate endings (T-068).
  *
- * <p>Bridge between {@link AlternateEndingsService} ({@link reactor.core.publisher.Flux})
- * and Spring MVC ({@link SseEmitter}). The application stays on Spring MVC; only Reactor
- * types are used here (no WebFlux server, no R2DBC). The active generator is the
- * {@link MockAlternateEndingsGenerator} from T-009 — no real AI provider is used or
- * required. A future real adapter (T-012) overrides the mock without changing this controller.
- *
- * <p>SSE event contract (for T-011):
  * <ul>
- *   <li>{@code event: proposal} — one per proposal; data: {@link AlternateEndingProposalEvent} JSON.</li>
- *   <li>{@code event: error} — on timeout, limit exceeded, proposal too long, or source failure;
- *       data: {@link AlternateEndingErrorEvent} JSON. The stream always ends with an event,
- *       never silently.</li>
+ *   <li>{@code POST /{id}/alternate-endings/start} — creates or attaches to an existing RUNNING
+ *       background generation for the given joke version; returns a {@code generationId}.</li>
+ *   <li>{@code GET  /{id}/alternate-endings/stream?generationId=...} — SSE view of a job:
+ *       replays past events and streams future ones; client disconnect does NOT cancel the
+ *       background generation.</li>
  * </ul>
  *
- * <p>Each proposal emitted in SSE is persisted as a {@code JokeCandidate} (T-038). A write
- * failure degrades gracefully: the SSE event is still sent with {@code candidateId=null}.
- *
- * <p>One {@link GenerationTelemetry} row is written per generation run at completion
- * (success or error) with pipeline metadata only — no joke content (T-048).
+ * <p>The generation runs on {@link Schedulers#boundedElastic()} independently of any SSE
+ * connection. Each active job has a replay sink ({@link Sinks.Many}) that buffers every event;
+ * late subscribers receive the full event history followed by live events.
  */
 @RestController
 @RequestMapping("/api/jokes")
@@ -53,14 +54,21 @@ public class AlternateEndingSseController {
     private final JokeService jokeService;
     private final AlternateEndingsService alternateEndingsService;
     private final CandidateWriteService candidateWriteService;
+    private final JokeCandidateRepository candidateRepository;
+    private final GenerationJobService generationJobService;
+    private final GenerationJobStore jobStore;
     private final GenerationTelemetryService generationTelemetryService;
     private final PipelineProperties pipelineProperties;
     private final LlmBudgetGuardService budgetGuardService;
     private final Duration heartbeatInterval;
+    private final Duration jobTimeout;
 
     public AlternateEndingSseController(JokeService jokeService,
                                         AlternateEndingsService alternateEndingsService,
                                         CandidateWriteService candidateWriteService,
+                                        JokeCandidateRepository candidateRepository,
+                                        GenerationJobService generationJobService,
+                                        GenerationJobStore jobStore,
                                         AlternateEndingsProperties properties,
                                         GenerationTelemetryService generationTelemetryService,
                                         PipelineProperties pipelineProperties,
@@ -68,90 +76,199 @@ public class AlternateEndingSseController {
         this.jokeService = jokeService;
         this.alternateEndingsService = alternateEndingsService;
         this.candidateWriteService = candidateWriteService;
+        this.candidateRepository = candidateRepository;
+        this.generationJobService = generationJobService;
+        this.jobStore = jobStore;
         this.generationTelemetryService = generationTelemetryService;
         this.pipelineProperties = pipelineProperties;
         this.budgetGuardService = budgetGuardService;
         this.heartbeatInterval = properties.heartbeatInterval();
+        this.jobTimeout = properties.jobTimeout();
     }
 
     /**
-     * Streams alternate-ending proposals as Server-Sent Events.
-     *
-     * <p>The joke lookup (which may throw {@link pl.bankzartow.joke.JokeNotFoundException} → 404)
-     * happens before the emitter is created, so pre-stream errors are returned as
-     * {@code ProblemDetail} in the normal HTTP response (not as an SSE event on an open stream).
-     *
-     * @param id joke id
-     * @param principal authenticated owner; name is the owner's email (D-AR-1)
-     * @return SSE emitter producing {@code proposal} and {@code error} events
+     * Creates a new background generation for the current joke version, or returns the
+     * {@code generationId} of an already-RUNNING generation for the same joke + version.
+     * Never starts a second concurrent generation for the same content.
      */
-    @GetMapping(value = "/{id}/alternate-endings/stream",
-                produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter stream(@PathVariable long id, Principal principal) {
+    @PostMapping("/{id}/alternate-endings/start")
+    public ResponseEntity<StartGenerationResponse> startGeneration(
+            @PathVariable long id, Principal principal) {
         Joke joke = jokeService.get(id);
         AlternateEndingsRequest request = buildRequest(joke);
         String ownerUserId = principal.getName();
+        String inputVersionHash = CandidateWriteService.computeContentHash(
+                request.intro(), request.originalEnding());
 
-        String generationId = UUID.randomUUID().toString();
-        String writerModel = alternateEndingsService.writerModelName();
-        String writerPromptVersion = alternateEndingsService.writerPromptVersion();
         Instant startTime = Instant.now();
-        AtomicInteger candidateCount = new AtomicInteger(0);
+        String newGenerationId = UUID.randomUUID().toString();
 
-        SseEmitter emitter = new SseEmitter(0L); // timeout managed by AlternateEndingsService
+        GenerationJob job = generationJobService.startOrFindRunning(
+                newGenerationId, joke.getId(), ownerUserId, inputVersionHash, startTime);
 
-        try {
-            budgetGuardService.ensureWithinBudget();
-        } catch (BudgetExceededException e) {
-            handleError(emitter, e);
-            return emitter;
+        boolean isNew = job.getGenerationId().equals(newGenerationId);
+        if (isNew) {
+            try {
+                budgetGuardService.ensureWithinBudget();
+            } catch (BudgetExceededException e) {
+                generationJobService.markFailed(job.getGenerationId(), "budgetExceeded", Instant.now());
+                throw e;
+            }
+            Sinks.Many<GenerationEvent> sink = jobStore.createSink(job.getGenerationId());
+            launchBackgroundGeneration(job.getGenerationId(), request, joke.getId(),
+                    ownerUserId, sink, startTime);
         }
 
-        Disposable subscription = alternateEndingsService.generate(request)
-                .contextWrite(ctx -> ctx.put("generationId", generationId)
-                                        .put("ownerUserId", ownerUserId))
-                .subscribe(
-                        event -> {
-                            if (event instanceof GenerationEvent.EndingProposed ep) {
-                                sendProposal(emitter, ep.ending(), ownerUserId, joke.getId(),
-                                        request.intro(), generationId, writerModel, writerPromptVersion);
-                                candidateCount.incrementAndGet();
-                            } else if (event instanceof GenerationEvent.StageReached sr) {
-                                sendStage(emitter, sr.stageName());
-                            }
-                        },
-                        error -> {
-                            recordTelemetry(generationId, writerModel, ownerUserId,
-                                    candidateCount.get(), startTime, mapErrorType(error));
-                            handleError(emitter, error);
-                        },
-                        () -> {
-                            recordTelemetry(generationId, writerModel, ownerUserId,
-                                    candidateCount.get(), startTime, null);
-                            emitter.complete();
-                        });
+        return ResponseEntity.ok(new StartGenerationResponse(job.getGenerationId()));
+    }
 
-        Disposable heartbeat = Flux.interval(heartbeatInterval)
-                .subscribe(tick -> sendHeartbeat(emitter));
+    /**
+     * SSE endpoint: attaches to an existing job via its {@code generationId}.
+     * Replays all events recorded so far and then streams future events.
+     * Disconnecting does NOT cancel the background generation.
+     */
+    @GetMapping(value = "/{id}/alternate-endings/stream",
+                produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter stream(@PathVariable long id,
+                             @RequestParam String generationId,
+                             Principal principal) {
+        GenerationJob job = generationJobService.findById(generationId)
+                .orElseThrow(() -> new GenerationJobNotFoundException(generationId));
 
-        // The callbacks below dispose both the upstream subscription and the heartbeat
-        // on any exit path. Even if a synchronous source fires send()/complete() inside
-        // subscribe() above, ResponseBodyEmitter buffers early data until the async context
-        // is initialised, and onCompletion fires later (async), so dispose() is always a
-        // safe no-op then. heartbeat is assigned before onCompletion can fire.
-        emitter.onCompletion(() -> { subscription.dispose(); heartbeat.dispose(); });
-        emitter.onTimeout(() -> { subscription.dispose(); heartbeat.dispose(); });
-        emitter.onError(ignored -> { subscription.dispose(); heartbeat.dispose(); });
+        if (!job.getOwnerUserId().equals(principal.getName())) {
+            throw new GenerationJobNotFoundException(generationId);
+        }
+
+        SseEmitter emitter = new SseEmitter(0L);
+
+        Optional<Sinks.Many<GenerationEvent>> sinkOpt = jobStore.getSink(generationId);
+        if (sinkOpt.isPresent()) {
+            attachToSink(emitter, sinkOpt.get());
+        } else {
+            reconstructFromDb(emitter, job);
+        }
 
         return emitter;
     }
 
-    /**
-     * Builds the generation request from the joke's current state.
-     * When split is set: extracts actual intro and original ending (D-27-3: code points).
-     * When split is not set: uses full content as intro and empty string as originalEnding
-     * (D-27-2 option a — generation remains available; UI shows a soft nudge).
-     */
+    // -------------------------------------------------------------------------
+    // Background generation
+    // -------------------------------------------------------------------------
+
+    private void launchBackgroundGeneration(String generationId,
+                                            AlternateEndingsRequest request,
+                                            long jokeId, String ownerUserId,
+                                            Sinks.Many<GenerationEvent> sink,
+                                            Instant startTime) {
+        String writerModel = alternateEndingsService.writerModelName();
+        String writerPromptVersion = alternateEndingsService.writerPromptVersion();
+        AtomicInteger candidateCount = new AtomicInteger(0);
+
+        // Extra outer deadline; fires only if the service-level timeout somehow fails.
+        Mono<GenerationEvent> jobDeadline = Mono.delay(jobTimeout)
+                .then(Mono.error(() -> new AlternateEndingsException.Timeout(jobTimeout)));
+
+        alternateEndingsService.generate(request)
+                .takeUntilOther(jobDeadline)
+                .contextWrite(ctx -> ctx.put("generationId", generationId)
+                                        .put("ownerUserId", ownerUserId))
+                .subscribeOn(Schedulers.boundedElastic())
+                .subscribe(
+                        event -> {
+                            if (event instanceof GenerationEvent.EndingProposed ep) {
+                                Long candidateId = null;
+                                try {
+                                    var candidate = candidateWriteService.saveOrFind(
+                                            ownerUserId, jokeId, request.intro(),
+                                            ep.ending().text(), generationId,
+                                            writerModel, writerPromptVersion);
+                                    candidateId = candidate.getId();
+                                } catch (Exception e) {
+                                    log.warn("Failed to persist candidate ({}); continuing",
+                                            e.getClass().getSimpleName());
+                                }
+                                candidateCount.incrementAndGet();
+                                // Re-emit with the persisted candidateId so SSE clients see it.
+                                sink.tryEmitNext(new GenerationEvent.EndingProposed(ep.ending(), candidateId));
+                            } else if (event instanceof GenerationEvent.StageReached sr) {
+                                generationJobService.updateStage(generationId, sr.stageName());
+                                sink.tryEmitNext(event);
+                            } else {
+                                sink.tryEmitNext(event);
+                            }
+                        },
+                        error -> {
+                            String errorType = mapErrorType(error);
+                            Instant now = Instant.now();
+                            generationJobService.markFailed(generationId, errorType, now);
+                            recordTelemetry(generationId, writerModel, ownerUserId,
+                                    candidateCount.get(), startTime, errorType);
+                            sink.tryEmitError(error);
+                        },
+                        () -> {
+                            Instant now = Instant.now();
+                            generationJobService.markCompleted(generationId, now);
+                            recordTelemetry(generationId, writerModel, ownerUserId,
+                                    candidateCount.get(), startTime, null);
+                            sink.tryEmitComplete();
+                        });
+    }
+
+    // -------------------------------------------------------------------------
+    // SSE stream helpers
+    // -------------------------------------------------------------------------
+
+    private void attachToSink(SseEmitter emitter, Sinks.Many<GenerationEvent> sink) {
+        Disposable heartbeat = Flux.interval(heartbeatInterval)
+                .subscribe(tick -> sendHeartbeat(emitter));
+
+        Disposable sseSubscription = sink.asFlux().subscribe(
+                event -> {
+                    if (event instanceof GenerationEvent.EndingProposed ep) {
+                        sendProposalToClient(emitter, ep.ending().text(), ep.candidateId());
+                    } else if (event instanceof GenerationEvent.StageReached sr) {
+                        sendStage(emitter, sr.stageName());
+                    }
+                },
+                error -> {
+                    heartbeat.dispose();
+                    handleError(emitter, error);
+                },
+                () -> {
+                    heartbeat.dispose();
+                    emitter.complete();
+                });
+
+        // Disposing sseSubscription detaches this SSE observer from the sink.
+        // The background generation and the sink itself are unaffected.
+        emitter.onCompletion(() -> { sseSubscription.dispose(); heartbeat.dispose(); });
+        emitter.onTimeout(() -> { sseSubscription.dispose(); heartbeat.dispose(); });
+        emitter.onError(ignored -> { sseSubscription.dispose(); heartbeat.dispose(); });
+    }
+
+    private void reconstructFromDb(SseEmitter emitter, GenerationJob job) {
+        List<JokeCandidate> candidates = candidateRepository.findByGenerationIdOrderById(
+                job.getGenerationId());
+        for (JokeCandidate c : candidates) {
+            sendProposalToClient(emitter, c.getPunchline(), c.getId());
+        }
+        if (job.getStatus() == GenerationJobStatus.FAILED) {
+            String errorType = job.getErrorType() != null ? job.getErrorType() : "error";
+            try {
+                emitter.send(SseEmitter.event()
+                        .name("error")
+                        .data(new AlternateEndingErrorEvent(errorType, errorType),
+                                MediaType.APPLICATION_JSON));
+            } catch (IOException | IllegalStateException ignored) {
+            }
+        }
+        emitter.complete();
+    }
+
+    // -------------------------------------------------------------------------
+    // Shared utilities
+    // -------------------------------------------------------------------------
+
     private static AlternateEndingsRequest buildRequest(Joke joke) {
         String content = joke.getContent();
         Integer splitStart = joke.getPunchlineStart();
@@ -164,13 +281,24 @@ public class AlternateEndingSseController {
         return new AlternateEndingsRequest(intro, originalEnding);
     }
 
+    private static void sendProposalToClient(SseEmitter emitter, String text, Long candidateId) {
+        try {
+            emitter.send(SseEmitter.event()
+                    .name("proposal")
+                    .data(new AlternateEndingProposalEvent(text, candidateId),
+                            MediaType.APPLICATION_JSON));
+        } catch (IOException | IllegalStateException e) {
+            // Client disconnected.
+        }
+    }
+
     private static void sendStage(SseEmitter emitter, String stageName) {
         try {
             emitter.send(SseEmitter.event()
                     .name("stage")
                     .data(new AlternateEndingStageEvent(stageName), MediaType.APPLICATION_JSON));
         } catch (IOException | IllegalStateException e) {
-            // Client disconnected; onCompletion fires and cancels the subscription.
+            // Client disconnected.
         }
     }
 
@@ -179,29 +307,6 @@ public class AlternateEndingSseController {
             emitter.send(SseEmitter.event().comment("ping"));
         } catch (IOException | IllegalStateException e) {
             // Emitter already completed or client disconnected.
-        }
-    }
-
-    private void sendProposal(SseEmitter emitter, AlternateEnding ending,
-                               String ownerUserId, long sourceJokeId, String setup,
-                               String generationId, String writerModel, String writerPromptVersion) {
-        Long candidateId = null;
-        try {
-            JokeCandidate candidate = candidateWriteService.saveOrFind(
-                    ownerUserId, sourceJokeId, setup, ending.text(), generationId, writerModel,
-                    writerPromptVersion);
-            candidateId = candidate.getId();
-        } catch (Exception e) {
-            log.warn("Failed to persist AI proposal candidate ({}); sending without candidateId",
-                    e.getClass().getSimpleName());
-        }
-        try {
-            emitter.send(SseEmitter.event()
-                    .name("proposal")
-                    .data(new AlternateEndingProposalEvent(ending.text(), candidateId),
-                            MediaType.APPLICATION_JSON));
-        } catch (IOException | IllegalStateException e) {
-            // Client disconnected; onCompletion fires and cancels the subscription.
         }
     }
 
@@ -221,7 +326,6 @@ public class AlternateEndingSseController {
                     .data(new AlternateEndingErrorEvent(mapErrorType(error), error.getMessage()),
                             MediaType.APPLICATION_JSON));
         } catch (IOException | IllegalStateException ignored) {
-            // Client already disconnected.
         } finally {
             emitter.complete();
         }

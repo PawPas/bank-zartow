@@ -30,15 +30,6 @@ import reactor.core.publisher.Flux;
 /**
  * Verifies that a source error reaches the client as a named {@code error} SSE event —
  * the stream never closes silently.
- *
- * <p>The custom generator emits one item synchronously, then immediately fails. The core
- * maps the failure to {@link AlternateEndingsException.SourceFailed} and the controller
- * sends {@code event: error} with {@code errorType: "sourceFailed"}. Because
- * {@link reactor.core.publisher.Flux#concat} fires synchronously, the error event is
- * buffered by {@link org.springframework.web.servlet.mvc.method.annotation.SseEmitter}'s
- * early-send buffer and flushed once the async context is initialised — no scheduler needed.
- *
- * <p>The timeout error path is covered by {@link AlternateEndingsStreamTimeoutIT}.
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @Import({TestcontainersConfiguration.class, GateFullPrerequisitesConfiguration.class,
@@ -90,10 +81,11 @@ class AlternateEndingsStreamErrorIT {
         SseTestClient client = authenticatedClient();
         Joke joke = jokeRepository.save(new Joke("Zart z blednym zrodlem", Instant.now()));
 
+        String generationId = client.startGeneration(joke.getId());
+
         SseEvent proposalEvent;
         SseEvent errorEvent;
-        try (SseStream stream = client.openSseStream(
-                "/api/jokes/" + joke.getId() + "/alternate-endings/stream")) {
+        try (SseStream stream = client.openStream(joke.getId(), generationId)) {
             assertThat(stream.statusCode).isEqualTo(200);
             proposalEvent = stream.poll(Duration.ofSeconds(5));
             errorEvent = stream.poll(Duration.ofSeconds(5));

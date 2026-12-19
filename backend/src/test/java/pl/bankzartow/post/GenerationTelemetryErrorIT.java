@@ -92,8 +92,8 @@ class GenerationTelemetryErrorIT {
     }
 
     private void drainSse(SseTestClient client, long jokeId) throws Exception {
-        try (SseTestClient.SseStream stream = client.openSseStream(
-                "/api/jokes/" + jokeId + "/alternate-endings/stream")) {
+        String generationId = client.startGeneration(jokeId);
+        try (SseTestClient.SseStream stream = client.openStream(jokeId, generationId)) {
             SseTestClient.SseEvent event;
             while ((event = stream.poll(Duration.ofSeconds(5))) != null) {
                 // drain until stream ends

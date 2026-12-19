@@ -3,6 +3,8 @@ package pl.bankzartow.post;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.jayway.jsonpath.JsonPath;
+import java.net.http.HttpResponse;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,8 +28,6 @@ import pl.bankzartow.joke.Joke;
 import pl.bankzartow.joke.JokeRepository;
 import pl.bankzartow.post.SseTestClient.SseEvent;
 import pl.bankzartow.post.SseTestClient.SseStream;
-
-import java.time.Clock;
 
 /**
  * IT for T-057: LlmBudgetGuardService integration with the SSE endpoint.
@@ -108,20 +108,18 @@ class LlmBudgetGuardIT {
         llmCallRepository.save(callInCurrentMonth("claude-haiku-5-5", 0, 200_000));
         Joke joke = jokeRepository.save(new Joke("Zart budzetowy", Instant.now()));
 
+        // T-068: budget guard fires at POST /start, not inside the SSE stream.
         SseTestClient client = authenticatedClient();
-        SseEvent errorEvent;
-        try (SseStream stream = client.openSseStream(
-                "/api/jokes/" + joke.getId() + "/alternate-endings/stream")) {
-            assertThat(stream.statusCode).isEqualTo(200);
-            errorEvent = stream.poll(Duration.ofSeconds(5));
-            stream.waitForEnd(Duration.ofSeconds(5));
-        }
+        HttpResponse<String> response = client.post(
+                "/api/jokes/" + joke.getId() + "/alternate-endings/start", "{}");
 
-        assertThat(errorEvent).as("budget exceeded must produce SSE error event").isNotNull();
-        assertThat(errorEvent.name()).isEqualTo("error");
-        assertThat((String) JsonPath.read(errorEvent.data(), "$.errorType"))
-                .isEqualTo("budgetExceeded");
-        assertThat((String) JsonPath.read(errorEvent.data(), "$.message"))
+        assertThat(response.statusCode())
+                .as("budget exceeded must reject POST /start with 503")
+                .isEqualTo(503);
+        assertThat(response.headers().firstValue("Content-Type").orElse(""))
+                .as("budget exceeded must return ProblemDetail media type")
+                .contains("problem+json");
+        assertThat((String) JsonPath.read(response.body(), "$.detail"))
                 .contains("limit");
     }
 
@@ -132,9 +130,9 @@ class LlmBudgetGuardIT {
         Joke joke = jokeRepository.save(new Joke("Zart poprzedni miesiac", Instant.now()));
 
         SseTestClient client = authenticatedClient();
+        String generationId = client.startGeneration(joke.getId());
         int proposalCount = 0;
-        try (SseStream stream = client.openSseStream(
-                "/api/jokes/" + joke.getId() + "/alternate-endings/stream")) {
+        try (SseStream stream = client.openStream(joke.getId(), generationId)) {
             assertThat(stream.statusCode).isEqualTo(200);
             SseEvent event;
             while ((event = stream.poll(Duration.ofSeconds(5))) != null) {
@@ -156,9 +154,9 @@ class LlmBudgetGuardIT {
         Joke joke = jokeRepository.save(new Joke("Zart w budzecie", Instant.now()));
 
         SseTestClient client = authenticatedClient();
+        String generationId = client.startGeneration(joke.getId());
         int proposalCount = 0;
-        try (SseStream stream = client.openSseStream(
-                "/api/jokes/" + joke.getId() + "/alternate-endings/stream")) {
+        try (SseStream stream = client.openStream(joke.getId(), generationId)) {
             SseEvent event;
             while ((event = stream.poll(Duration.ofSeconds(5))) != null) {
                 assertThat(event.name()).isIn("proposal", "stage");

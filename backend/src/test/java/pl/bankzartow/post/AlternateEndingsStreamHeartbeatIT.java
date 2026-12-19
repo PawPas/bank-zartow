@@ -31,10 +31,6 @@ import reactor.core.publisher.Flux;
 /**
  * Verifies the SSE heartbeat: comment events keep the connection alive during generation
  * and stop once the stream ends.
- *
- * <p>The generator delays 450 ms before emitting one proposal. With a 100 ms heartbeat
- * interval, four heartbeat comments arrive before the proposal. After {@code complete()},
- * the heartbeat is disposed and no further comments can follow the proposal.
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @Import({TestcontainersConfiguration.class, GateFullPrerequisitesConfiguration.class,
@@ -97,9 +93,10 @@ class AlternateEndingsStreamHeartbeatIT {
         SseTestClient client = authenticatedClient();
         Joke joke = jokeRepository.save(new Joke("Zart z heartbeatem", Instant.now()));
 
+        String generationId = client.startGeneration(joke.getId());
+
         List<SseEvent> events;
-        try (SseStream stream = client.openSseStream(
-                "/api/jokes/" + joke.getId() + "/alternate-endings/stream")) {
+        try (SseStream stream = client.openStream(joke.getId(), generationId)) {
             assertThat(stream.statusCode).isEqualTo(200);
             events = collectAll(stream);
             stream.waitForEnd(Duration.ofSeconds(5));
@@ -125,17 +122,15 @@ class AlternateEndingsStreamHeartbeatIT {
         SseTestClient client = authenticatedClient();
         Joke joke = jokeRepository.save(new Joke("Zart po zakonczeniu heartbeatu", Instant.now()));
 
+        String generationId = client.startGeneration(joke.getId());
+
         List<SseEvent> events;
-        try (SseStream stream = client.openSseStream(
-                "/api/jokes/" + joke.getId() + "/alternate-endings/stream")) {
+        try (SseStream stream = client.openStream(joke.getId(), generationId)) {
             assertThat(stream.statusCode).isEqualTo(200);
             events = collectAll(stream);
             stream.waitForEnd(Duration.ofSeconds(5));
         }
 
-        // The last event must be the proposal, not a heartbeat comment.
-        // After complete() the heartbeat is disposed; the next heartbeat interval (at ~500ms)
-        // cannot fire on the closed emitter.
         assertThat(events)
                 .as("stream must have produced at least one event")
                 .isNotEmpty();

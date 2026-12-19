@@ -59,13 +59,13 @@ final class ArenaHttpClient {
     }
 
     /**
-     * Opens a streaming SSE endpoint, waits for the server to close the stream
-     * (the mock generator does this after emitting all proposals), and returns
-     * the list of {@code candidateId} values extracted from "proposal" data lines.
-     * Uses the same session cookie as other requests on this client.
+     * Starts a generation for the given joke, drains the SSE stream to completion, and
+     * returns the list of {@code candidateId} values from "proposal" events.
      */
-    List<Long> collectSseProposalCandidateIds(String path) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + path))
+    List<Long> collectSseProposalCandidateIds(long jokeId) throws Exception {
+        String generationId = startGenerationId(jokeId);
+        String streamPath = "/api/jokes/" + jokeId + "/alternate-endings/stream?generationId=" + generationId;
+        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + streamPath))
                 .header("Accept", "text/event-stream")
                 .GET()
                 .build();
@@ -79,12 +79,27 @@ final class ArenaHttpClient {
                         Number id = JsonPath.read(data, "$.candidateId");
                         if (id != null) ids.add(id.longValue());
                     } catch (Exception ignored) {
-                        // non-proposal events (heartbeat, done) have no candidateId
+                        // non-proposal events have no candidateId
                     }
                 }
             }
         }
         return ids;
+    }
+
+    private String startGenerationId(long jokeId) throws Exception {
+        String path = "/api/jokes/" + jokeId + "/alternate-endings/start";
+        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + path))
+                .header("Content-Type", "application/json")
+                .header("X-XSRF-TOKEN", csrfToken())
+                .POST(HttpRequest.BodyPublishers.ofString("{}", StandardCharsets.UTF_8))
+                .build();
+        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() != 200) {
+            throw new IllegalStateException("startGeneration failed: " + response.statusCode()
+                    + " " + response.body());
+        }
+        return JsonPath.read(response.body(), "$.generationId");
     }
 
     HttpResponse<String> postJsonWithoutCsrf(String path, String json) throws Exception {

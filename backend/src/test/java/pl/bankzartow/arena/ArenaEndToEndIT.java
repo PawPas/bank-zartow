@@ -91,8 +91,7 @@ class ArenaEndToEndIT {
 
         // Step 1: generate AI proposals via SSE with Anthropic disabled (mock generator)
         Joke joke = jokeRepository.save(new Joke("Zart do areny e2e", Instant.now()));
-        List<Long> candidateIds = http.collectSseProposalCandidateIds(
-                "/api/jokes/" + joke.getId() + "/alternate-endings/stream");
+        List<Long> candidateIds = http.collectSseProposalCandidateIds(joke.getId());
         assertThat(candidateIds)
                 .as("mock generator must produce 2 candidates (arena needs at least 2)")
                 .hasSize(2);

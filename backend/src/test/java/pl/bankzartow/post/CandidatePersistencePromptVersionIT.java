@@ -79,9 +79,9 @@ class CandidatePersistencePromptVersionIT {
         client.loginViaMagicLink(tokenService.issue().token());
         Joke joke = jokeRepository.save(new Joke("Zart do testu prompt_version", Instant.now()));
 
+        String generationId = client.startGeneration(joke.getId());
         List<SseEvent> events = new ArrayList<>();
-        try (SseStream stream = client.openSseStream(
-                "/api/jokes/" + joke.getId() + "/alternate-endings/stream")) {
+        try (SseStream stream = client.openStream(joke.getId(), generationId)) {
             SseEvent event;
             while ((event = stream.poll(Duration.ofSeconds(5))) != null) {
                 if ("proposal".equals(event.name())) {

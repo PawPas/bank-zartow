@@ -27,8 +27,7 @@ import pl.bankzartow.post.SseTestClient.SseStream;
 
 /**
  * Verifies that stage events arrive in the correct pipeline order and appear
- * before proposal events. The mock generator (3 proposals, instant interval)
- * emits stage signals 'writer' then 'critic' before the proposals.
+ * before proposal events.
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @Import({TestcontainersConfiguration.class, GateFullPrerequisitesConfiguration.class})
@@ -65,9 +64,10 @@ class AlternateEndingsStreamStageIT {
         client.loginViaMagicLink(tokenService.issue().token());
         Joke joke = jokeRepository.save(new Joke("Zart z etapami", Instant.now()));
 
+        String generationId = client.startGeneration(joke.getId());
+
         List<SseEvent> events = new ArrayList<>();
-        try (SseStream stream = client.openSseStream(
-                "/api/jokes/" + joke.getId() + "/alternate-endings/stream")) {
+        try (SseStream stream = client.openStream(joke.getId(), generationId)) {
             assertThat(stream.statusCode).isEqualTo(200);
             SseEvent event;
             while ((event = stream.poll(Duration.ofSeconds(5))) != null) {
@@ -82,17 +82,14 @@ class AlternateEndingsStreamStageIT {
                 .filter(e -> "proposal".equals(e.name()))
                 .toList();
 
-        // Exactly two stage events: writer then critic.
         assertThat(stageEvents).hasSize(2);
         assertThat((String) JsonPath.read(stageEvents.get(0).data(), "$.stageName"))
                 .isEqualTo("writer");
         assertThat((String) JsonPath.read(stageEvents.get(1).data(), "$.stageName"))
                 .isEqualTo("critic");
 
-        // Three proposals are present.
         assertThat(proposalEvents).hasSize(3);
 
-        // All stage events appear before the first proposal in stream order.
         int firstProposalIndex = events.indexOf(proposalEvents.get(0));
         for (SseEvent stage : stageEvents) {
             assertThat(events.indexOf(stage))
