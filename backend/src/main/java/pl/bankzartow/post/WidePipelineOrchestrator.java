@@ -190,7 +190,16 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
 
         return Flux.fromIterable(batches)
                 .flatMap(batch -> critic.evaluate(request, batch, analysis)
-                                       .map(CriticRole.CriticResponse::reviews),
+                                       .map(CriticRole.CriticResponse::reviews)
+                                       .onErrorResume(e -> {
+                                           // A single batch failing (timeout, parse error,
+                                           // max_tokens) must not sink the whole wide-mode
+                                           // generation — candidates from that batch are
+                                           // simply excluded, other batches still count.
+                                           log.debug("WidePipelineOrchestrator: Critic batch of {} failed: {}",
+                                                   batch.size(), e.getClass().getSimpleName());
+                                           return Mono.just(List.<CriticRole.CriticReview>of());
+                                       }),
                         WIDE_CRITIC_CONCURRENCY)
                 .collectList()
                 .map(lists -> lists.stream().flatMap(List::stream).toList());
@@ -228,6 +237,14 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
         return Flux.concat(
                 stageSignal("doctor"),
                 doctor.reviseAll(request, toRevise, analysis)
+                      .onErrorResume(e -> {
+                          // Doctor failing must not discard the ACCEPT candidates already
+                          // gathered by Critic — fall back to no revisions; the final list
+                          // still includes criticAccepted.
+                          log.debug("WidePipelineOrchestrator: Doctor revision failed: {}",
+                                  e.getClass().getSimpleName());
+                          return Mono.just(List.<DoctorRole.DoctorResult>of());
+                      })
                       .flatMapMany(doctorResults ->
                               critic2AndFinal(request, criticAccepted, byId, toRevise, doctorResults, analysis)));
     }
@@ -249,6 +266,15 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
         return Flux.concat(
                 stageSignal("critic"),
                 critic.evaluate(request, syntheticCandidates, analysis)
+                      .onErrorResume(e -> {
+                          // Critic2 (re-review after Doctor) failing must not discard the
+                          // ACCEPT candidates already gathered in the first Critic pass —
+                          // fall back to an empty re-review response; buildFinalList then
+                          // simply emits criticAccepted without the Doctor revisions.
+                          log.debug("WidePipelineOrchestrator: Critic2 re-review failed: {}",
+                                  e.getClass().getSimpleName());
+                          return Mono.just(new CriticRole.CriticResponse(List.of()));
+                      })
                       .flatMapMany(reReviewCr ->
                               buildFinalFlux(criticAccepted, byId, toRevise, doctorResults, reReviewCr)));
     }
