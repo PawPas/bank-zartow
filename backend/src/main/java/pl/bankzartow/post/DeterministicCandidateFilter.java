@@ -26,6 +26,60 @@ class DeterministicCandidateFilter {
         this.properties = properties;
     }
 
+    /**
+     * Variant for wide-mode pipeline: filters already-persisted GenerationCandidate rows.
+     * Accepted candidates are returned as-is (no new DB row). Rejected ones are updated
+     * in place via markRejected instead of creating duplicate rows.
+     */
+    FilterResult filterExisting(List<GenerationCandidate> candidates, List<String> predictableEndings) {
+        if (candidates.isEmpty()) {
+            return new FilterResult(List.of());
+        }
+
+        List<String> normalizedBlacklist = predictableEndings.stream()
+                .map(e -> TextNormalizer.normalize(e).toLowerCase())
+                .filter(s -> !s.isEmpty())
+                .toList();
+
+        LinkedHashSet<String> seenNormalized = new LinkedHashSet<>();
+        List<FilteredCandidate> results = new ArrayList<>();
+
+        for (GenerationCandidate candidate : candidates) {
+            String punchline = candidate.getPunchline();
+            String reason = null;
+
+            if (punchline.length() > properties.maxLength()) {
+                reason = TOO_LONG;
+            } else {
+                String normalized = TextNormalizer.normalize(punchline);
+                if (seenNormalized.contains(normalized)) {
+                    reason = DUPLICATE;
+                } else {
+                    String normalizedLower = normalized.toLowerCase();
+                    for (String entry : normalizedBlacklist) {
+                        if (normalizedLower.contains(entry) || entry.contains(normalizedLower)) {
+                            reason = PREDICTABLE_ENDING;
+                            break;
+                        }
+                    }
+                    if (reason == null) {
+                        seenNormalized.add(normalized);
+                    }
+                }
+            }
+
+            GenerationCandidate result;
+            if (reason != null) {
+                result = candidateService.markRejected(candidate.getId(), STAGE, reason);
+            } else {
+                result = candidate;
+            }
+            results.add(new FilteredCandidate(result, reason));
+        }
+
+        return new FilterResult(List.copyOf(results));
+    }
+
     FilterResult filter(List<CandidateInput> candidates, List<String> predictableEndings) {
         if (candidates.isEmpty()) {
             return new FilterResult(List.of());

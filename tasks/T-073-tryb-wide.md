@@ -2,7 +2,7 @@
 id: T-073
 epic: E-WR
 title: Tryb pipeline'u wide
-status: todo
+status: done
 depends_on: [T-072, T-061, T-074]
 manual_review: false
 ---

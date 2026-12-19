@@ -37,7 +37,10 @@ class PostConfigurationTest {
         assertThat(generator).isInstanceOf(MockAlternateEndingsGenerator.class);
     }
 
-    private static final PipelineProperties ALL_ENABLED = new PipelineProperties(true, true, true);
+    private static final PipelineProperties ALL_ENABLED = new PipelineProperties(true, true, true, "classic");
+
+    private static final WritersRoomProperties EMPTY_WRITERS_ROOM =
+            new WritersRoomProperties(java.util.List.of(), 0, 1, null);
 
     private static final LlmPricingProperties FULL_PRICING = new LlmPricingProperties(
             Map.of(
@@ -66,7 +69,8 @@ class PostConfigurationTest {
     @Test
     void anthropicEnabledWithNullKeyThrowsIllegalStateException() {
         assertThatThrownBy(() -> configuration.jokeOrchestrator(
-                anthropicProps(), DEFAULT_ROLE_PROPS, ALL_ENABLED, null, null, FULL_PRICING, mock(LlmPortFactory.class)))
+                anthropicProps(), DEFAULT_ROLE_PROPS, ALL_ENABLED, null, null, FULL_PRICING,
+                mock(LlmPortFactory.class), EMPTY_WRITERS_ROOM, null, null, null, PROPERTIES))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("ANTHROPIC_API_KEY");
     }
@@ -74,7 +78,8 @@ class PostConfigurationTest {
     @Test
     void anthropicEnabledWithBlankKeyThrowsIllegalStateException() {
         assertThatThrownBy(() -> configuration.jokeOrchestrator(
-                anthropicProps(), DEFAULT_ROLE_PROPS, ALL_ENABLED, "   ", null, FULL_PRICING, mock(LlmPortFactory.class)))
+                anthropicProps(), DEFAULT_ROLE_PROPS, ALL_ENABLED, "   ", null, FULL_PRICING,
+                mock(LlmPortFactory.class), EMPTY_WRITERS_ROOM, null, null, null, PROPERTIES))
                 .isInstanceOf(IllegalStateException.class);
     }
 
@@ -83,7 +88,8 @@ class PostConfigurationTest {
         LlmCallTelemetryService mockTelemetry = mock(LlmCallTelemetryService.class);
         AlternateEndingsGenerator result = configuration.jokeOrchestrator(
                 anthropicProps(), DEFAULT_ROLE_PROPS, ALL_ENABLED, "test-api-key",
-                mockTelemetry, FULL_PRICING, mockFactory());
+                mockTelemetry, FULL_PRICING, mockFactory(),
+                EMPTY_WRITERS_ROOM, null, null, null, PROPERTIES);
         assertThat(result).isInstanceOf(JokeOrchestrator.class);
     }
 
@@ -93,7 +99,8 @@ class PostConfigurationTest {
         LlmPricingProperties emptyPricing = new LlmPricingProperties(Map.of());
         assertThatThrownBy(() -> configuration.jokeOrchestrator(
                 anthropicProps(), DEFAULT_ROLE_PROPS, ALL_ENABLED, "test-key",
-                mockTelemetry, emptyPricing, mock(LlmPortFactory.class)))
+                mockTelemetry, emptyPricing, mock(LlmPortFactory.class),
+                EMPTY_WRITERS_ROOM, null, null, null, PROPERTIES))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("claude-opus-5-5");
     }
@@ -106,9 +113,22 @@ class PostConfigurationTest {
                 Map.of("claude-haiku-5-5", new LlmPricingProperties.ModelPrice(0.8, 4.0)));
         assertThatThrownBy(() -> configuration.jokeOrchestrator(
                 anthropicProps(), DEFAULT_ROLE_PROPS, ALL_ENABLED, "test-key",
-                mockTelemetry, partialPricing, mock(LlmPortFactory.class)))
+                mockTelemetry, partialPricing, mock(LlmPortFactory.class),
+                EMPTY_WRITERS_ROOM, null, null, null, PROPERTIES))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("claude-opus-5-5");
+    }
+
+    @Test
+    void unknownPipelineModeThrowsIllegalStateException() {
+        LlmCallTelemetryService mockTelemetry = mock(LlmCallTelemetryService.class);
+        PipelineProperties unknownMode = new PipelineProperties(true, true, true, "turbo");
+        assertThatThrownBy(() -> configuration.jokeOrchestrator(
+                anthropicProps(), DEFAULT_ROLE_PROPS, unknownMode, "test-api-key",
+                mockTelemetry, FULL_PRICING, mockFactory(),
+                EMPTY_WRITERS_ROOM, null, null, null, PROPERTIES))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("turbo");
     }
 
     // ---- Spring wiring via ApplicationContextRunner ----
