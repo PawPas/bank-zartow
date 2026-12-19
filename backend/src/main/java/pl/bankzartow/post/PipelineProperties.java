@@ -21,5 +21,6 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 public record PipelineProperties(
         @DefaultValue("true") boolean analyzerEnabled,
         @DefaultValue("true") boolean criticEnabled,
-        @DefaultValue("true") boolean doctorEnabled) {
+        @DefaultValue("true") boolean doctorEnabled,
+        @DefaultValue("classic") String mode) {
 }
