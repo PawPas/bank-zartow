@@ -2,7 +2,7 @@
 id: T-099
 epic: E-RT
 title: "Brak poziomego przewijania"
-status: todo
+status: done
 depends_on: []
 manual_review: false
 ---
@@ -15,10 +15,10 @@ widok przesuwa się w bok.
 Długie słowa i badge'e zawijają się, zamiast rozpychać kontener.
 
 ## Kryteria akceptacji
-- [ ] Przy 320, 375 i 430 px `document.documentElement.scrollWidth <=
+- [x] Przy 320, 375 i 430 px `document.documentElement.scrollWidth <=
       clientWidth` na widoku żartu z rozwiniętą listą 38 puent.
-- [ ] Długie słowa i badge'e zawijają się w obrębie kontenera.
-- [ ] Test e2e (w Playwright, jeśli jest w repo) sprawdza ten warunek.
+- [x] Długie słowa i badge'e zawijają się w obrębie kontenera.
+- [x] Test e2e (w Playwright, jeśli jest w repo) sprawdza ten warunek.
 
 ## Blokada
 Zależne logicznie od T-098 (badge'e jako osobne elementy) — zalecana
