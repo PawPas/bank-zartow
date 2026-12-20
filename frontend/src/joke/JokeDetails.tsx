@@ -963,14 +963,17 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
                   {allCandidates.map((c, idx) => (
                     <li key={idx} className="all-candidates-item">
                       <span className="all-candidates-text">{c.text}</span>
-                      <span className="all-candidates-mechanism">{mechanismLabel(c.mechanism)}</span>
-                      {c.status === "ACCEPTED" ? (
-                        <span className="all-candidates-accepted">Zaakceptowana</span>
-                      ) : (
-                        <span className="all-candidates-rejected">
-                          Odrzucona: {rejectionReasonLabel(c.rejectionReason)}
-                        </span>
-                      )}
+                      <div className="all-candidates-badges">
+                        <span className="all-candidates-mechanism">{mechanismLabel(c.mechanism)}</span>
+                        {c.status === "ACCEPTED" ? (
+                          <span className="all-candidates-accepted">Zaakceptowana</span>
+                        ) : (
+                          <>
+                            <span className="all-candidates-status-rejected">Odrzucona</span>
+                            <span className="all-candidates-reason">{rejectionReasonLabel(c.rejectionReason)}</span>
+                          </>
+                        )}
+                      </div>
                     </li>
                   ))}
                 </ul>
