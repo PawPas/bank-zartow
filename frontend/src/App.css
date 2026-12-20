@@ -907,8 +907,8 @@
 }
 
 .proposal-rating-btn {
-  width: 32px;
-  height: 32px;
+  min-width: 44px;
+  min-height: 44px;
   border: 1px solid var(--color-border);
   border-radius: 6px;
   background: none;
@@ -927,7 +927,7 @@
   outline-offset: 2px;
 }
 
-@media (max-width: 400px) {
+@media (max-width: 639px) {
   .proposal-item {
     flex-direction: column;
     align-items: stretch;

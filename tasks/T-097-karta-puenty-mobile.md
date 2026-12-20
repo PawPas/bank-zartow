@@ -2,7 +2,7 @@
 id: T-097
 epic: E-RT
 title: "Karta puenty na mobile"
-status: todo
+status: done
 depends_on: []
 manual_review: false
 ---

@@ -1,3 +1,5 @@
+import { readFileSync } from "fs";
+import { join } from "path";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import JokeDetails from "./JokeDetails.tsx";
@@ -2325,6 +2327,66 @@ describe("JokeDetails", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Zapisz jako alternatywę" }));
     await waitFor(() => expect(addPunchlineMock).toHaveBeenCalledWith(7, "Propozycja do Banku", 2));
+  });
+
+  // ---------------------------------------------------------------------------
+  // T-097: Mobile layout CSS assertions
+  // ---------------------------------------------------------------------------
+
+  describe("T-097 mobile layout CSS", () => {
+    // css: false in vitest config means getComputedStyle won't return values from
+    // App.css. These tests read the CSS file directly to verify the rules are present.
+    // getBoundingClientRect in jsdom always returns zeros, so we assert CSS rules,
+    // not rendered dimensions.
+    const css = readFileSync(join(process.cwd(), "src/App.css"), "utf-8");
+
+    it("proposal-rating-btn has min-width and min-height of 44px (touch target ≥44×44)", () => {
+      const btnBlock = css.match(/\.proposal-rating-btn\s*\{([^}]+)\}/)?.[1] ?? "";
+      expect(btnBlock).toMatch(/min-width:\s*44px/);
+      expect(btnBlock).toMatch(/min-height:\s*44px/);
+    });
+
+    it("mobile breakpoint is below 640px (max-width: 639px)", () => {
+      expect(css).toMatch(/@media\s*\(max-width:\s*639px\)/);
+    });
+
+    it("mobile breakpoint is NOT 400px (old breakpoint removed)", () => {
+      expect(css).not.toMatch(/@media\s*\(max-width:\s*400px\)/);
+    });
+
+    it("proposal-item gets flex-direction:column within the 639px media query", () => {
+      const mediaIdx = css.indexOf("@media (max-width: 639px)");
+      expect(mediaIdx).toBeGreaterThan(-1);
+      const afterMedia = css.slice(mediaIdx);
+      const itemBlock = afterMedia.match(/\.proposal-item\s*\{([^}]+)\}/)?.[1] ?? "";
+      expect(itemBlock).toMatch(/flex-direction:\s*column/);
+    });
+
+    it("proposal-text gets flex:none within the 639px media query", () => {
+      const mediaIdx = css.indexOf("@media (max-width: 639px)");
+      const afterMedia = css.slice(mediaIdx);
+      const textBlock = afterMedia.match(/\.proposal-text\s*\{([^}]+)\}/)?.[1] ?? "";
+      expect(textBlock).toMatch(/flex:\s*none/);
+    });
+
+    it("proposal item renders with expected CSS class structure", async () => {
+      const stream = captureStream();
+      const { view } = renderDetails();
+      const { container } = view;
+      await screen.findByLabelText("Wstęp");
+
+      fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+      await act(async () => {
+        await Promise.resolve();
+        stream.callbacks.onProposal({ text: "Puenta testowa", candidateId: null, resultId: null });
+        await Promise.resolve();
+      });
+
+      expect(container.querySelector(".proposal-item")).toBeInTheDocument();
+      expect(container.querySelector(".proposal-item .proposal-text")).toBeInTheDocument();
+      expect(container.querySelector(".proposal-item .proposal-rating")).toBeInTheDocument();
+      expect(container.querySelector(".proposal-item .proposal-save-btn")).toBeInTheDocument();
+    });
   });
 });
 
