@@ -1300,6 +1300,63 @@
   outline-offset: 2px;
 }
 
+/* ─── All-candidates list ─────────────────────────────────────────── */
+.all-candidates-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.all-candidates-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.all-candidates-item:last-child {
+  border-bottom: none;
+}
+
+.all-candidates-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.all-candidates-mechanism,
+.all-candidates-accepted,
+.all-candidates-status-rejected,
+.all-candidates-reason {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.all-candidates-mechanism {
+  background: var(--color-border);
+  color: var(--color-text-meta);
+}
+
+.all-candidates-accepted {
+  background: #dcfce7;
+  color: #16a34a;
+}
+
+.all-candidates-status-rejected {
+  background: #fee2e2;
+  color: var(--color-destructive);
+}
+
+.all-candidates-reason {
+  background: var(--color-border);
+  color: var(--color-text-meta);
+}
+
 /* ─── Responsive ──────────────────────────────────────────────────── */
 @media (min-width: 480px) {
   .login-screen {

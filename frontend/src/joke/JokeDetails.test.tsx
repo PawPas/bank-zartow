@@ -2209,12 +2209,74 @@ describe("JokeDetails", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pokaż wszystkie puenty" }));
     await waitFor(() => expect(screen.getByText("Zaakceptowana")).toBeInTheDocument());
 
-    expect(screen.getByText("Odrzucona: za długa")).toBeInTheDocument();
-    expect(screen.getByText("Odrzucona: duplikat")).toBeInTheDocument();
-    expect(screen.getByText("Odrzucona: przewidywalne zakończenie")).toBeInTheDocument();
-    expect(screen.getByText("Odrzucona: powtarzalny początek")).toBeInTheDocument();
+    // Status labels are separate elements — no "Odrzucona: ..." concatenation
+    expect(screen.getAllByText("Odrzucona")).toHaveLength(4);
+    expect(screen.getByText("za długa")).toBeInTheDocument();
+    expect(screen.getByText("duplikat")).toBeInTheDocument();
+    expect(screen.getByText("przewidywalne zakończenie")).toBeInTheDocument();
+    expect(screen.getByText("powtarzalny początek")).toBeInTheDocument();
     expect(screen.getByText("Puenta A")).toBeInTheDocument();
     expect(screen.getByText("Puenta B")).toBeInTheDocument();
+  });
+
+  it("tekst, kategoria i status są osobnymi elementami DOM — brak zlepków", async () => {
+    const stream = captureStream();
+    const candidates: GenerationCandidateItem[] = [
+      { text: "Puenta Alfa", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null },
+      { text: "Puenta Beta", mechanism: "GRA_SLOW", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "TOO_LONG" },
+    ];
+    fetchAllCandidatesMock.mockResolvedValue(candidates);
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await reachDoneState(stream);
+    fireEvent.click(screen.getByRole("button", { name: "Pokaż wszystkie puenty" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Puenta Alfa")).toBeInTheDocument();
+      expect(screen.getByText("Zaakceptowana")).toBeInTheDocument();
+      expect(screen.getByText("Odrzucona")).toBeInTheDocument();
+      expect(screen.getByText("za długa")).toBeInTheDocument();
+    });
+
+    // Accepted and rejected use different CSS classes (different color)
+    const acceptedEl = screen.getByText("Zaakceptowana");
+    const rejectedEl = screen.getByText("Odrzucona");
+    expect(acceptedEl.className).toContain("all-candidates-accepted");
+    expect(rejectedEl.className).toContain("all-candidates-status-rejected");
+    expect(acceptedEl.className).not.toBe(rejectedEl.className);
+
+    // No concatenated strings in the DOM
+    expect(screen.queryByText(/Puenta AlfaABSURD/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ABSURDZaakceptowana/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Odrzucona: za długa/)).not.toBeInTheDocument();
+  });
+
+  it("puenta odrzucona z powodem — powód jest osobnym elementem", async () => {
+    const stream = captureStream();
+    const candidates: GenerationCandidateItem[] = [
+      { text: "Puenta Gamma", mechanism: "ANTYKLIMAKS", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "DUPLICATE" },
+    ];
+    fetchAllCandidatesMock.mockResolvedValue(candidates);
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await reachDoneState(stream);
+    fireEvent.click(screen.getByRole("button", { name: "Pokaż wszystkie puenty" }));
+
+    await waitFor(() => expect(screen.getByText("Odrzucona")).toBeInTheDocument());
+
+    const statusEl = screen.getByText("Odrzucona");
+    const reasonEl = screen.getByText("duplikat");
+
+    // Status and reason are separate DOM nodes
+    expect(statusEl).toBeInTheDocument();
+    expect(reasonEl).toBeInTheDocument();
+    expect(statusEl).not.toBe(reasonEl);
+    expect(statusEl.className).toContain("all-candidates-status-rejected");
+    expect(reasonEl.className).toContain("all-candidates-reason");
   });
 
   it("candidates panel is reset when a new generation starts", async () => {
