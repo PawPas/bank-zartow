@@ -2,7 +2,7 @@
 id: T-100
 epic: E-RT
 title: "Czytelne etykiety kategorii (mechanizmów)"
-status: todo
+status: done
 depends_on: []
 manual_review: false
 ---

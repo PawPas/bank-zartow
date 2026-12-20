@@ -2265,3 +2265,32 @@ describe("JokeDetails", () => {
     await waitFor(() => expect(addPunchlineMock).toHaveBeenCalledWith(7, "Propozycja do Banku", 2));
   });
 });
+
+import { mechanismLabel } from "./JokeDetails.tsx";
+
+describe("mechanismLabel", () => {
+  const knownMechanisms: Array<[string, string]> = [
+    ["ABSURD", "Absurd"],
+    ["ODWROCENIE", "Odwrócenie"],
+    ["ANTYKLIMAKS", "Antyklimaks"],
+    ["GRA_SLOW", "Gra słów"],
+    ["HIPERKONKRET", "Hiperkonkret"],
+    ["CZARNY_HUMOR", "Czarny humor"],
+  ];
+
+  it.each(knownMechanisms)("maps %s to %s", (enumVal, label) => {
+    expect(mechanismLabel(enumVal)).toBe(label);
+  });
+
+  it("formats unknown enum as readable label, never raw SNAKE_CASE", () => {
+    const result = mechanismLabel("NOWY_MECHANIZM");
+    expect(result).toBe("Nowy mechanizm");
+    expect(result).not.toMatch(/[A-Z_]{2,}/);
+  });
+
+  it("formats single-word unknown enum without underscores", () => {
+    const result = mechanismLabel("NIEZNANY");
+    expect(result).toBe("Nieznany");
+    expect(result).not.toMatch(/[A-Z_]{2,}/);
+  });
+});
