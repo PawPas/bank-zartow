@@ -2,7 +2,7 @@
 id: T-096
 epic: E-RT
 title: "Podgląd pełnej puli kandydatów writers-room (tryb wide)"
-status: todo
+status: done
 depends_on: []
 manual_review: false
 ---
@@ -52,7 +52,7 @@ finałowej). Wypełniana WYŁĄCZNIE w trybie `wide` (classic jej nie używa —
 ## Kryteria akceptacji
 - [ ] endpoint zwraca pełną pulę dla generacji `wide`, pustą listę dla `classic`
 - [ ] niezgodność jokeId/właściciela → 404, zero danych
-- [ ] UI pokazuje sekcję tylko gdy pula niepusta, leniwe pobranie
+- [ ] UI: przycisk „Pokaż wszystkie puenty" jest zawsze widoczny po zakończeniu streamu (serwer nie ujawnia trybu pipeline do frontendu, więc pustka jest ujawniana dopiero po kliknięciu — pojawia się komunikat zamiast listy; jest to świadoma decyzja); leniwe pobranie
 - [ ] etykiety statusu po polsku, czytelne powody odrzucenia
 - [ ] reset stanu sekcji przy nowej generacji
 

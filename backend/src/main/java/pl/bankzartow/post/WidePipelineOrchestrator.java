@@ -154,7 +154,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
                                                    JokeAnalyzerRole.JokeAnalysis analysis,
                                                    List<String> predictableEndings) {
         Mono<List<GenerationCandidate>> fetchMono =
-                Mono.fromCallable(() -> candidateRepository.findByGenerationId(generationId))
+                Mono.fromCallable(() -> candidateRepository.findByGenerationIdOrderByIdAsc(generationId))
                     .subscribeOn(Schedulers.boundedElastic());
 
         Mono<FilterResult> filterMono = fetchMono.flatMap(allCandidates ->

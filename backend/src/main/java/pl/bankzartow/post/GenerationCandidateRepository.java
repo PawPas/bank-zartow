@@ -12,5 +12,5 @@ interface GenerationCandidateRepository extends JpaRepository<GenerationCandidat
     @Query("delete from GenerationCandidate c where c.createdAt < :threshold")
     int deleteByCreatedAtBefore(Instant threshold);
 
-    List<GenerationCandidate> findByGenerationId(String generationId);
+    List<GenerationCandidate> findByGenerationIdOrderByIdAsc(String generationId);
 }

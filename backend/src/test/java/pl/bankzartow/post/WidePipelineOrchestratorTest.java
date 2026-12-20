@@ -90,7 +90,7 @@ class WidePipelineOrchestratorTest {
         when(writersRoom.run(any(), any(), any(), any()))
                 .thenReturn(Mono.just(
                         new WritersRoomService.WritersRoomResult(1, candidates.size())));
-        when(candidateRepository.findByGenerationId(any())).thenReturn(candidates);
+        when(candidateRepository.findByGenerationIdOrderByIdAsc(any())).thenReturn(candidates);
         when(candidateFilter.filterExisting(any(), any())).thenReturn(filterResult);
     }
 

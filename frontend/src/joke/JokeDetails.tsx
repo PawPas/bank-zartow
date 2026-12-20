@@ -4,6 +4,7 @@ import {
   addPunchline,
   deleteJoke,
   deletePunchline,
+  fetchAllCandidates,
   fetchJokeDetail,
   NotFoundError,
   rateCandidate,
@@ -13,6 +14,7 @@ import {
   UnauthorizedError,
   updateEditorFields,
   VersionConflictError,
+  type GenerationCandidateItem,
   type JokeDetail,
   type ProposalEvent,
 } from "../api/client.ts";
@@ -67,6 +69,16 @@ function sseErrorToPolish(errorType: string): string {
     case "sourceFailed":
     default:
       return "Błąd generowania propozycji. Spróbuj ponownie.";
+  }
+}
+
+function rejectionReasonLabel(reason: string | null): string {
+  switch (reason) {
+    case "TOO_LONG": return "za długa";
+    case "DUPLICATE": return "duplikat";
+    case "PREDICTABLE_ENDING": return "przewidywalne zakończenie";
+    case "REPEATED_PREFIX": return "powtarzalny początek";
+    default: return reason ?? "";
   }
 }
 
@@ -139,6 +151,10 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
   const [savingProposalSet, setSavingProposalSet] = useState<ReadonlySet<number>>(new Set());
   const [savedProposalSet, setSavedProposalSet] = useState<ReadonlySet<number>>(new Set());
   const [ratings, setRatings] = useState<Map<string, RatingState>>(new Map());
+  const [currentGenerationId, setCurrentGenerationId] = useState<string | null>(null);
+  const [allCandidates, setAllCandidates] = useState<GenerationCandidateItem[] | null>(null);
+  const [fetchingAllCandidates, setFetchingAllCandidates] = useState(false);
+  const [showAllCandidates, setShowAllCandidates] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const streamAbort = useRef<AbortController | null>(null);
   const streamEpoch = useRef(0);
@@ -170,6 +186,10 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     setSavingProposalSet(new Set());
     setSavedProposalSet(new Set());
     setRatings(new Map());
+    setCurrentGenerationId(null);
+    setAllCandidates(null);
+    setFetchingAllCandidates(false);
+    setShowAllCandidates(false);
   }, [jokeId]);
 
   // Monotonic token for reads: a GET response (success or failure) is applied
@@ -200,6 +220,10 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     setSavedProposalSet(new Set());
     setSavingProposalSet(new Set());
     setRatings(new Map());
+    setCurrentGenerationId(null);
+    setAllCandidates(null);
+    setFetchingAllCandidates(false);
+    setShowAllCandidates(false);
   }
 
   const load = useCallback(async () => {
@@ -256,12 +280,19 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     setProposals([]);
     setSavedProposalSet(new Set());
     setRatings(new Map());
+    setCurrentGenerationId(null);
+    setAllCandidates(null);
+    setFetchingAllCandidates(false);
+    setShowAllCandidates(false);
     timerRef.current = setInterval(() => {
       setElapsedSeconds((s) => s + 1);
     }, 1000);
 
     try {
       const generationId = await startAlternateEndings(jokeId);
+      if (mounted.current && streamEpoch.current === epoch) {
+        setCurrentGenerationId(generationId);
+      }
       await streamAlternateEndings(
         jokeId,
         generationId,
@@ -383,6 +414,30 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
             ? cause.message
             : "Błąd sieci. Spróbuj ponownie.";
       setRatings((prev) => new Map(prev).set(resultId, { status: "error", errorMessage: message }));
+    }
+  }
+
+  async function handleShowAllCandidates() {
+    if (currentGenerationId === null) return;
+    if (allCandidates !== null) {
+      setShowAllCandidates((prev) => !prev);
+      return;
+    }
+    setFetchingAllCandidates(true);
+    try {
+      const candidates = await fetchAllCandidates(jokeId, currentGenerationId);
+      if (!mounted.current) return;
+      setAllCandidates(candidates);
+      setShowAllCandidates(true);
+    } catch (cause) {
+      if (!mounted.current) return;
+      if (cause instanceof UnauthorizedError) {
+        onSessionExpired();
+      }
+    } finally {
+      if (mounted.current) {
+        setFetchingAllCandidates(false);
+      }
     }
   }
 
@@ -865,6 +920,47 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
               );
             })}
           </ol>
+        )}
+
+        {streamStatus === "done" && currentGenerationId !== null && (
+          <div className="all-candidates">
+            <button
+              type="button"
+              className="all-candidates-btn"
+              onClick={() => void handleShowAllCandidates()}
+              disabled={fetchingAllCandidates}
+            >
+              {fetchingAllCandidates
+                ? "Pobieranie…"
+                : showAllCandidates && allCandidates !== null
+                  ? `Ukryj wszystkie puenty${allCandidates.length > 0 ? ` (${allCandidates.length})` : ""}`
+                  : allCandidates !== null && allCandidates.length > 0
+                    ? `Pokaż wszystkie puenty (${allCandidates.length})`
+                    : "Pokaż wszystkie puenty"}
+            </button>
+
+            {showAllCandidates && allCandidates !== null && (
+              allCandidates.length === 0 ? (
+                <p className="all-candidates-empty">Brak dodatkowych danych (tryb classic)</p>
+              ) : (
+                <ul className="all-candidates-list">
+                  {allCandidates.map((c, idx) => (
+                    <li key={idx} className="all-candidates-item">
+                      <span className="all-candidates-text">{c.text}</span>
+                      <span className="all-candidates-mechanism">{c.mechanism}</span>
+                      {c.status === "ACCEPTED" ? (
+                        <span className="all-candidates-accepted">Zaakceptowana</span>
+                      ) : (
+                        <span className="all-candidates-rejected">
+                          Odrzucona: {rejectionReasonLabel(c.rejectionReason)}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )
+            )}
+          </div>
         )}
       </section>
 

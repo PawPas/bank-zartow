@@ -5,6 +5,7 @@ import {
   addPunchline,
   deleteJoke,
   deletePunchline,
+  fetchAllCandidates,
   fetchJokeDetail,
   NotFoundError,
   rateCandidate,
@@ -14,6 +15,7 @@ import {
   UnauthorizedError,
   updateEditorFields,
   VersionConflictError,
+  type GenerationCandidateItem,
   type JokeDetail,
   type PunchlineInfo,
   type SseCallbacks,
@@ -27,6 +29,7 @@ vi.mock("../api/client.ts", () => ({
   addPunchline: vi.fn(),
   selectPunchline: vi.fn(),
   rateCandidate: vi.fn(),
+  fetchAllCandidates: vi.fn(),
   startAlternateEndings: vi.fn().mockResolvedValue("test-gen-id"),
   streamAlternateEndings: vi.fn(),
   UnauthorizedError: class UnauthorizedError extends Error {},
@@ -35,6 +38,7 @@ vi.mock("../api/client.ts", () => ({
 }));
 
 const startAlternateEndingsMock = vi.mocked(startAlternateEndings);
+const fetchAllCandidatesMock = vi.mocked(fetchAllCandidates);
 
 const fetchJokeDetailMock = vi.mocked(fetchJokeDetail);
 const updateEditorFieldsMock = vi.mocked(updateEditorFields);
@@ -2095,6 +2099,153 @@ describe("JokeDetails", () => {
     // fireEvent.click simulates keyboard activation via <button> default behavior
     fireEvent.click(screen.getByRole("button", { name: "Oceń na 3 z 5" }));
     await waitFor(() => expect(rateCandidateMock).toHaveBeenCalledOnce());
+  });
+
+  // ---------------------------------------------------------------------------
+  // All-candidates panel (T-096)
+  // ---------------------------------------------------------------------------
+
+  async function reachDoneState(stream: ReturnType<typeof captureStream>) {
+    await act(async () => {
+      await Promise.resolve(); // let startAlternateEndings resolve and setCurrentGenerationId run
+      stream.callbacks.onEnd();
+      stream.end();
+      await Promise.resolve();
+    });
+  }
+
+  it("'Pokaż wszystkie puenty' button appears only after stream is done", async () => {
+    const stream = captureStream();
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    // Before starting: button not visible
+    expect(screen.queryByRole("button", { name: "Pokaż wszystkie puenty" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => { await Promise.resolve(); });
+
+    // During streaming: button not visible
+    expect(screen.queryByRole("button", { name: "Pokaż wszystkie puenty" })).not.toBeInTheDocument();
+
+    await reachDoneState(stream);
+
+    // After done: button visible
+    expect(screen.getByRole("button", { name: "Pokaż wszystkie puenty" })).toBeInTheDocument();
+  });
+
+  it("fetchAllCandidates is called lazily — only on first click, not on render or re-render", async () => {
+    const stream = captureStream();
+    fetchAllCandidatesMock.mockResolvedValue([]);
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await reachDoneState(stream);
+
+    // Not yet called (not fetched on render or on done)
+    expect(fetchAllCandidatesMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Pokaż wszystkie puenty" }));
+    await waitFor(() => expect(fetchAllCandidatesMock).toHaveBeenCalledOnce());
+    expect(fetchAllCandidatesMock).toHaveBeenCalledWith(7, "test-gen-id");
+  });
+
+  it("second click toggles visibility without triggering another fetch", async () => {
+    const stream = captureStream();
+    fetchAllCandidatesMock.mockResolvedValue([]);
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await reachDoneState(stream);
+
+    // First click — fetch triggered, section shown
+    fireEvent.click(screen.getByRole("button", { name: "Pokaż wszystkie puenty" }));
+    await waitFor(() =>
+      expect(screen.getByText("Brak dodatkowych danych (tryb classic)")).toBeInTheDocument(),
+    );
+    expect(fetchAllCandidatesMock).toHaveBeenCalledOnce();
+
+    // Second click — hides section, no second fetch
+    fireEvent.click(screen.getByText(/Ukryj wszystkie puenty/));
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByText("Brak dodatkowych danych (tryb classic)")).not.toBeInTheDocument();
+    expect(fetchAllCandidatesMock).toHaveBeenCalledOnce(); // still once
+  });
+
+  it("empty list shows 'Brak dodatkowych danych (tryb classic)' instead of a list", async () => {
+    const stream = captureStream();
+    fetchAllCandidatesMock.mockResolvedValue([]);
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await reachDoneState(stream);
+
+    fireEvent.click(screen.getByRole("button", { name: "Pokaż wszystkie puenty" }));
+    await waitFor(() =>
+      expect(screen.getByText("Brak dodatkowych danych (tryb classic)")).toBeInTheDocument(),
+    );
+    expect(screen.queryByRole("list", { name: /puenty/i })).not.toBeInTheDocument();
+  });
+
+  it("non-empty list shows candidates with status labels and rejection reasons", async () => {
+    const stream = captureStream();
+    const candidates: GenerationCandidateItem[] = [
+      { text: "Puenta A", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null },
+      { text: "Puenta B", mechanism: "GRA_SLOW", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "TOO_LONG" },
+      { text: "Puenta C", mechanism: "ANTYKLIMAKS", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "DUPLICATE" },
+      { text: "Puenta D", mechanism: "ODWROCENIE", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "PREDICTABLE_ENDING" },
+      { text: "Puenta E", mechanism: "HIPERKONKRET", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "REPEATED_PREFIX" },
+    ];
+    fetchAllCandidatesMock.mockResolvedValue(candidates);
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await reachDoneState(stream);
+
+    fireEvent.click(screen.getByRole("button", { name: "Pokaż wszystkie puenty" }));
+    await waitFor(() => expect(screen.getByText("Zaakceptowana")).toBeInTheDocument());
+
+    expect(screen.getByText("Odrzucona: za długa")).toBeInTheDocument();
+    expect(screen.getByText("Odrzucona: duplikat")).toBeInTheDocument();
+    expect(screen.getByText("Odrzucona: przewidywalne zakończenie")).toBeInTheDocument();
+    expect(screen.getByText("Odrzucona: powtarzalny początek")).toBeInTheDocument();
+    expect(screen.getByText("Puenta A")).toBeInTheDocument();
+    expect(screen.getByText("Puenta B")).toBeInTheDocument();
+  });
+
+  it("candidates panel is reset when a new generation starts", async () => {
+    const firstStream = captureStream();
+    fetchAllCandidatesMock.mockResolvedValue([
+      { text: "Puenta", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null },
+    ]);
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    // First generation → reach done → fetch candidates
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await reachDoneState(firstStream);
+
+    fireEvent.click(screen.getByRole("button", { name: "Pokaż wszystkie puenty" }));
+    await waitFor(() => expect(screen.getByText("Zaakceptowana")).toBeInTheDocument());
+
+    // Start second generation (cancels the first, resets all state)
+    const secondStream = captureStream();
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => { await Promise.resolve(); });
+
+    // During streaming: panel button should not appear
+    expect(screen.queryByRole("button", { name: /Pokaż wszystkie puenty/ })).not.toBeInTheDocument();
+
+    // Reach done on second generation
+    await reachDoneState(secondStream);
+
+    // Button reappears but allCandidates reset — clicking causes a new fetch
+    expect(screen.getByRole("button", { name: "Pokaż wszystkie puenty" })).toBeInTheDocument();
+    expect(screen.queryByText("Zaakceptowana")).not.toBeInTheDocument();
   });
 
   it("handleSaveProposal regression: still saves proposal.text to the Bank after proposals type change", async () => {
