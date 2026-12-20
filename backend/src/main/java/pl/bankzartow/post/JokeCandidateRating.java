@@ -71,12 +71,6 @@ public class JokeCandidateRating {
         this.updatedAt = now;
     }
 
-    void updateCurrent(UUID newResultId, int newUserScore, Instant now) {
-        this.resultId = newResultId;
-        this.userScore = newUserScore;
-        this.updatedAt = now;
-    }
-
     public UUID getId() {
         return id;
     }

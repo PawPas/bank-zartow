@@ -144,6 +144,10 @@ public class AlternateEndingSseController {
             throw new GenerationJobNotFoundException(generationId);
         }
 
+        if (job.getJokeId() != id) {
+            throw new GenerationJobNotFoundException(generationId);
+        }
+
         SseEmitter emitter = new SseEmitter(0L);
 
         Optional<Sinks.Many<GenerationEvent>> sinkOpt = jobStore.getSink(generationId);

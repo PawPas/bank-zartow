@@ -138,6 +138,21 @@ class AlternateEndingSseIT {
     }
 
     @Test
+    void wrongJokeIdInPathReturns404OnStream() throws Exception {
+        SseTestClient client = authenticatedClient();
+        Joke joke = saveJoke("Zart do puent");
+        Joke otherJoke = saveJoke("Inny zart");
+
+        String generationId = client.startGeneration(joke.getId());
+
+        HttpResponse<String> response = client.get(
+                "/api/jokes/" + otherJoke.getId()
+                + "/alternate-endings/stream?generationId=" + generationId);
+
+        assertThat(response.statusCode()).isEqualTo(404);
+    }
+
+    @Test
     void unknownGenerationIdReturns404OnStream() throws Exception {
         SseTestClient client = authenticatedClient();
         Joke joke = saveJoke("Zart anonimowy");
