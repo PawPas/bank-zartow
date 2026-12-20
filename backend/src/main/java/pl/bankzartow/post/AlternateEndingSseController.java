@@ -5,9 +5,11 @@ import java.security.Principal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -58,6 +60,7 @@ public class AlternateEndingSseController {
     private final GenerationJobService generationJobService;
     private final GenerationJobStore jobStore;
     private final GenerationTelemetryService generationTelemetryService;
+    private final GenerationResultService generationResultService;
     private final PipelineProperties pipelineProperties;
     private final LlmBudgetGuardService budgetGuardService;
     private final Duration heartbeatInterval;
@@ -72,7 +75,8 @@ public class AlternateEndingSseController {
                                         AlternateEndingsProperties properties,
                                         GenerationTelemetryService generationTelemetryService,
                                         PipelineProperties pipelineProperties,
-                                        LlmBudgetGuardService budgetGuardService) {
+                                        LlmBudgetGuardService budgetGuardService,
+                                        GenerationResultService generationResultService) {
         this.jokeService = jokeService;
         this.alternateEndingsService = alternateEndingsService;
         this.candidateWriteService = candidateWriteService;
@@ -80,6 +84,7 @@ public class AlternateEndingSseController {
         this.generationJobService = generationJobService;
         this.jobStore = jobStore;
         this.generationTelemetryService = generationTelemetryService;
+        this.generationResultService = generationResultService;
         this.pipelineProperties = pipelineProperties;
         this.budgetGuardService = budgetGuardService;
         this.heartbeatInterval = properties.heartbeatInterval();
@@ -162,6 +167,10 @@ public class AlternateEndingSseController {
                                             Instant startTime) {
         String writerModel = alternateEndingsService.writerModelName();
         String writerPromptVersion = alternateEndingsService.writerPromptVersion();
+        String criticModel = pipelineProperties.criticEnabled()
+                ? alternateEndingsService.criticModelName() : null;
+        String criticPromptVersion = pipelineProperties.criticEnabled()
+                ? alternateEndingsService.criticPromptVersion() : null;
         AtomicInteger candidateCount = new AtomicInteger(0);
         java.util.concurrent.atomic.AtomicReference<GenerationEvent.SelectionMetadata> selectionMetadataRef =
                 new java.util.concurrent.atomic.AtomicReference<>();
@@ -189,9 +198,27 @@ public class AlternateEndingSseController {
                                     log.warn("Failed to persist candidate ({}); continuing",
                                             e.getClass().getSimpleName());
                                 }
+
+                                // position is 0-indexed, taken BEFORE increment
+                                int position = candidateCount.get();
+                                String resultId = null;
+                                if (candidateId != null) {
+                                    try {
+                                        GenerationResult result = generationResultService.save(
+                                                generationId, position, candidateId, ownerUserId,
+                                                pipelineProperties.mode(), criticModel,
+                                                criticPromptVersion, ep.ending().compositeScore());
+                                        resultId = result.getId().toString();
+                                    } catch (Exception e) {
+                                        log.warn("Failed to persist generation_result ({}); continuing",
+                                                e.getClass().getSimpleName());
+                                    }
+                                }
+
                                 candidateCount.incrementAndGet();
-                                // Re-emit with the persisted candidateId so SSE clients see it.
-                                sink.tryEmitNext(new GenerationEvent.EndingProposed(ep.ending(), candidateId));
+                                // Re-emit with candidateId and resultId so SSE clients see them.
+                                sink.tryEmitNext(new GenerationEvent.EndingProposed(
+                                        ep.ending(), candidateId, resultId));
                             } else if (event instanceof GenerationEvent.StageReached sr) {
                                 generationJobService.updateStage(generationId, sr.stageName());
                                 sink.tryEmitNext(event);
@@ -229,7 +256,7 @@ public class AlternateEndingSseController {
         Disposable sseSubscription = sink.asFlux().subscribe(
                 event -> {
                     if (event instanceof GenerationEvent.EndingProposed ep) {
-                        sendProposalToClient(emitter, ep.ending().text(), ep.candidateId());
+                        sendProposalToClient(emitter, ep.ending().text(), ep.candidateId(), ep.resultId());
                     } else if (event instanceof GenerationEvent.StageReached sr) {
                         sendStage(emitter, sr.stageName());
                     }
@@ -253,8 +280,21 @@ public class AlternateEndingSseController {
     private void reconstructFromDb(SseEmitter emitter, GenerationJob job) {
         List<JokeCandidate> candidates = candidateRepository.findByGenerationIdOrderById(
                 job.getGenerationId());
+
+        // Build a map from candidateId → resultId for this generation so that historical
+        // reconnects also carry resultId. Generations predating T-094 have no rows in
+        // generation_result and will produce null resultIds (not rateable).
+        Map<Long, String> resultIdByCandidateId = generationResultService
+                .findByGenerationId(job.getGenerationId())
+                .stream()
+                .collect(Collectors.toMap(
+                        GenerationResult::getCandidateId,
+                        r -> r.getId().toString(),
+                        (a, b) -> a));  // keep first if position conflict
+
         for (JokeCandidate c : candidates) {
-            sendProposalToClient(emitter, c.getPunchline(), c.getId());
+            String resultId = resultIdByCandidateId.get(c.getId());
+            sendProposalToClient(emitter, c.getPunchline(), c.getId(), resultId);
         }
         if (job.getStatus() == GenerationJobStatus.FAILED) {
             String errorType = job.getErrorType() != null ? job.getErrorType() : "error";
@@ -285,11 +325,12 @@ public class AlternateEndingSseController {
         return new AlternateEndingsRequest(intro, originalEnding);
     }
 
-    private static void sendProposalToClient(SseEmitter emitter, String text, Long candidateId) {
+    private static void sendProposalToClient(SseEmitter emitter, String text,
+                                              Long candidateId, String resultId) {
         try {
             emitter.send(SseEmitter.event()
                     .name("proposal")
-                    .data(new AlternateEndingProposalEvent(text, candidateId),
+                    .data(new AlternateEndingProposalEvent(text, candidateId, resultId),
                             MediaType.APPLICATION_JSON));
         } catch (IOException | IllegalStateException e) {
             // Client disconnected.

@@ -2,7 +2,7 @@
 id: T-094
 epic: E-RT
 title: Ocena puent przez użytkownika z ukrytą oceną AI
-status: todo
+status: done
 depends_on: []
 manual_review: true
 ---

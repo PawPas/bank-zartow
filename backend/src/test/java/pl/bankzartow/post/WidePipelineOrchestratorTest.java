@@ -245,6 +245,51 @@ class WidePipelineOrchestratorTest {
         assertThat(mechanismTokens).doesNotContain("A"); // "A" is the Doctor variant name, not a mechanism
     }
 
+    // ---- compositeScore propagation tests (T-094) ----
+
+    @Test
+    void acceptedCandidateCarriesCompositeScore() {
+        // Critic ACCEPTs with uniform scores=7 → Java-computed composite=7.0
+        GenerationCandidate c1 = mockCandidate(1L, "Puenta A");
+
+        stubWritersRoom(List.of(c1), new FilterResult(
+                List.of(new FilteredCandidate(c1, null))));
+
+        when(criticClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenReturn(Mono.just(
+                        "{\"reviews\":[{\"id\":\"1\","
+                        + "\"scores\":{\"potencjal_komediowy\":7,\"zaskoczenie\":7,"
+                        + "\"spojnosc\":7,\"oryginalnosc\":7,\"naturalnosc\":7,\"rytm\":7},"
+                        + "\"composite\":7.0,\"justification\":\"ok\",\"strongest\":\"s\","
+                        + "\"weaknesses\":\"w\",\"suggestions\":\"s\",\"decision\":\"ACCEPT\"}]}"));
+
+        StepVerifier.create(
+                orchestrator.generate(REQUEST)
+                        .filter(e -> e instanceof GenerationEvent.EndingProposed)
+                        .cast(GenerationEvent.EndingProposed.class))
+                .consumeNextWith(ep -> assertThat(ep.ending().compositeScore()).isEqualTo(7.0))
+                .verifyComplete();
+    }
+
+    @Test
+    void criticDisabledProposalHasNullCompositeScore() {
+        WidePipelineOrchestrator noCriticOrch = new WidePipelineOrchestrator(
+                analyzerClient, writersRoom, candidateRepository, candidateFilter,
+                criticClient, doctorClient,
+                false, false, false, MAX_COUNT, 1, promptLoader);
+
+        GenerationCandidate c1 = mockCandidate(1L, "Puenta bez krytyka");
+        stubWritersRoom(List.of(c1), new FilterResult(
+                List.of(new FilteredCandidate(c1, null))));
+
+        StepVerifier.create(
+                noCriticOrch.generate(REQUEST)
+                        .filter(e -> e instanceof GenerationEvent.EndingProposed)
+                        .cast(GenerationEvent.EndingProposed.class))
+                .consumeNextWith(ep -> assertThat(ep.ending().compositeScore()).isNull())
+                .verifyComplete();
+    }
+
     @Test
     void oneFailedCriticBatchDoesNotSinkTheWholeGeneration() {
         // Regression test for a production incident: 2 Critic batches, one of them

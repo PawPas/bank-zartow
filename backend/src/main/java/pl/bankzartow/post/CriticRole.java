@@ -69,6 +69,10 @@ class CriticRole {
         this.promptText = promptLoader.load("critic");
     }
 
+    String promptVersion() {
+        return promptText.version();
+    }
+
     Mono<CriticResponse> evaluate(AlternateEndingsRequest request,
                                    List<WriterRole.WriterProposal> proposals,
                                    JokeAnalyzerRole.JokeAnalysis analysis) {

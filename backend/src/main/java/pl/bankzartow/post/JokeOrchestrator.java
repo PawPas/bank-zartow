@@ -46,6 +46,7 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
     private final boolean criticEnabled;
     private final boolean doctorEnabled;
     private final String writerModelName;
+    private final String criticModelName;
 
     JokeOrchestrator(LlmPort writerClient, LlmPort criticClient, LlmPort doctorClient,
                      LlmPort analyzerClient,
@@ -64,6 +65,7 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
         this.criticEnabled = criticEnabled;
         this.doctorEnabled = doctorEnabled;
         this.writerModelName = writerClient.modelName();
+        this.criticModelName = criticClient.modelName();
     }
 
     @Override
@@ -74,6 +76,16 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
     @Override
     public String writerPromptVersion() {
         return writer.promptVersion();
+    }
+
+    @Override
+    public String criticModelName() {
+        return criticModelName;
+    }
+
+    @Override
+    public String criticPromptVersion() {
+        return critic.promptVersion();
     }
 
     @Override
@@ -162,7 +174,7 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
                     .sorted(Comparator.comparingDouble(CriticRole.CriticReview::composite).reversed())
                     .map(r -> {
                         WriterRole.WriterProposal p = byId.get(r.id());
-                        return p != null ? new AlternateEnding(p.text()) : null;
+                        return p != null ? new AlternateEnding(p.text(), r.composite()) : null;
                     })
                     .filter(Objects::nonNull)
                     .map(e -> (GenerationEvent) new GenerationEvent.EndingProposed(e))
@@ -268,7 +280,7 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
         for (CriticRole.CriticReview review : accepted) {
             WriterRole.WriterProposal p = proposalsById.get(review.id());
             if (p != null) {
-                scored.add(Map.entry(review.composite(), new AlternateEnding(p.text())));
+                scored.add(Map.entry(review.composite(), new AlternateEnding(p.text(), review.composite())));
             }
         }
 
@@ -298,7 +310,7 @@ public class JokeOrchestrator implements AlternateEndingsGenerator {
                         CriticRole.CriticReview bestReview = reReviewById.get(prefix + bestVersion.variant());
                         if (bestReview != null) {
                             scored.add(Map.entry(bestReview.composite(),
-                                    new AlternateEnding(bestVersion.text())));
+                                    new AlternateEnding(bestVersion.text(), bestReview.composite())));
                         }
                     });
         }
