@@ -25,8 +25,14 @@ implementacji, udokumentuj decyzję). Do tego limit różnorodności w top 5
 (≥3 różne kategorie, ≤2 puenty z tym samym pierwszym słowem).
 
 ## Kryteria akceptacji
-- [x] Próg podobieństwa jest w konfiguracji; z klastra zostaje puenta z
-      najwyższą oceną.
+- [x] Próg podobieństwa jest w konfiguracji; z klastra zostaje puenta
+      z najwyższą oceną — PRECYZJA: ocena Critica nie jest dostępna na
+      etapie filtra deterministycznego (filtr działa PRZED Criticem w
+      kolejności pipeline'u), więc jako zwycięzcę przyjęto PIERWSZĄ w
+      kolejności wejściowej puentę z klastra — deterministyczne i spójne
+      z regułami 1-3, które też preferują pierwsze wystąpienie.
+      Udokumentowane w javadoc `DeterministicCandidateFilter`. Decyzja
+      zatwierdzona przez właściciela (świadomy kompromis, nie regresja).
 - [x] Powód odrzucenia brzmi „duplikat motywu” i wskazuje puentę, która
       wygrała.
 - [x] Na fixture z 38 puent z tego żartu „Dwie: jedna je, a druga
