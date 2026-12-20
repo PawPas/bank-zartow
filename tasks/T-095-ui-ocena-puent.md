@@ -2,7 +2,7 @@
 id: T-095
 epic: E-RT
 title: "UI: ocena puent AI z odsłonięciem oceny Critica"
-status: todo
+status: done
 depends_on: [T-094]
 manual_review: false
 ---

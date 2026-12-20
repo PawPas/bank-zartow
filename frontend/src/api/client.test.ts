@@ -443,8 +443,8 @@ describe("streamAlternateEndings", () => {
     await streamAlternateEndings(7, "gen-id", callbacks, new AbortController().signal);
 
     expect(onProposal).toHaveBeenCalledTimes(2);
-    expect(onProposal).toHaveBeenNthCalledWith(1, "Propozycja 1");
-    expect(onProposal).toHaveBeenNthCalledWith(2, "Propozycja 2");
+    expect(onProposal).toHaveBeenNthCalledWith(1, { text: "Propozycja 1", candidateId: null, resultId: null });
+    expect(onProposal).toHaveBeenNthCalledWith(2, { text: "Propozycja 2", candidateId: null, resultId: null });
     expect(onEnd).toHaveBeenCalledOnce();
   });
 
@@ -481,8 +481,8 @@ describe("streamAlternateEndings", () => {
     await streamAlternateEndings(7, "gen-id", callbacks, new AbortController().signal);
 
     expect(onProposal).toHaveBeenCalledTimes(2);
-    expect(onProposal).toHaveBeenNthCalledWith(1, "Podzielona");
-    expect(onProposal).toHaveBeenNthCalledWith(2, "Propozycja");
+    expect(onProposal).toHaveBeenNthCalledWith(1, { text: "Podzielona", candidateId: null, resultId: null });
+    expect(onProposal).toHaveBeenNthCalledWith(2, { text: "Propozycja", candidateId: null, resultId: null });
     expect(onEnd).toHaveBeenCalledOnce();
   });
 
@@ -550,7 +550,7 @@ describe("streamAlternateEndings", () => {
     expect(onStage).toHaveBeenCalledTimes(2);
     expect(onStage).toHaveBeenNthCalledWith(1, "writer");
     expect(onStage).toHaveBeenNthCalledWith(2, "critic");
-    expect(onProposal).toHaveBeenCalledWith("Propozycja 1");
+    expect(onProposal).toHaveBeenCalledWith({ text: "Propozycja 1", candidateId: null, resultId: null });
     expect(onEnd).toHaveBeenCalledOnce();
   });
 
@@ -568,7 +568,7 @@ describe("streamAlternateEndings", () => {
 
     await streamAlternateEndings(7, "gen-id", callbacks, new AbortController().signal);
 
-    expect(onProposal).toHaveBeenCalledWith("Propozycja 1");
+    expect(onProposal).toHaveBeenCalledWith({ text: "Propozycja 1", candidateId: null, resultId: null });
     expect(onEnd).toHaveBeenCalledOnce();
   });
 
@@ -583,5 +583,104 @@ describe("streamAlternateEndings", () => {
     await streamAlternateEndings(7, "gen-id", callbacks, new AbortController().signal);
 
     expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("passes full candidateId and resultId to onProposal when present in event data", async () => {
+    const { callbacks, onProposal } = makeCallbacks();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: sseBodyFrom([
+        { name: "proposal", data: { text: "Tekst", candidateId: 42, resultId: "uuid-1" } },
+      ]),
+    }));
+
+    await streamAlternateEndings(7, "gen-id", callbacks, new AbortController().signal);
+
+    expect(onProposal).toHaveBeenCalledWith({ text: "Tekst", candidateId: 42, resultId: "uuid-1" });
+  });
+
+  it("sets candidateId and resultId to null when fields are absent (backward compat)", async () => {
+    const { callbacks, onProposal } = makeCallbacks();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: sseBodyFrom([{ name: "proposal", data: { text: "Stary format" } }]),
+    }));
+
+    await streamAlternateEndings(7, "gen-id", callbacks, new AbortController().signal);
+
+    expect(onProposal).toHaveBeenCalledWith({ text: "Stary format", candidateId: null, resultId: null });
+  });
+
+  it("passes null for candidateId and resultId when explicitly null in payload", async () => {
+    const { callbacks, onProposal } = makeCallbacks();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: sseBodyFrom([{ name: "proposal", data: { text: "Tekst", candidateId: null, resultId: null } }]),
+    }));
+
+    await streamAlternateEndings(7, "gen-id", callbacks, new AbortController().signal);
+
+    expect(onProposal).toHaveBeenCalledWith({ text: "Tekst", candidateId: null, resultId: null });
+  });
+});
+
+// ─── rateCandidate ────────────────────────────────────────────────────────────
+
+import { rateCandidate } from "./client.ts";
+
+describe("rateCandidate", () => {
+  it("POSTs to the rating endpoint with score, resultId and CSRF", async () => {
+    document.cookie = "XSRF-TOKEN=tok-rate";
+    const responseBody = { candidateId: 42, resultId: "uuid-1", userScore: 4, aiScore: 7.5 };
+    mockFetchResponse({ ok: true, status: 200, json: async () => responseBody });
+
+    const result = await rateCandidate(7, 42, "uuid-1", 4);
+
+    expect(result).toEqual(responseBody);
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toBe("/api/jokes/7/candidates/42/rating");
+    expect(init?.method).toBe("POST");
+    expect((init?.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+    expect((init?.headers as Record<string, string>)["X-XSRF-TOKEN"]).toBe("tok-rate");
+    expect(init?.credentials).toBe("include");
+    expect(init?.body).toBe(JSON.stringify({ score: 4, resultId: "uuid-1" }));
+  });
+
+  it("returns null aiScore when the backend sends null", async () => {
+    const responseBody = { candidateId: 42, resultId: "uuid-1", userScore: 3, aiScore: null };
+    mockFetchResponse({ ok: true, status: 200, json: async () => responseBody });
+
+    const result = await rateCandidate(7, 42, "uuid-1", 3);
+
+    expect(result.aiScore).toBeNull();
+  });
+
+  it("throws UnauthorizedError on 401", async () => {
+    mockFetchResponse({ ok: false, status: 401 });
+
+    await expect(rateCandidate(7, 42, "uuid-1", 4)).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+
+  it("throws NotFoundError on 404", async () => {
+    mockFetchResponse({ ok: false, status: 404 });
+
+    await expect(rateCandidate(7, 42, "uuid-1", 4)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("throws a plain Error with Polish message on 422 (invalid score)", async () => {
+    mockFetchResponse({ ok: false, status: 422 });
+
+    const error = await rateCandidate(7, 42, "uuid-1", 99).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain("Nieprawidłowa ocena");
+  });
+
+  it("throws an Error on other non-ok statuses", async () => {
+    mockFetchResponse({ ok: false, status: 500 });
+
+    await expect(rateCandidate(7, 42, "uuid-1", 4)).rejects.toThrow("500");
   });
 });
