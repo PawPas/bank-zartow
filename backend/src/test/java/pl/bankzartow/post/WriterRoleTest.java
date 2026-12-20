@@ -200,7 +200,7 @@ class WriterRoleTest {
         // prompts/writer/v2.txt. This locks the two together so they cannot silently drift.
         PromptLoader.PromptText loaded = new PromptLoader().load("writer");
         assertThat(loaded.content()).isEqualTo(WriterRole.SYSTEM_PROMPT);
-        assertThat(loaded.version()).isEqualTo("writer/v2");
+        assertThat(loaded.version()).isEqualTo("writer/v3");
     }
 
     @Test

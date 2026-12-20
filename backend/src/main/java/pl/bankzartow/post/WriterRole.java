@@ -27,6 +27,7 @@ class WriterRole {
             + "Nie zmieniaj wstępu.\n"
             + "Nie wyjaśniaj dowcipu.\n"
             + "Nie wymuszaj liczby propozycji.\n\n"
+            + "Jeśli odpowiedź zaczyna się od liczebnika (np. Zero, Jedna, Dwie, Zadnej), użyj przypadka gramatycznego wymaganego przez pytanie we wstępie: po Ile X potrzeba/trzeba użyj dopełniacza (Zadnej, Jednej), po Ile X widzisz/masz użyj biernika (Zadna, Jedną, Dwie).\n\n"
             + "Dla każdej zwróconej propozycji podaj w polu technique krótką nazwę zastosowanego mechanizmu komediowego oraz oceń w polu selfScore (skala 1-10) jej potencjał rozbawienia odbiorcy - to kryterium, którego użyłeś przy wyborze najlepszych pomysłów.\n"
             + "Zwróć wynik zgodny ze schematem JSON. Bez komentarzy i dodatkowego formatowania.";
 

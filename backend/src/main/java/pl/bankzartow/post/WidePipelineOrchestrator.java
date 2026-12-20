@@ -179,7 +179,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
 
         Mono<FilterResult> filterMono = fetchMono.flatMap(allCandidates ->
                 Mono.<FilterResult>fromCallable(
-                                () -> candidateFilter.filterExisting(allCandidates, predictableEndings))
+                                () -> candidateFilter.filterExisting(allCandidates, predictableEndings, request.intro()))
                         .subscribeOn(Schedulers.boundedElastic()));
 
         return filterMono.flatMapMany(filterResult -> {

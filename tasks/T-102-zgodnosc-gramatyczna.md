@@ -2,7 +2,7 @@
 id: T-102
 epic: E-RT
 title: "Zgodność gramatyczna odpowiedzi (przypadek liczebnika)"
-status: todo
+status: done
 depends_on: [T-101]
 manual_review: true
 ---
@@ -29,3 +29,17 @@ naprawia ją albo odrzuca puentę.
 Implementować PO T-101 (jeden po drugim, oba dotykają pipeline'u
 generacji/filtrowania — mniejsze ryzyko konfliktów rebase i łatwiejsza
 izolacja regresji).
+
+## Uwaga o zakresie
+
+Reguła GRAMMAR_MISMATCH (reguła 5 w `DeterministicCandidateFilter`) działa
+**wyłącznie w trybie wide** (przez `filterExisting`), bo tylko tam dostępny
+jest `intro` z `AlternateEndingsRequest`.
+
+Tryb classic (`JokeOrchestrator`) nie używa `DeterministicCandidateFilter`
+w ogóle — nie ma w nim żadnej infrastruktury deterministycznego filtrowania.
+Dodanie analogicznej walidacji gramatycznej do trybu classic to osobne,
+przyszłe zadanie i świadoma decyzja podjęta w ramach tego taska.
+Metoda `filter(List<CandidateInput>, List<String>)` (wariant testowy/classic)
+przekazuje `intro=null`, co powoduje że `GrammarAgreementValidator`
+natychmiast zwraca `null` i nie blokuje żadnych kandydatów.

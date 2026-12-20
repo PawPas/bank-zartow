@@ -19,11 +19,13 @@ class DeterministicCandidateFilter {
     // 2. DUPLICATE — normalized text already seen among accepted candidates in this run
     // 3. PREDICTABLE_ENDING — normalized text matches or is contained by a normalized blacklist entry
     // 4. THEME_DUPLICATE — TF cosine similarity to an earlier accepted candidate exceeds threshold
+    // 5. GRAMMAR_MISMATCH — leading numeral is in the wrong case for the intro question type (wide mode only)
     static final String STAGE = "deterministic_filter";
     static final String TOO_LONG = "TOO_LONG";
     static final String DUPLICATE = "DUPLICATE";
     static final String PREDICTABLE_ENDING = "PREDICTABLE_ENDING";
     static final String THEME_DUPLICATE = "THEME_DUPLICATE";
+    static final String GRAMMAR_MISMATCH = "GRAMMAR_MISMATCH";
 
     private static final Pattern NON_WORD = Pattern.compile("[^\\p{L}\\p{N}\\s]+");
 
@@ -57,6 +59,7 @@ class DeterministicCandidateFilter {
 
     private final GenerationCandidateService candidateService;
     private final FilterProperties properties;
+    private final GrammarAgreementValidator grammarValidator = new GrammarAgreementValidator();
 
     DeterministicCandidateFilter(GenerationCandidateService candidateService, FilterProperties properties) {
         this.candidateService = candidateService;
@@ -130,14 +133,16 @@ class DeterministicCandidateFilter {
     }
 
     /**
-     * Applies all four filter rules to entries and returns a parallel array of rejection reasons
-     * (null means accepted). Rules 1–3 run sequentially per entry; rule 4 runs as a post-pass
-     * over the pre-accepted entries.
+     * Applies all five filter rules to entries and returns a parallel array of rejection reasons
+     * (null means accepted). Rules 1–3 and 5 run sequentially per entry; rule 4 runs as a
+     * post-pass over the pre-accepted entries. Rule 5 (GRAMMAR_MISMATCH) requires intro and
+     * is skipped when intro is null (classic mode).
      */
-    private String[] applyAllRules(List<CandidateEntry> entries, List<String> normalizedBlacklist) {
+    private String[] applyAllRules(List<CandidateEntry> entries, List<String> normalizedBlacklist,
+                                    String intro) {
         String[] reasons = new String[entries.size()];
 
-        // Rules 1–3: sequential per entry
+        // Rules 1–3 and 5: sequential per entry
         LinkedHashSet<String> seenNormalized = new LinkedHashSet<>();
         for (CandidateEntry entry : entries) {
             String punchline = entry.punchline();
@@ -156,6 +161,9 @@ class DeterministicCandidateFilter {
                             reason = PREDICTABLE_ENDING;
                             break;
                         }
+                    }
+                    if (reason == null) {
+                        reason = grammarValidator.checkNumeralCase(intro, punchline);
                     }
                     if (reason == null) {
                         seenNormalized.add(normalized);
@@ -218,8 +226,11 @@ class DeterministicCandidateFilter {
      * Variant for wide-mode pipeline: filters already-persisted GenerationCandidate rows.
      * Accepted candidates are returned as-is (no new DB row). Rejected ones are updated
      * in place via markRejected instead of creating duplicate rows.
+     *
+     * @param intro the joke's intro text, used for grammar case validation (Rule 5)
      */
-    FilterResult filterExisting(List<GenerationCandidate> candidates, List<String> predictableEndings) {
+    FilterResult filterExisting(List<GenerationCandidate> candidates, List<String> predictableEndings,
+                                 String intro) {
         if (candidates.isEmpty()) {
             return new FilterResult(List.of());
         }
@@ -235,7 +246,7 @@ class DeterministicCandidateFilter {
             entries.add(new CandidateEntry(i, c.getPunchline(), c.getTechnique()));
         }
 
-        String[] reasons = applyAllRules(entries, normalizedBlacklist);
+        String[] reasons = applyAllRules(entries, normalizedBlacklist, intro);
 
         List<FilteredCandidate> results = new ArrayList<>();
         for (int i = 0; i < candidates.size(); i++) {
@@ -269,7 +280,7 @@ class DeterministicCandidateFilter {
             entries.add(new CandidateEntry(i, input.punchline(), input.technique()));
         }
 
-        String[] reasons = applyAllRules(entries, normalizedBlacklist);
+        String[] reasons = applyAllRules(entries, normalizedBlacklist, null);
 
         List<FilteredCandidate> results = new ArrayList<>();
         for (int i = 0; i < candidates.size(); i++) {
