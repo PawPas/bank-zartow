@@ -235,6 +235,7 @@ public class PostConfiguration {
                 pipelineProperties.doctorEnabled(),
                 alternateEndingsProperties.maxCount(),
                 pipelineProperties.maxPerMechanism(),
+                pipelineProperties.maxPerFirstWord(),
                 promptLoader);
     }
 

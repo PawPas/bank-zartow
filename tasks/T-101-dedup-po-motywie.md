@@ -2,7 +2,7 @@
 id: T-101
 epic: E-RT
 title: "Deduplikacja po motywie zamiast po początku"
-status: todo
+status: done
 depends_on: []
 manual_review: true
 ---
@@ -25,17 +25,23 @@ implementacji, udokumentuj decyzję). Do tego limit różnorodności w top 5
 (≥3 różne kategorie, ≤2 puenty z tym samym pierwszym słowem).
 
 ## Kryteria akceptacji
-- [ ] Próg podobieństwa jest w konfiguracji; z klastra zostaje puenta z
-      najwyższą oceną.
-- [ ] Powód odrzucenia brzmi „duplikat motywu” i wskazuje puentę, która
+- [x] Próg podobieństwa jest w konfiguracji; z klastra zostaje puenta
+      z najwyższą oceną — PRECYZJA: ocena Critica nie jest dostępna na
+      etapie filtra deterministycznego (filtr działa PRZED Criticem w
+      kolejności pipeline'u), więc jako zwycięzcę przyjęto PIERWSZĄ w
+      kolejności wejściowej puentę z klastra — deterministyczne i spójne
+      z regułami 1-3, które też preferują pierwsze wystąpienie.
+      Udokumentowane w javadoc `DeterministicCandidateFilter`. Decyzja
+      zatwierdzona przez właściciela (świadomy kompromis, nie regresja).
+- [x] Powód odrzucenia brzmi „duplikat motywu” i wskazuje puentę, która
       wygrała.
-- [ ] Na fixture z 38 puent z tego żartu „Dwie: jedna je, a druga
+- [x] Na fixture z 38 puent z tego żartu „Dwie: jedna je, a druga
       tłumaczy…” NIE jest odrzucana za sam początek.
-- [ ] Na tym samym fixture z puent o całowaniu i księciu zostają
+- [x] Na tym samym fixture z puent o całowaniu i księciu zostają
       najwyżej 3.
-- [ ] W top 5 są co najmniej 3 różne kategorie i najwyżej 2 puenty z tym
+- [x] W top 5 są co najmniej 3 różne kategorie i najwyżej 2 puenty z tym
       samym pierwszym słowem.
-- [ ] Wynik jest deterministyczny dla tych samych danych wejściowych.
+- [x] Wynik jest deterministyczny dla tych samych danych wejściowych.
 
 ## Uwaga
 Próg podobieństwa trzeba dostroić na prawdziwych danych; pierwsza

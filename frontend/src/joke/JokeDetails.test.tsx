@@ -2199,7 +2199,7 @@ describe("JokeDetails", () => {
       { text: "Puenta B", mechanism: "GRA_SLOW", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "TOO_LONG" },
       { text: "Puenta C", mechanism: "ANTYKLIMAKS", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "DUPLICATE" },
       { text: "Puenta D", mechanism: "ODWROCENIE", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "PREDICTABLE_ENDING" },
-      { text: "Puenta E", mechanism: "HIPERKONKRET", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "REPEATED_PREFIX" },
+      { text: "Puenta E", mechanism: "HIPERKONKRET", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "THEME_DUPLICATE: Pocałowała żabę i dostała księcia" },
     ];
     fetchAllCandidatesMock.mockResolvedValue(candidates);
     renderDetails();
@@ -2216,7 +2216,7 @@ describe("JokeDetails", () => {
     expect(screen.getByText("za długa")).toBeInTheDocument();
     expect(screen.getByText("duplikat")).toBeInTheDocument();
     expect(screen.getByText("przewidywalne zakończenie")).toBeInTheDocument();
-    expect(screen.getByText("powtarzalny początek")).toBeInTheDocument();
+    expect(screen.getByText("duplikat motywu")).toBeInTheDocument();
     expect(screen.getByText("Puenta A")).toBeInTheDocument();
     expect(screen.getByText("Puenta B")).toBeInTheDocument();
   });

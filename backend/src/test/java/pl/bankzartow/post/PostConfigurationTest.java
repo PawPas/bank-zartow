@@ -37,7 +37,7 @@ class PostConfigurationTest {
         assertThat(generator).isInstanceOf(MockAlternateEndingsGenerator.class);
     }
 
-    private static final PipelineProperties ALL_ENABLED = new PipelineProperties(true, true, true, "classic", 1);
+    private static final PipelineProperties ALL_ENABLED = new PipelineProperties(true, true, true, "classic", 1, 2);
 
     private static final WritersRoomProperties EMPTY_WRITERS_ROOM =
             new WritersRoomProperties(java.util.List.of(), 0, 1, null);
@@ -122,7 +122,7 @@ class PostConfigurationTest {
     @Test
     void unknownPipelineModeThrowsIllegalStateException() {
         LlmCallTelemetryService mockTelemetry = mock(LlmCallTelemetryService.class);
-        PipelineProperties unknownMode = new PipelineProperties(true, true, true, "turbo", 1);
+        PipelineProperties unknownMode = new PipelineProperties(true, true, true, "turbo", 1, 2);
         assertThatThrownBy(() -> configuration.jokeOrchestrator(
                 anthropicProps(), DEFAULT_ROLE_PROPS, unknownMode, "test-api-key",
                 mockTelemetry, FULL_PRICING, mockFactory(),

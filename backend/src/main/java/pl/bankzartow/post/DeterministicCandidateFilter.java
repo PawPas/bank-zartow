@@ -2,9 +2,11 @@ package pl.bankzartow.post;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 import pl.bankzartow.common.TextNormalizer;
@@ -16,14 +18,42 @@ class DeterministicCandidateFilter {
     // 1. TOO_LONG — raw character count exceeds maxLength
     // 2. DUPLICATE — normalized text already seen among accepted candidates in this run
     // 3. PREDICTABLE_ENDING — normalized text matches or is contained by a normalized blacklist entry
-    // 4. REPEATED_PREFIX — too many accepted candidates share the same opening key (round-robin selects survivors)
+    // 4. THEME_DUPLICATE — TF cosine similarity to an earlier accepted candidate exceeds threshold
     static final String STAGE = "deterministic_filter";
     static final String TOO_LONG = "TOO_LONG";
     static final String DUPLICATE = "DUPLICATE";
     static final String PREDICTABLE_ENDING = "PREDICTABLE_ENDING";
-    static final String REPEATED_PREFIX = "REPEATED_PREFIX";
+    static final String THEME_DUPLICATE = "THEME_DUPLICATE";
 
     private static final Pattern NON_WORD = Pattern.compile("[^\\p{L}\\p{N}\\s]+");
+
+    // Heuristic list of Polish numerals 0–20 (common inflection forms) used to skip a
+    // leading numeral when computing semantic similarity. Extend as new forms are encountered.
+    private static final Set<String> LEADING_NUMERALS = Set.of(
+            "zero",
+            "jeden", "jedna", "jedno", "jednej", "jednym", "jedną", "jednego",
+            "dwa", "dwie", "dwóch", "dwoch", "dwu", "dwaj", "dwoje",
+            "trzy", "trzech", "trzem", "trzema",
+            "cztery", "czterech", "czterem", "czterema",
+            "pięć", "piec", "pięciu", "pieciu",
+            "sześć", "szesc", "sześciu", "szesciu",
+            "siedem", "siedmiu",
+            "osiem", "ośmiu", "osmiu",
+            "dziewięć", "dziewiec", "dziewięciu", "dziewieciu",
+            "dziesięć", "dziesiec", "dziesięciu", "dziesieciu",
+            "jedenaście", "jedenascie", "jedenastu",
+            "dwanaście", "dwanascie", "dwunastu",
+            "trzynaście", "trzynascie", "trzynastu",
+            "czternaście", "czternascie", "czternastu",
+            "piętnaście", "pietnascie", "pietnastu",
+            "szesnaście", "szesnascie", "szesnastu",
+            "siedemnaście", "siedemnascie", "siedemnastu",
+            "osiemnaście", "osiemnascie", "osiemnastu",
+            "dziewiętnaście", "dziewietnascie", "dziewietnastu",
+            "dwadzieścia", "dwadziescia", "dwudziestu",
+            "żaden", "żadna", "żadne", "żadnej", "żadnego", "żadnemu",
+            "zadnej", "zadna", "zadne", "zadnego" // without-diacritics variants
+    );
 
     private final GenerationCandidateService candidateService;
     private final FilterProperties properties;
@@ -45,6 +75,58 @@ class DeterministicCandidateFilter {
         String[] words = stripped.isEmpty() ? new String[0] : stripped.split("\\s+");
         int take = Math.min(words.length, prefixWords);
         return String.join(" ", Arrays.copyOfRange(words, 0, take));
+    }
+
+    /**
+     * Tokenizes a punchline for semantic similarity: normalize, lowercase, strip punctuation,
+     * split into words, then skip the first token when it is a Polish leading numeral
+     * (e.g. "Dwie:", "Żadnej.", "Jedną."). Leading numerals carry no thematic content and
+     * would otherwise cause punchlines with different motifs to cluster together.
+     * Decision: winner = first in input order, because compositeScore is not available at
+     * this pipeline stage (Critic runs after the filter). Score-based selection can be added
+     * when T-102 integrates scoring earlier in the pipeline.
+     */
+    static List<String> semanticTokens(String punchline) {
+        String normalized = TextNormalizer.normalize(punchline).toLowerCase();
+        String stripped = NON_WORD.matcher(normalized).replaceAll(" ").strip();
+        if (stripped.isEmpty()) {
+            return List.of();
+        }
+        String[] words = stripped.split("\\s+");
+        int start = (words.length > 0 && LEADING_NUMERALS.contains(words[0])) ? 1 : 0;
+        if (start >= words.length) {
+            return List.of();
+        }
+        return List.of(Arrays.copyOfRange(words, start, words.length));
+    }
+
+    static Map<String, Integer> tfVector(List<String> tokens) {
+        Map<String, Integer> tf = new HashMap<>();
+        for (String t : tokens) {
+            tf.merge(t, 1, Integer::sum);
+        }
+        return tf;
+    }
+
+    static double cosineSimilarity(Map<String, Integer> a, Map<String, Integer> b) {
+        if (a.isEmpty() || b.isEmpty()) {
+            return 0.0;
+        }
+        double dot = 0.0;
+        for (Map.Entry<String, Integer> e : a.entrySet()) {
+            Integer bVal = b.get(e.getKey());
+            if (bVal != null) {
+                dot += (double) e.getValue() * bVal;
+            }
+        }
+        double normA = 0.0;
+        for (int v : a.values()) normA += (double) v * v;
+        double normB = 0.0;
+        for (int v : b.values()) normB += (double) v * v;
+        if (normA == 0.0 || normB == 0.0) {
+            return 0.0;
+        }
+        return dot / (Math.sqrt(normA) * Math.sqrt(normB));
     }
 
     /**
@@ -83,50 +165,49 @@ class DeterministicCandidateFilter {
             reasons[entry.index()] = reason;
         }
 
-        // Rule 4: REPEATED_PREFIX — post-pass over pre-accepted entries
-        // Entries with fewer than prefixWords words are exempt from this rule.
-        LinkedHashMap<String, List<CandidateEntry>> groups = new LinkedHashMap<>();
+        // Rule 4: THEME_DUPLICATE — semantic dedup using TF cosine similarity.
+        // Greedy clustering: each pre-accepted entry is assigned to the first existing cluster
+        // whose representative has cosine(tf(entry), tf(rep)) >= threshold. The representative
+        // (and winner) is always the first entry of the cluster in input order. All other members
+        // of a cluster are rejected with THEME_DUPLICATE: <first 40 chars of winner punchline>.
+        List<CandidateEntry> preAccepted = new ArrayList<>();
         for (CandidateEntry entry : entries) {
-            if (reasons[entry.index()] != null) continue;
-            String key = openingKey(entry.punchline(), properties.prefixWords());
-            // key has at most prefixWords words; if fewer, the punchline is too short → exempt
-            String[] keyWords = key.isEmpty() ? new String[0] : key.split(" ");
-            if (keyWords.length < properties.prefixWords()) continue;
-            groups.computeIfAbsent(key, k -> new ArrayList<>()).add(entry);
+            if (reasons[entry.index()] == null) {
+                preAccepted.add(entry);
+            }
         }
 
-        for (List<CandidateEntry> group : groups.values()) {
-            if (group.size() <= properties.maxPerPrefix()) continue;
+        Map<Integer, Map<String, Integer>> tfVectors = new HashMap<>();
+        for (CandidateEntry entry : preAccepted) {
+            tfVectors.put(entry.index(), tfVector(semanticTokens(entry.punchline())));
+        }
 
-            // Build per-author queues in first-appearance order
-            LinkedHashMap<String, List<CandidateEntry>> byAuthor = new LinkedHashMap<>();
-            for (CandidateEntry entry : group) {
-                byAuthor.computeIfAbsent(entry.technique(), k -> new ArrayList<>()).add(entry);
-            }
+        List<CandidateEntry> clusterReps = new ArrayList<>();
+        int[] entryCluster = new int[entries.size()];
 
-            // Round-robin: each round takes the next unused candidate from each author in turn
-            LinkedHashSet<Integer> survivorIndices = new LinkedHashSet<>();
-            List<String> authorOrder = new ArrayList<>(byAuthor.keySet());
-            int[] authorPtrs = new int[authorOrder.size()];
-
-            outer:
-            while (survivorIndices.size() < properties.maxPerPrefix()) {
-                boolean advanced = false;
-                for (int i = 0; i < authorOrder.size(); i++) {
-                    if (survivorIndices.size() >= properties.maxPerPrefix()) break outer;
-                    List<CandidateEntry> authorEntries = byAuthor.get(authorOrder.get(i));
-                    if (authorPtrs[i] < authorEntries.size()) {
-                        survivorIndices.add(authorEntries.get(authorPtrs[i]++).index());
-                        advanced = true;
-                    }
+        for (CandidateEntry entry : preAccepted) {
+            Map<String, Integer> entryTf = tfVectors.get(entry.index());
+            int matchedCluster = -1;
+            for (int ci = 0; ci < clusterReps.size(); ci++) {
+                Map<String, Integer> repTf = tfVectors.get(clusterReps.get(ci).index());
+                if (cosineSimilarity(entryTf, repTf) >= properties.semanticSimilarityThreshold()) {
+                    matchedCluster = ci;
+                    break;
                 }
-                if (!advanced) break;
             }
+            if (matchedCluster == -1) {
+                matchedCluster = clusterReps.size();
+                clusterReps.add(entry);
+            }
+            entryCluster[entry.index()] = matchedCluster;
+        }
 
-            for (CandidateEntry entry : group) {
-                if (!survivorIndices.contains(entry.index())) {
-                    reasons[entry.index()] = REPEATED_PREFIX;
-                }
+        for (CandidateEntry entry : preAccepted) {
+            CandidateEntry winner = clusterReps.get(entryCluster[entry.index()]);
+            if (winner.index() != entry.index()) {
+                String winnerText = winner.punchline();
+                String excerpt = winnerText.substring(0, Math.min(40, winnerText.length()));
+                reasons[entry.index()] = THEME_DUPLICATE + ": " + excerpt;
             }
         }
 

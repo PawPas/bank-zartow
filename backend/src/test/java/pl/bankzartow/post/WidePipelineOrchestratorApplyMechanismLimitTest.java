@@ -116,4 +116,79 @@ class WidePipelineOrchestratorApplyMechanismLimitTest {
         assertThat(mechanisms.stream().filter("A"::equals).count()).isEqualTo(2);
         assertThat(mechanisms.stream().filter("B"::equals).count()).isEqualTo(2);
     }
+
+    // ---- first-word limit (4-argument overload) ----
+
+    private static WidePipelineOrchestrator.ScoredCandidate scText(double composite,
+                                                                    String mechanism,
+                                                                    String text) {
+        return new WidePipelineOrchestrator.ScoredCandidate(
+                composite, new AlternateEnding(text), mechanism);
+    }
+
+    @Test
+    void firstWordLimit_caps_at_maxPerFirstWord() {
+        // Three punchlines starting with "Żadnej" — only 2 should survive in top 5.
+        List<WidePipelineOrchestrator.ScoredCandidate> candidates = List.of(
+                scText(9.0, "A", "Żadnej. Blondynka poszła do sklepu."),
+                scText(8.0, "B", "Żadnej. Blondynka kupiła żarówkę."),
+                scText(7.0, "C", "Żadnej. Blondynka zadzwoniła po elektryka."),
+                scText(6.0, "D", "Dwie: jedna trzymała drabinę."),
+                scText(5.0, "E", "Trzy: żaby skakały razem."));
+
+        WidePipelineOrchestrator.FinalSelection result =
+                WidePipelineOrchestrator.applyMechanismLimit(candidates, 1, 5, 2);
+
+        assertThat(result.selected()).hasSize(4); // only 2 "Żadnej" allowed, 3rd is dropped
+        long zadnejCount = result.selected().stream()
+                .filter(c -> c.ending().text().startsWith("Żadnej"))
+                .count();
+        assertThat(zadnejCount).isEqualTo(2);
+    }
+
+    @Test
+    void firstWordLimitEnforcedInRelaxedPass() {
+        // Pass 1: maxPerMechanism=1 → picks best from each mechanism.
+        // Relaxed pass: would add more from skip list, but first-word limit still applies.
+        List<WidePipelineOrchestrator.ScoredCandidate> candidates = List.of(
+                scText(9.0, "A", "Żadnej. Blondynka poszła."),
+                scText(8.0, "A", "Żadnej. Blondynka wróciła."),
+                scText(7.0, "A", "Żadnej. Blondynka zadzwoniła."),
+                scText(6.0, "B", "Dwie poszły razem na spacer."));
+
+        // maxPerMechanism=1, maxCount=4, maxPerFirstWord=2
+        WidePipelineOrchestrator.FinalSelection result =
+                WidePipelineOrchestrator.applyMechanismLimit(candidates, 1, 4, 2);
+
+        // Pass 1: picks score=9 (A, "Żadnej") and score=6 (B, "Dwie") → 2 picked
+        // Relaxed: score=8 (A, "Żadnej") allowed (firstWordUsed["żadnej"]=1 < 2) → adds it
+        // Relaxed: score=7 (A, "Żadnej") blocked (firstWordUsed["żadnej"]=2 = 2) → skipped
+        long zadnejCount = result.selected().stream()
+                .filter(c -> c.ending().text().startsWith("Żadnej"))
+                .count();
+        assertThat(zadnejCount).isLessThanOrEqualTo(2);
+    }
+
+    @Test
+    void firstWordLimitDoesNotAffectCandidatesWithDifferentFirstWords() {
+        // All punchlines have different first words → first-word limit never triggers.
+        List<WidePipelineOrchestrator.ScoredCandidate> candidates = List.of(
+                scText(9.0, "A", "Blondynka poszła do sklepu."),
+                scText(8.0, "A", "Żaba skoczyła do wody."),
+                scText(7.0, "A", "Księżniczka pocałowała żabę."),
+                scText(6.0, "A", "Dwie poszły razem."),
+                scText(5.0, "A", "Trzy wróciły wieczorem."));
+
+        WidePipelineOrchestrator.FinalSelection result =
+                WidePipelineOrchestrator.applyMechanismLimit(candidates, 1, 5, 2);
+
+        // maxPerMechanism=1 limits to 1 from "A" in pass 1, but relaxed fills to 5
+        assertThat(result.selected()).hasSize(5);
+        // No first-word limit violations
+        result.selected().stream()
+                .collect(Collectors.groupingBy(c ->
+                        DeterministicCandidateFilter.openingKey(c.ending().text(), 1)))
+                .forEach((fw, group) ->
+                        assertThat(group).as("first word '%s' count", fw).hasSizeLessThanOrEqualTo(2));
+    }
 }

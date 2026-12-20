@@ -77,8 +77,9 @@ function rejectionReasonLabel(reason: string | null): string {
     case "TOO_LONG": return "za długa";
     case "DUPLICATE": return "duplikat";
     case "PREDICTABLE_ENDING": return "przewidywalne zakończenie";
-    case "REPEATED_PREFIX": return "powtarzalny początek";
-    default: return reason ?? "";
+    default:
+      if (reason !== null && reason.startsWith("THEME_DUPLICATE")) return "duplikat motywu";
+      return reason ?? "";
   }
 }
 

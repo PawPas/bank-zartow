@@ -23,12 +23,17 @@ public record PipelineProperties(
         @DefaultValue("true") boolean criticEnabled,
         @DefaultValue("true") boolean doctorEnabled,
         @DefaultValue("classic") String mode,
-        @DefaultValue("1") int maxPerMechanism) {
+        @DefaultValue("1") int maxPerMechanism,
+        @DefaultValue("2") int maxPerFirstWord) {
 
     public PipelineProperties {
         if (maxPerMechanism <= 0) {
             throw new IllegalArgumentException(
                     "app.post.pipeline.max-per-mechanism must be positive, was " + maxPerMechanism);
+        }
+        if (maxPerFirstWord <= 0) {
+            throw new IllegalArgumentException(
+                    "app.post.pipeline.max-per-first-word must be positive, was " + maxPerFirstWord);
         }
     }
 }
