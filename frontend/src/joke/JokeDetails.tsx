@@ -77,6 +77,7 @@ function rejectionReasonLabel(reason: string | null): string {
     case "TOO_LONG": return "za długa";
     case "DUPLICATE": return "duplikat";
     case "PREDICTABLE_ENDING": return "przewidywalne zakończenie";
+    case "GRAMMAR_MISMATCH": return "niezgodność gramatyczna";
     default:
       if (reason !== null && reason.startsWith("THEME_DUPLICATE")) return "duplikat motywu";
       return reason ?? "";

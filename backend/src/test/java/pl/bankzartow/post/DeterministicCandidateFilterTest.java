@@ -42,6 +42,14 @@ class DeterministicCandidateFilterTest {
                     c.markRejected(inv.getArgument(6), inv.getArgument(7));
                     return c;
                 });
+        lenient().when(candidateService.markRejected(any(), any(), any()))
+                .thenAnswer(inv -> {
+                    GenerationCandidate c = new GenerationCandidate(
+                            "g1", "punchline", "tech", "provider", "model", "v1",
+                            Instant.now());
+                    c.markRejected(inv.getArgument(1), inv.getArgument(2));
+                    return c;
+                });
     }
 
     // ---- Rule 1: TOO_LONG ----
@@ -542,6 +550,64 @@ class DeterministicCandidateFilterTest {
         assertThat(accepted).isEqualTo(8);
     }
 
+    // ---- Rule 5: GRAMMAR_MISMATCH (via filterExisting with intro) ----
+
+    @Test
+    void genitiveIntroRejectsAccusativeJedną() {
+        // "Ile blondynek potrzeba do..." → genitive required; "Jedną" is accusative → GRAMMAR_MISMATCH
+        DeterministicCandidateFilter f = new DeterministicCandidateFilter(
+                candidateService, new FilterProperties(1000, 0.6));
+        List<GenerationCandidate> candidates = List.of(
+                existingCandidate("Jedną, bo trzyma drabinę."),
+                existingCandidate("Jednej, bo tak jest lepiej.")
+        );
+
+        FilterResult result = f.filterExisting(candidates, List.of(),
+                "Ile blondynek potrzeba do zmiany żarówki?");
+
+        assertThat(result.candidates().get(0).rejectionReason())
+                .isEqualTo(DeterministicCandidateFilter.GRAMMAR_MISMATCH);
+        assertThat(result.candidates().get(1).accepted()).isTrue();
+    }
+
+    @Test
+    void genitiveIntroRejectsNominativeJedna() {
+        // "Ile blondynek potrzeba do..." → genitive required; "Jedna" is in accusative list → GRAMMAR_MISMATCH
+        DeterministicCandidateFilter f = new DeterministicCandidateFilter(
+                candidateService, new FilterProperties(1000, 0.6));
+        List<GenerationCandidate> candidates = List.of(existingCandidate("Jedna, bo żarówka."));
+
+        FilterResult result = f.filterExisting(candidates, List.of(),
+                "Ile blondynek potrzeba do zmiany żarówki?");
+
+        assertThat(result.candidates().get(0).rejectionReason())
+                .isEqualTo(DeterministicCandidateFilter.GRAMMAR_MISMATCH);
+    }
+
+    @Test
+    void accusativeIntroAcceptsJedną() {
+        // "Ile blondynek widzisz?" → accusative required; "Jedną" is accusative → accepted
+        DeterministicCandidateFilter f = new DeterministicCandidateFilter(
+                candidateService, new FilterProperties(1000, 0.6));
+        List<GenerationCandidate> candidates = List.of(existingCandidate("Jedną, bo ta moja gdzieś jest."));
+
+        FilterResult result = f.filterExisting(candidates, List.of(), "Ile blondynek widzisz?");
+
+        assertThat(result.candidates().get(0).accepted()).isTrue();
+    }
+
+    @Test
+    void noIntroDoesNotBlockNumeral() {
+        // null intro → classic-mode behaviour: grammar check skipped
+        DeterministicCandidateFilter f = new DeterministicCandidateFilter(
+                candidateService, new FilterProperties(1000, 0.6));
+        List<GenerationCandidate> candidates = List.of(existingCandidate("Jedną, bo tak."));
+
+        FilterResult result = f.filterExisting(candidates, List.of(), null);
+
+        assertThat(result.candidates().get(0).accepted()).isTrue();
+    }
+
     // ---- helpers ----
 
     private static CandidateInput input(String punchline) {
@@ -552,5 +618,9 @@ class DeterministicCandidateFilterTest {
         return result.candidates().stream()
                 .map(c -> c.candidate().getPunchline() + ":" + c.rejectionReason())
                 .toList();
+    }
+
+    private static GenerationCandidate existingCandidate(String punchline) {
+        return new GenerationCandidate("g1", punchline, "irony", "mock", "model-1", "v1", Instant.now());
     }
 }
