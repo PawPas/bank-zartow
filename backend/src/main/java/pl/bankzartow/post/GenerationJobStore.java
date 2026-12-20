@@ -28,4 +28,9 @@ class GenerationJobStore {
     Optional<Sinks.Many<GenerationEvent>> getSink(String generationId) {
         return Optional.ofNullable(activeSinks.get(generationId));
     }
+
+    /** Removes the sink for the given generation, simulating an app restart in tests. */
+    void evictSink(String generationId) {
+        activeSinks.remove(generationId);
+    }
 }

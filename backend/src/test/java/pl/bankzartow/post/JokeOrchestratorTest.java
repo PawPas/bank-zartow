@@ -753,4 +753,73 @@ class JokeOrchestratorTest {
 
         verify(mockClient, org.mockito.Mockito.times(3)).call(any(), any(), any(), any(), anyInt(), any());
     }
+
+    // ---- compositeScore propagation tests (T-094) ----
+
+    @Test
+    void acceptedProposalCarriesCompositeScore() {
+        // criticJson uses uniform scores=7 → Java-computed composite=7.0
+        when(mockClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenReturn(
+                        analyzerJson(),
+                        Mono.just(writerOkJson("Puenta z oceną")),
+                        Mono.just(criticJson("w1", "ACCEPT"))
+                );
+
+        StepVerifier.create(proposals(orchestrator))
+                .consumeNextWith(ep -> assertThat(ep.ending().compositeScore()).isEqualTo(7.0))
+                .verifyComplete();
+    }
+
+    @Test
+    void doctorRevisedProposalCarriesReReviewCompositeScore() {
+        // After REVISE + Doctor + re-review(score=8), the ending must carry composite=8.0 (not 7.0)
+        String reReviewResp = criticJsonMultiple(
+                criticReviewJson("w1::stronger_surprise", "ACCEPT", 8));
+
+        when(mockClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenReturn(
+                        analyzerJson(),
+                        Mono.just(writerOkJson("Original")),
+                        Mono.just(criticJson("w1", "REVISE")),
+                        Mono.just(doctorOkJson("w1", "stronger_surprise", "Poprawiona")),
+                        Mono.just(reReviewResp)
+                );
+
+        StepVerifier.create(proposals(orchestrator))
+                .consumeNextWith(ep -> assertThat(ep.ending().compositeScore()).isEqualTo(8.0))
+                .verifyComplete();
+    }
+
+    @Test
+    void criticDisabledProposalHasNullCompositeScore() {
+        JokeOrchestrator orch = new JokeOrchestrator(
+                mockClient, mockClient, mockClient, mockClient, false, false, false, promptLoader);
+        when(mockClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenReturn(Mono.just(writerOkJson("Puenta bez krytyka")));
+
+        StepVerifier.create(proposals(orch))
+                .consumeNextWith(ep -> assertThat(ep.ending().compositeScore()).isNull())
+                .verifyComplete();
+    }
+
+    @Test
+    void zeroCompositeScoreIsValid() {
+        // All Critic scores=0 → Java-computed composite=0.0, which is NOT null
+        String zeroScoreResp = criticJsonMultiple(criticReviewJson("w1", "ACCEPT", 0));
+
+        when(mockClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenReturn(
+                        analyzerJson(),
+                        Mono.just(writerOkJson("Puenta z zerową oceną")),
+                        Mono.just(zeroScoreResp)
+                );
+
+        StepVerifier.create(proposals(orchestrator))
+                .consumeNextWith(ep -> {
+                    assertThat(ep.ending().compositeScore()).isNotNull();
+                    assertThat(ep.ending().compositeScore()).isEqualTo(0.0);
+                })
+                .verifyComplete();
+    }
 }

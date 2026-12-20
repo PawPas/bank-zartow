@@ -69,6 +69,14 @@ public class AlternateEndingsService {
         return source.writerPromptVersion();
     }
 
+    public String criticModelName() {
+        return source.criticModelName();
+    }
+
+    public String criticPromptVersion() {
+        return source.criticPromptVersion();
+    }
+
     public Flux<GenerationEvent> generate(AlternateEndingsRequest request) {
         Objects.requireNonNull(request, "request");
 

@@ -58,6 +58,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
     private final boolean doctorEnabled;
     private final int maxCount;
     private final int maxPerMechanism;
+    private final String criticModelName;
 
     WidePipelineOrchestrator(LlmPort analyzerClient,
                               WritersRoomService writersRoom,
@@ -89,6 +90,17 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
         this.doctorEnabled = doctorEnabled;
         this.maxCount = maxCount;
         this.maxPerMechanism = maxPerMechanism;
+        this.criticModelName = criticClient.modelName();
+    }
+
+    @Override
+    public String criticModelName() {
+        return criticModelName;
+    }
+
+    @Override
+    public String criticPromptVersion() {
+        return critic.promptVersion();
     }
 
     @Override
@@ -352,7 +364,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
             WriterRole.WriterProposal p = byId.get(review.id());
             if (p != null) {
                 scored.add(new ScoredCandidate(review.composite(),
-                        new AlternateEnding(p.text()), p.technique()));
+                        new AlternateEnding(p.text(), review.composite()), p.technique()));
             }
         }
 
@@ -382,7 +394,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
                         CriticRole.CriticReview bestReview = reReviewById.get(prefix + bestVersion.variant());
                         if (bestReview != null) {
                             scored.add(new ScoredCandidate(bestReview.composite(),
-                                    new AlternateEnding(bestVersion.text()),
+                                    new AlternateEnding(bestVersion.text(), bestReview.composite()),
                                     mechanism));
                         }
                     });

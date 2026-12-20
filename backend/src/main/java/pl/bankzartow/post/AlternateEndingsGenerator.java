@@ -27,4 +27,12 @@ public interface AlternateEndingsGenerator {
     default String writerPromptVersion() {
         return null;
     }
+
+    default String criticModelName() {
+        return null;
+    }
+
+    default String criticPromptVersion() {
+        return null;
+    }
 }

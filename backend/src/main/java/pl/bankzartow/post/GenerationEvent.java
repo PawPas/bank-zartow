@@ -12,11 +12,18 @@ public sealed interface GenerationEvent {
     /**
      * Wraps one alternate ending proposal. {@code candidateId} is null when the event is
      * first emitted by a generator; it is populated by the controller after the candidate
-     * is persisted, before the event is forwarded to the replay sink.
+     * is persisted, before the event is forwarded to the replay sink. {@code resultId} is
+     * the generation_result id populated at the same time; null when that write failed or
+     * is not yet assigned.
      */
-    record EndingProposed(AlternateEnding ending, Long candidateId) implements GenerationEvent {
+    record EndingProposed(AlternateEnding ending, Long candidateId, String resultId)
+            implements GenerationEvent {
         EndingProposed(AlternateEnding ending) {
-            this(ending, null);
+            this(ending, null, null);
+        }
+
+        EndingProposed(AlternateEnding ending, Long candidateId) {
+            this(ending, candidateId, null);
         }
     }
 
