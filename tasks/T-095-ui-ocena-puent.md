@@ -8,47 +8,67 @@ manual_review: false
 ---
 
 ## Cel
-Na liście propozycji AI użytkownik ocenia każdą puentę (1-5) przed wyborem
-finałowej. Po ocenie danej puenty jej ocena AI zostaje widoczna obok.
+Właściciel ocenia puenty na liście propozycji AI. Po zapisaniu oceny
+widzi obok niej punkty Critica dla tej samej wersji puenty. Ocenianie
+jest niezależne od zapisu alternatywy i wyboru finałowej puenty.
 
 ## Zakres
-- `streamAlternateEndings`/`onProposal` w `frontend/src/api/client.ts`
-  muszą przekazywać `candidateId` do wywołującego (dziś callback dostaje
-  tylko `text` — SSE event `proposal` już niesie `candidateId`, trzeba go
-  przepuścić przez `SseCallbacks.onProposal`).
-- `JokeDetails.tsx`: lista propozycji (`ai-proposals`) — każda pozycja
-  dostaje widget oceny 1-5 (np. 5 przycisków/gwiazdek). Przed oceną: brak
-  wzmianki o ocenie AI. Po wysłaniu oceny (wywołanie nowego
-  `rateCandidate(jokeId, candidateId, score)` w `client.ts`): widget oceny
-  blokuje się na wybranej wartości, obok pojawia się odsłonięta ocena AI
-  zwrócona przez backend (albo informacja "brak oceny AI" gdy pole jest
-  puste).
-- Stan oceny/odsłonięcia trzymany per `candidateId` w komponencie — nie
-  globalnie, nie w local storage (odśwnotowanie strony może zresetować,
-  backend jest źródłem prawdy przy ponownym wejściu — ale UWAGA: dzisiejszy
-  widok NIE pokazuje ponownie starych propozycji po odświeżeniu, to
-  akceptowalne, poza zakresem przywracania historii ocen po reload).
+- W `frontend/src/api/client.ts` przekazać przez `SseCallbacks.onProposal`
+  obiekt `{text: string, candidateId: number | null, resultId: string | null}`.
+  Obsłużyć też starsze zdarzenia bez identyfikatorów. Zaktualizować wywołania
+  i testy klienta. Zachować zdarzenia etapów, zakończenia i błędu.
+- W tym samym module dodać `rateCandidate(jokeId, candidateId, resultId, score)`.
+  POST według T-094, z obsługą sesji i CSRF spójną z zapisem alternatywy.
+  Sukces zwraca `{candidateId, resultId, userScore, aiScore}`.
+- W `JokeDetails.tsx` wyświetlać tekst na pełnej szerokości. Pod nim
+  umieścić pięć dostępnych z klawiatury przycisków z etykietami np.
+  „Oceń na 4 z 5”. Na ekranie 360 px akcja „Zapisz jako alternatywę”
+  mieści się w osobnym wierszu. Ocena nie wymaga wcześniejszego zapisu.
+- Dla każdej propozycji z oboma ID dostępna jest niezależna ocena 1–5.
+  Przed udanym zapisem brak informacji o punktach AI w DOM i etykietach.
+  Podczas wysyłania zablokować przyciski tylko tej puenty i zapobiec
+  podwójnemu POST. Pozostałe propozycje pozostają interaktywne.
+- Po potwierdzeniu przez serwer zablokować wybór dla tej pozycji do końca
+  bieżącego widoku. Bez przeładowania pokazać np. „Twoja ocena 4/5”
+  oraz „Critic 8,5/10”. Dla `aiScore === null` pokazać „Brak oceny AI”.
+  Dla zera pokazać „Critic 0/10”. Nie porównywać bezpośrednio obu skal.
+- Brak `candidateId` lub `resultId` oznacza „Ocena niedostępna”.
+  Nie wysyłać POST. Pozostawić tekst i możliwość zapisania alternatywy.
+  Po błędzie sieci lub 422 pokazać komunikat po polsku i pozwolić ponowić
+  bez odsłaniania punktów. Po 404 oznaczyć ocenę jako niedostępną.
+  Przy 401 użyć istniejącej obsługi wygaśnięcia sesji.
+- Stan w komponencie przypisać do `resultId` i bieżącej generacji.
+  Powtórzone zdarzenie z tym samym ID nie dodaje wiersza i nie resetuje
+  oceny. Pozycje bez ID muszą mieć odrębne lokalne klucze.
+  Nie używać tekstu ani samego `candidateId` do przypisania odpowiedzi.
+  Ignorować spóźnioną odpowiedź po edycji, zmianie żartu, rozpoczęciu
+  nowej generacji lub odmontowaniu komponentu. Nie zapisywać ocen lokalnie.
 
 ## Poza zakresem
-- Ekran/raport rozbieżności (backend endpoint z T-094 już istnieje, UI do
-  jego przeglądania to osobny, przyszły task).
-- Zmiana wyboru finałowej puenty (`selectPunchline`) — ocena jest
-  niezależna od wyboru.
+- Ekran raportu, edycja oceny w bieżącym widoku i odtwarzanie historii
+  po odświeżeniu strony.
+- Zmiana `selectPunchline`, kolejności propozycji, zasad zapisu do Banku
+  i rankingu w Arenie.
 
 ## Kryteria akceptacji
-- [ ] każda propozycja na liście ma widget oceny 1-5, ocena AI niewidoczna
-      przed wysłaniem oceny
-- [ ] po wysłaniu oceny danej puenty jej ocena AI (lub informacja o braku)
-      pojawia się natychmiast, bez przeładowania strony
-- [ ] ocena jednej puenty nie wpływa na widoczność oceny AI pozostałych
-      (odsłonięcie jest per-puenta)
-- [ ] testy komponentu: stan przed/po ocenie, obsługa braku oceny AI,
-      niezależność między propozycjami
+- [ ] Klient przekazuje oba ID z SSE. Dla braku któregokolwiek z nich
+      nie wysyła oceny i zachowuje możliwość zapisu tekstu do Banku.
+- [ ] Po zatwierdzeniu oceny na serwerze odsłania się tylko wynik tej
+      puenty. UI rozróżnia brak wyniku, wynik zero i brak możliwości oceny.
+- [ ] Podwójne kliknięcie powoduje jeden POST. Błąd nie odsłania wyniku,
+      a ponowienie po błędzie sieci działa bez przeładowania.
+- [ ] Replay nie duplikuje ocen. Odpowiedź dotycząca starej generacji
+      nie zmienia nowej listy, nawet gdy wrócił ten sam `candidateId`.
+- [ ] Kontrolki są dostępne z klawiatury. Przy 360 px tekst puenty
+      wykorzystuje szerokość wiersza, a ocena i zapis działają niezależnie.
 
 ## Testy
-Testy jednostkowe/komponentowe (vitest + testing-library, wzorem
-istniejących testów `JokeDetails.test.tsx`).
+- Vitest i Testing Library. Parser SSE z kompletem ID, brakującymi polami
+  i wartościami null. POST z właściwą ścieżką, danymi i CSRF.
+- Dwie niezależne puenty, ujawnienie po sukcesie, zero, null, dwa wiersze
+  bez ID, podwójne kliknięcie, ponowienie po błędzie oraz 401, 404 i 422.
+- Replay tej samej propozycji, dwie generacje z tym samym kandydatem,
+  spóźniona odpowiedź po zmianie żartu, obsługa klawiatury i regresja
+  zapisu do Banku. Sprawdzić układ w przeglądarce przy szerokości 360 px.
 
 ## Blokada
-T-094 (backend musi dostarczać `candidateId` w SSE, endpoint oceny i pole
-`aiScore`).
