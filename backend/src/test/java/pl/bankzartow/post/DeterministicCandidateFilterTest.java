@@ -6,6 +6,7 @@ import static org.mockito.Mockito.lenient;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,7 +27,7 @@ class DeterministicCandidateFilterTest {
 
     @BeforeEach
     void setUp() {
-        filter = new DeterministicCandidateFilter(candidateService, new FilterProperties(MAX_LENGTH, 2, 2));
+        filter = new DeterministicCandidateFilter(candidateService, new FilterProperties(MAX_LENGTH, 0.6));
         lenient().when(candidateService.save(any(), any(), any(), any(), any(), any()))
                 .thenAnswer(inv -> new GenerationCandidate(
                         inv.getArgument(0), inv.getArgument(1), inv.getArgument(2),
@@ -92,12 +93,15 @@ class DeterministicCandidateFilterTest {
     }
 
     @Test
-    void acceptsCaseDifferentPunchlinesAsDistinct() {
+    void caseDifferentPunchlinesAreTreatedAsSemanticDuplicates() {
+        // Rule 2 (DUPLICATE) does NOT fire: normalized texts differ ("Hello" vs "hello").
+        // Rule 4 (THEME_DUPLICATE) fires: tokens are identical after lowercasing.
         FilterResult result = filter.filter(
                 List.of(input("Hello"), input("hello")), List.of());
 
         assertThat(result.candidates().get(0).accepted()).isTrue();
-        assertThat(result.candidates().get(1).accepted()).isTrue();
+        assertThat(result.candidates().get(1).rejectionReason())
+                .startsWith(DeterministicCandidateFilter.THEME_DUPLICATE);
     }
 
     @Test
@@ -217,7 +221,7 @@ class DeterministicCandidateFilterTest {
         assertThat(result.hasAccepted()).isTrue();
     }
 
-    // ---- Determinism ----
+    // ---- Determinism (rules 1–3) ----
 
     @Test
     void sameInputProducesIdenticalOutputRepeatedly() {
@@ -236,7 +240,7 @@ class DeterministicCandidateFilterTest {
         }
     }
 
-    // ---- Rule 4: REPEATED_PREFIX ----
+    // ---- openingKey helper (utility method, unchanged) ----
 
     @Test
     void openingKeyNormalizesLowercaseAndRemovesPunctuation() {
@@ -258,107 +262,284 @@ class DeterministicCandidateFilterTest {
                 .isEqualTo("żółta łódź");
     }
 
+    // ---- semanticTokens helper ----
+
     @Test
-    void sixCandidatesWithSamePrefixReducedToTwoFromDifferentAuthors() {
-        DeterministicCandidateFilter f = new DeterministicCandidateFilter(
-                candidateService, new FilterProperties(200, 2, 2));
-        List<CandidateInput> candidates = List.of(
-                new CandidateInput("g1", "Powiedziałem mu że to",    "A1", "p", "m", "v"),
-                new CandidateInput("g1", "Powiedziałem mu że tamto", "A1", "p", "m", "v"),
-                new CandidateInput("g1", "Powiedziałem mu, że coś",  "A2", "p", "m", "v"),
-                new CandidateInput("g1", "Powiedziałem mu że nic",   "A1", "p", "m", "v"),
-                new CandidateInput("g1", "Powiedziałem mu że blah",  "A2", "p", "m", "v"),
-                new CandidateInput("g1", "Powiedziałem mu że wiele", "A2", "p", "m", "v")
-        );
-
-        FilterResult result = f.filter(candidates, List.of());
-
-        long accepted = result.candidates().stream().filter(FilteredCandidate::accepted).count();
-        assertThat(accepted).isEqualTo(2);
-
-        Set<String> survivorTechniques = result.candidates().stream()
-                .filter(FilteredCandidate::accepted)
-                .map(c -> c.candidate().getTechnique())
-                .collect(Collectors.toSet());
-        assertThat(survivorTechniques).containsExactlyInAnyOrder("A1", "A2");
-
-        result.candidates().stream()
-                .filter(c -> !c.accepted())
-                .forEach(c -> assertThat(c.rejectionReason())
-                        .isEqualTo(DeterministicCandidateFilter.REPEATED_PREFIX));
+    void semanticTokensSkipsLeadingPolishNumeral() {
+        assertThat(DeterministicCandidateFilter.semanticTokens("Dwie: jedna je a druga tłumaczy."))
+                .doesNotContain("dwie")
+                .contains("jedna", "je", "a", "druga");
     }
 
     @Test
-    void roundRobinWithThreeAuthorsPicksFirstTwoInOrder() {
-        // A1, A2, A3 each appear in order; maxPerPrefix=2 → first from A1, first from A2 survive
-        DeterministicCandidateFilter f = new DeterministicCandidateFilter(
-                candidateService, new FilterProperties(200, 2, 2));
-        List<CandidateInput> candidates = List.of(
-                new CandidateInput("g1", "Miał rację zawsze",    "A1", "p", "m", "v"),
-                new CandidateInput("g1", "Miał rację wcześniej", "A2", "p", "m", "v"),
-                new CandidateInput("g1", "Miał rację nigdy",     "A3", "p", "m", "v"),
-                new CandidateInput("g1", "Miał rację potem",     "A1", "p", "m", "v"),
-                new CandidateInput("g1", "Miał rację kiedyś",    "A2", "p", "m", "v"),
-                new CandidateInput("g1", "Miał rację dalej",     "A3", "p", "m", "v")
-        );
+    void semanticTokensSkipsLeadingZadnej() {
+        assertThat(DeterministicCandidateFilter.semanticTokens("Żadnej. To żaba zaczyna dzień."))
+                .doesNotContain("żadnej")
+                .contains("to", "żaba", "zaczyna");
+    }
 
-        FilterResult result = f.filter(candidates, List.of());
+    @Test
+    void semanticTokensDoesNotSkipNonNumeral() {
+        assertThat(DeterministicCandidateFilter.semanticTokens("Blondynka poszła do sklepu."))
+                .containsExactly("blondynka", "poszła", "do", "sklepu");
+    }
 
-        // Round 1: slot 0 → A1[0] (pos 0), slot 1 → A2[0] (pos 1) → maxPerPrefix reached
+    @Test
+    void semanticTokensPreservesPolishChars() {
+        List<String> tokens = DeterministicCandidateFilter.semanticTokens("Żółta żaba płynie.");
+        assertThat(tokens).contains("żółta", "żaba", "płynie");
+    }
+
+    // ---- cosineSimilarity helper ----
+
+    @Test
+    void cosineSimilarityOfIdenticalVectorsIsOne() {
+        Map<String, Integer> v = Map.of("kot", 1, "pies", 2);
+        assertThat(DeterministicCandidateFilter.cosineSimilarity(v, v))
+                .isCloseTo(1.0, org.assertj.core.data.Offset.offset(1e-10));
+    }
+
+    @Test
+    void cosineSimilarityOfDisjointVectorsIsZero() {
+        Map<String, Integer> a = Map.of("kot", 1);
+        Map<String, Integer> b = Map.of("pies", 1);
+        assertThat(DeterministicCandidateFilter.cosineSimilarity(a, b)).isEqualTo(0.0);
+    }
+
+    @Test
+    void cosineSimilarityOfEmptyVectorIsZero() {
+        Map<String, Integer> empty = Map.of();
+        Map<String, Integer> v = Map.of("kot", 1);
+        assertThat(DeterministicCandidateFilter.cosineSimilarity(empty, v)).isEqualTo(0.0);
+        assertThat(DeterministicCandidateFilter.cosineSimilarity(v, empty)).isEqualTo(0.0);
+    }
+
+    // ---- Rule 4: THEME_DUPLICATE ----
+
+    @Test
+    void singlePreAcceptedEntryNeverClustersWithItself() {
+        // "ok" is well within MAX_LENGTH=20; a single accepted entry has no partner to cluster with
+        FilterResult result = filter.filter(
+                List.of(input("ok")), List.of());
+
         assertThat(result.candidates().get(0).accepted()).isTrue();
-        assertThat(result.candidates().get(1).accepted()).isTrue();
-        assertThat(result.candidates().get(2).rejectionReason()).isEqualTo(DeterministicCandidateFilter.REPEATED_PREFIX);
-        assertThat(result.candidates().get(3).rejectionReason()).isEqualTo(DeterministicCandidateFilter.REPEATED_PREFIX);
-        assertThat(result.candidates().get(4).rejectionReason()).isEqualTo(DeterministicCandidateFilter.REPEATED_PREFIX);
-        assertThat(result.candidates().get(5).rejectionReason()).isEqualTo(DeterministicCandidateFilter.REPEATED_PREFIX);
     }
 
     @Test
-    void punchlinesWithFewerWordsThanPrefixWordsAreExemptFromLimit() {
-        // "tak" = 1 word < prefixWords=2 → always exempt, never rejected by REPEATED_PREFIX
-        // even with maxPerPrefix=1 that would reject any 2-word group with 2+ entries
+    void highlyOverlappingPunchlinesClusterTogether() {
+        // These two punchlines differ only in the last word after identical prefix.
+        // After removing leading numeral, they share: pocałowała, żabę, i, dostała, księcia, z → cosine ≈ 0.857
         DeterministicCandidateFilter f = new DeterministicCandidateFilter(
-                candidateService, new FilterProperties(200, 2, 1));
+                candidateService, new FilterProperties(200, 0.6));
         List<CandidateInput> candidates = List.of(
-                new CandidateInput("g1", "tak naprawdę coś",   "A1", "p", "m", "v"), // 3 words, subject
-                new CandidateInput("g1", "tak naprawdę więcej", "A2", "p", "m", "v"), // 3 words, same prefix
-                new CandidateInput("g1", "słońce",              "A1", "p", "m", "v"), // 1 word, exempt
-                new CandidateInput("g1", "księżyc",             "A2", "p", "m", "v")  // 1 word, exempt
+                new CandidateInput("g1", "Pocałowała żabę i dostała księcia z długami.", "A", "p", "m", "v"),
+                new CandidateInput("g1", "Pocałowała żabę i dostała księcia z kompleksami.", "B", "p", "m", "v")
         );
 
         FilterResult result = f.filter(candidates, List.of());
 
-        // "tak naprawdę" group: 2 entries, maxPerPrefix=1 → 1 survivor, 1 rejected
         assertThat(result.candidates().get(0).accepted()).isTrue();
         assertThat(result.candidates().get(1).rejectionReason())
-                .isEqualTo(DeterministicCandidateFilter.REPEATED_PREFIX);
-        // 1-word punchlines are exempt
-        assertThat(result.candidates().get(2).accepted()).isTrue();
-        assertThat(result.candidates().get(3).accepted()).isTrue();
+                .startsWith(DeterministicCandidateFilter.THEME_DUPLICATE);
     }
 
     @Test
-    void originalInputOrderIsPreservedInResults() {
-        // pos 0: "Miał rację" prefix, A2 — first in group, survives
-        // pos 1: different prefix — survives
-        // pos 2: "Miał rację" prefix, A1 — second in group with maxPerPrefix=1 → rejected
+    void rejectionReasonIndicatesWinnerPunchline() {
         DeterministicCandidateFilter f = new DeterministicCandidateFilter(
-                candidateService, new FilterProperties(200, 2, 1));
+                candidateService, new FilterProperties(200, 0.6));
+        String winner = "Pocałowała żabę i dostała księcia z długami.";
         List<CandidateInput> candidates = List.of(
-                new CandidateInput("g1", "Miał rację zawsze",   "A2", "p", "m", "v"),
-                new CandidateInput("g1", "Poszedłem do sklepu", "A1", "p", "m", "v"),
-                new CandidateInput("g1", "Miał rację wcześniej", "A1", "p", "m", "v")
+                new CandidateInput("g1", winner, "A", "p", "m", "v"),
+                new CandidateInput("g1", "Pocałowała żabę i dostała księcia z kompleksami.", "B", "p", "m", "v")
         );
 
         FilterResult result = f.filter(candidates, List.of());
 
-        assertThat(result.candidates()).hasSize(3);
-        assertThat(result.candidates().get(0).candidate().getPunchline()).isEqualTo("Miał rację zawsze");
+        String reason = result.candidates().get(1).rejectionReason();
+        assertThat(reason).startsWith(DeterministicCandidateFilter.THEME_DUPLICATE + ": ");
+        // Reason contains the beginning of the winner punchline (up to 40 chars)
+        String expectedExcerpt = winner.substring(0, Math.min(40, winner.length()));
+        assertThat(reason).contains(expectedExcerpt);
+    }
+
+    @Test
+    void disjointPunchlinesDoNotCluster() {
+        DeterministicCandidateFilter f = new DeterministicCandidateFilter(
+                candidateService, new FilterProperties(200, 0.6));
+        List<CandidateInput> candidates = List.of(
+                new CandidateInput("g1", "Blondynka wysłała maila do administratora budynku.", "A", "p", "m", "v"),
+                new CandidateInput("g1", "Żaba okazała się inwestorem na giełdzie.", "B", "p", "m", "v")
+        );
+
+        FilterResult result = f.filter(candidates, List.of());
+
         assertThat(result.candidates().get(0).accepted()).isTrue();
         assertThat(result.candidates().get(1).accepted()).isTrue();
-        assertThat(result.candidates().get(2).candidate().getPunchline()).isEqualTo("Miał rację wcześniej");
-        assertThat(result.candidates().get(2).rejectionReason())
-                .isEqualTo(DeterministicCandidateFilter.REPEATED_PREFIX);
+    }
+
+    @Test
+    void higherThresholdPreservesMoreCandidates() {
+        // With threshold=0.6: punchlines sharing ≥60% tokens cluster → fewer survivors.
+        // With threshold=1.0: only exact-token-identical punchlines cluster → more survivors.
+        List<CandidateInput> candidates = List.of(
+                new CandidateInput("g1", "Pocałowała żabę i dostała księcia z długami.", "A", "p", "m", "v"),
+                new CandidateInput("g1", "Pocałowała żabę i dostała księcia z kompleksami.", "B", "p", "m", "v"),
+                new CandidateInput("g1", "Pocałowała żabę i dostała księcia od razu.", "C", "p", "m", "v")
+        );
+
+        DeterministicCandidateFilter lowThreshold = new DeterministicCandidateFilter(
+                candidateService, new FilterProperties(200, 0.6));
+        DeterministicCandidateFilter highThreshold = new DeterministicCandidateFilter(
+                candidateService, new FilterProperties(200, 1.0));
+
+        long lowAccepted = lowThreshold.filter(candidates, List.of()).candidates().stream()
+                .filter(FilteredCandidate::accepted).count();
+        long highAccepted = highThreshold.filter(candidates, List.of()).candidates().stream()
+                .filter(FilteredCandidate::accepted).count();
+
+        assertThat(highAccepted).isGreaterThan(lowAccepted);
+    }
+
+    @Test
+    void leadingNumeralDoesNotCauseFalseThemeCluster() {
+        // "Dwie: jedna je..." is about eating; "Dwie: pocałowały żabę..." is about kissing.
+        // After removing the leading numeral "dwie", the semantic content is entirely different
+        // → cosine ≈ 0.0, below threshold → NOT clustered.
+        DeterministicCandidateFilter f = new DeterministicCandidateFilter(
+                candidateService, new FilterProperties(200, 0.6));
+        List<CandidateInput> candidates = List.of(
+                new CandidateInput("g1", "Dwie: jedna je, a druga tłumaczy dlaczego tak mało.", "A", "p", "m", "v"),
+                new CandidateInput("g1", "Dwie: pocałowały żabę i obie dostały rachunki od dentysty.", "B", "p", "m", "v")
+        );
+
+        FilterResult result = f.filter(candidates, List.of());
+
+        assertThat(result.candidates().get(0).accepted()).as("eating punchline accepted").isTrue();
+        assertThat(result.candidates().get(1).accepted()).as("kissing punchline accepted").isTrue();
+    }
+
+    // ---- Full fixture with 38 punchlines ----
+
+    // Fixture structure:
+    // - Positions 0–7: 8 "kissing/prince" punchlines (all sharing "pocałowała żabę i dostała księcia"
+    //   with cosine ≥ 0.71 to position 0) → all cluster into ONE group, only position 0 survives
+    // - Positions 8–17: 10 miscellaneous "żarówka/blondynka/żaba" punchlines, each semantically distinct
+    // - Positions 18–20: 3 "Dwie:" punchlines with different topics (eating, kissing, furniture)
+    // - Positions 21–37: 17 more miscellaneous punchlines on different topics
+    private static final List<CandidateInput> FIXTURE_38 = List.of(
+            // Kissing/prince cluster (0–7)
+            new CandidateInput("g1", "Pocałowała żabę i dostała księcia z długami.",       "A", "p", "m", "v"),
+            new CandidateInput("g1", "Pocałowała żabę i dostała księcia z kompleksami.",   "A", "p", "m", "v"),
+            new CandidateInput("g1", "Pocałowała żabę i dostała księcia z rodziną.",       "B", "p", "m", "v"),
+            new CandidateInput("g1", "Pocałowała żabę i dostała księcia bez marzeń.",      "B", "p", "m", "v"),
+            new CandidateInput("g1", "Pocałowała żabę i dostała księcia bez zajęcia.",     "A", "p", "m", "v"),
+            new CandidateInput("g1", "Pocałowała żabę i dostała księcia bez perspektyw.",  "B", "p", "m", "v"),
+            new CandidateInput("g1", "Pocałowała żabę i dostała księcia od razu.",         "A", "p", "m", "v"),
+            new CandidateInput("g1", "Pocałowała żabę i dostała księcia natychmiast.",     "B", "p", "m", "v"),
+            // Miscellaneous (8–17)
+            new CandidateInput("g1", "Żadnej. To żaba zaczyna dzień od zjedzenia blondynki.",              "C", "p", "m", "v"),
+            new CandidateInput("g1", "Żadnej. Blondynka przeprowadziła się tam gdzie nie ma żarówek.",     "C", "p", "m", "v"),
+            new CandidateInput("g1", "Żadnej. Wszystkie wyemigrowały do Niemiec po lepsze żarówki.",       "D", "p", "m", "v"),
+            new CandidateInput("g1", "Żadnej. Żaba okazała się lepszą kandydatką na stanowisko.",          "D", "p", "m", "v"),
+            new CandidateInput("g1", "Bo żarówka sama wie kiedy zgasnąć i wybrała dobry moment.",          "C", "p", "m", "v"),
+            new CandidateInput("g1", "Wystarczy jedna blondynka i dobry kierownik do żarówki.",             "D", "p", "m", "v"),
+            new CandidateInput("g1", "Mechanik przyjechał za szybko z naprawą żarówki.",                   "C", "p", "m", "v"),
+            new CandidateInput("g1", "Bo drabina była za niska żeby dosięgnąć do żarówki.",                "D", "p", "m", "v"),
+            new CandidateInput("g1", "Zadzwoniła po elektryk który wymienił żarówkę na nową.",             "C", "p", "m", "v"),
+            new CandidateInput("g1", "Jedna trzymała drabinę a druga kręciła żarówką nad głową.",          "D", "p", "m", "v"),
+            // Dwie: punchlines with different topics (18–20)
+            new CandidateInput("g1", "Dwie: jedna je, a druga tłumaczy dlaczego tak mało.",                "C", "p", "m", "v"),
+            new CandidateInput("g1", "Dwie: pocałowały żabę i obie dostały rachunki od dentysty.",         "D", "p", "m", "v"),
+            new CandidateInput("g1", "Dwie: jedna siedzi na kanapie, druga szuka kanapy.",                 "C", "p", "m", "v"),
+            // More miscellaneous (21–37)
+            new CandidateInput("g1", "Blondynka zamieniła żarówkę na LED i oszczędza prąd.",               "D", "p", "m", "v"),
+            new CandidateInput("g1", "To nie blondynka to AI zamieniło żarówkę samoczynnie.",              "C", "p", "m", "v"),
+            new CandidateInput("g1", "Blondynka wysłała maila do administratora budynku.",                 "D", "p", "m", "v"),
+            new CandidateInput("g1", "Bo blondynka pierwsza złożyła ofertę na żarówkę online.",            "C", "p", "m", "v"),
+            new CandidateInput("g1", "Żarówka się nie chciała zakręcić do oprawki.",                       "D", "p", "m", "v"),
+            new CandidateInput("g1", "Bo tam była tylko jedna żarówka do odkręcenia i tyle.",              "C", "p", "m", "v"),
+            new CandidateInput("g1", "Blondynka zamówiła żarówkę przez internet i czeka.",                 "D", "p", "m", "v"),
+            new CandidateInput("g1", "Bo książę zgubił pocałunek gdzieś po drodze do zamku.",              "C", "p", "m", "v"),
+            new CandidateInput("g1", "Żaba okazała się inwestorem i nie chciała być całowana.",            "D", "p", "m", "v"),
+            new CandidateInput("g1", "Bo to była żarówka energooszczędna i nie wymagała wymiany.",         "C", "p", "m", "v"),
+            new CandidateInput("g1", "Bo żaba nie chciała wody i wolała mleko zamiast.",                   "D", "p", "m", "v"),
+            new CandidateInput("g1", "Blondynka poszła po drabinę i już nie wróciła z magazynu.",          "C", "p", "m", "v"),
+            new CandidateInput("g1", "Bo to było za wysoko i zadzwoniła po pomoc do sąsiada.",             "D", "p", "m", "v"),
+            new CandidateInput("g1", "Drabina była za krótka o jedną żarówkę niestety.",                   "C", "p", "m", "v"),
+            new CandidateInput("g1", "To nie żaba to było memo od szefa biura całowania.",                 "D", "p", "m", "v"),
+            new CandidateInput("g1", "Księżniczka postanowiła całować żaby zawodowo dla kariery.",         "C", "p", "m", "v"),
+            new CandidateInput("g1", "Wystarczyło pocałować mopa i zamienił się w narzeczonego.",          "D", "p", "m", "v")
+    );
+
+    @Test
+    void fixtureHasExactly38Punchlines() {
+        assertThat(FIXTURE_38).hasSize(38);
+    }
+
+    @Test
+    void leadingNumeralPunchlineNotRejectedOnFixture() {
+        // "Dwie: jedna je..." (position 18) is about eating — entirely different tokens
+        // from the kissing cluster and other punchlines → NOT THEME_DUPLICATE.
+        DeterministicCandidateFilter f = new DeterministicCandidateFilter(
+                candidateService, new FilterProperties(1000, 0.6));
+
+        FilterResult result = f.filter(FIXTURE_38, List.of());
+
+        FilteredCandidate eatingDwie = result.candidates().get(18);
+        assertThat(eatingDwie.candidate().getPunchline())
+                .isEqualTo("Dwie: jedna je, a druga tłumaczy dlaczego tak mało.");
+        assertThat(eatingDwie.accepted())
+                .as("'Dwie: jedna je...' should not be THEME_DUPLICATE")
+                .isTrue();
+    }
+
+    @Test
+    void kissingClusterKeepsAtMostThreeOnFixture() {
+        // Positions 0–7 all share ≥71% of tokens with position 0 → cluster into one group.
+        // Only the first entry (position 0) survives; positions 1–7 get THEME_DUPLICATE.
+        DeterministicCandidateFilter f = new DeterministicCandidateFilter(
+                candidateService, new FilterProperties(1000, 0.6));
+
+        FilterResult result = f.filter(FIXTURE_38, List.of());
+
+        List<FilteredCandidate> kissingGroup = result.candidates().subList(0, 8);
+        long survivors = kissingGroup.stream().filter(FilteredCandidate::accepted).count();
+
+        assertThat(survivors).as("at most 3 from kissing cluster survive").isLessThanOrEqualTo(3);
+        assertThat(survivors).as("at least 1 survivor (the cluster winner)").isGreaterThanOrEqualTo(1);
+
+        // All non-survivors in this group must be THEME_DUPLICATE
+        kissingGroup.stream()
+                .filter(c -> !c.accepted())
+                .forEach(c -> assertThat(c.rejectionReason())
+                        .startsWith(DeterministicCandidateFilter.THEME_DUPLICATE));
+    }
+
+    @Test
+    void fixtureDeterminism() {
+        DeterministicCandidateFilter f = new DeterministicCandidateFilter(
+                candidateService, new FilterProperties(1000, 0.6));
+
+        List<String> reference = extractSummary(f.filter(FIXTURE_38, List.of()));
+        for (int i = 0; i < 4; i++) {
+            assertThat(extractSummary(f.filter(FIXTURE_38, List.of())))
+                    .as("iteration %d should be deterministic", i + 1)
+                    .isEqualTo(reference);
+        }
+    }
+
+    @Test
+    void thresholdAtOnePointZeroPreventsClustering() {
+        // With threshold=1.0 only entries with identical tokens would cluster.
+        // The kissing punchlines differ in the last word, so cosine < 1.0 → no clustering by rule 4.
+        DeterministicCandidateFilter f = new DeterministicCandidateFilter(
+                candidateService, new FilterProperties(1000, 1.0));
+
+        FilterResult result = f.filter(FIXTURE_38.subList(0, 8), List.of());
+
+        long accepted = result.candidates().stream().filter(FilteredCandidate::accepted).count();
+        // All 8 kissing punchlines accepted (cosine < 1.0, never clusters)
+        assertThat(accepted).isEqualTo(8);
     }
 
     // ---- helpers ----

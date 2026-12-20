@@ -6,21 +6,19 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 @ConfigurationProperties(prefix = "app.post.filter")
 record FilterProperties(
         @DefaultValue("200") int maxLength,
-        @DefaultValue("2") int prefixWords,
-        @DefaultValue("2") int maxPerPrefix) {
+        // Cosine similarity threshold for semantic deduplication (bag-of-words TF).
+        // Initial value 0.6 is a first estimate — requires calibration on real generation data.
+        @DefaultValue("0.6") double semanticSimilarityThreshold) {
 
     FilterProperties {
         if (maxLength <= 0) {
             throw new IllegalArgumentException(
                     "app.post.filter.max-length must be positive, was " + maxLength);
         }
-        if (prefixWords <= 0) {
+        if (semanticSimilarityThreshold < 0.0 || semanticSimilarityThreshold > 1.0) {
             throw new IllegalArgumentException(
-                    "app.post.filter.prefix-words must be positive, was " + prefixWords);
-        }
-        if (maxPerPrefix <= 0) {
-            throw new IllegalArgumentException(
-                    "app.post.filter.max-per-prefix must be positive, was " + maxPerPrefix);
+                    "app.post.filter.semantic-similarity-threshold must be in [0.0, 1.0], was "
+                            + semanticSimilarityThreshold);
         }
     }
 }

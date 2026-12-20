@@ -58,6 +58,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
     private final boolean doctorEnabled;
     private final int maxCount;
     private final int maxPerMechanism;
+    private final int maxPerFirstWord;
     private final String criticModelName;
 
     WidePipelineOrchestrator(LlmPort analyzerClient,
@@ -71,6 +72,24 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
                               boolean doctorEnabled,
                               int maxCount,
                               int maxPerMechanism,
+                              PromptLoader promptLoader) {
+        this(analyzerClient, writersRoom, candidateRepository, candidateFilter,
+                criticClient, doctorClient, analyzerEnabled, criticEnabled, doctorEnabled,
+                maxCount, maxPerMechanism, Integer.MAX_VALUE, promptLoader);
+    }
+
+    WidePipelineOrchestrator(LlmPort analyzerClient,
+                              WritersRoomService writersRoom,
+                              GenerationCandidateRepository candidateRepository,
+                              DeterministicCandidateFilter candidateFilter,
+                              LlmPort criticClient,
+                              LlmPort doctorClient,
+                              boolean analyzerEnabled,
+                              boolean criticEnabled,
+                              boolean doctorEnabled,
+                              int maxCount,
+                              int maxPerMechanism,
+                              int maxPerFirstWord,
                               PromptLoader promptLoader) {
         Objects.requireNonNull(analyzerClient, "analyzerClient");
         Objects.requireNonNull(writersRoom, "writersRoom");
@@ -90,6 +109,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
         this.doctorEnabled = doctorEnabled;
         this.maxCount = maxCount;
         this.maxPerMechanism = maxPerMechanism;
+        this.maxPerFirstWord = maxPerFirstWord;
         this.criticModelName = criticClient.modelName();
     }
 
@@ -307,7 +327,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
             CriticRole.CriticResponse reReviewCr) {
         List<ScoredCandidate> allScored =
                 buildScoredList(criticAccepted, byId, toRevise, doctorResults, reReviewCr);
-        FinalSelection selection = applyMechanismLimit(allScored, maxPerMechanism, maxCount);
+        FinalSelection selection = applyMechanismLimit(allScored, maxPerMechanism, maxCount, maxPerFirstWord);
         List<ScoredCandidate> selected = selection.selected();
 
         if (selected.isEmpty()) {
@@ -405,6 +425,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
 
     /**
      * Applies per-mechanism slot limit to a scored list.
+     * Delegates to the 4-argument overload with no first-word constraint (backward-compatible).
      *
      * <p>Pass 1: iterate sorted-desc, pick candidates whose mechanism has remaining slots.
      * Pass 2 (relaxed): if still below {@code maxCount}, fill from skipped list in score order.
@@ -413,11 +434,27 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
     static FinalSelection applyMechanismLimit(List<ScoredCandidate> candidates,
                                                int maxPerMechanism,
                                                int maxCount) {
+        return applyMechanismLimit(candidates, maxPerMechanism, maxCount, Integer.MAX_VALUE);
+    }
+
+    /**
+     * Applies per-mechanism slot limit AND per-first-word slot limit to a scored list.
+     *
+     * <p>Pass 1: iterate sorted-desc, pick candidates satisfying both the mechanism limit and
+     * the first-word limit. Pass 2 (relaxed): fill to {@code maxCount} from the skip list —
+     * mechanism limit is relaxed but first-word limit is always enforced.
+     * Final result is re-sorted descending by composite.
+     */
+    static FinalSelection applyMechanismLimit(List<ScoredCandidate> candidates,
+                                               int maxPerMechanism,
+                                               int maxCount,
+                                               int maxPerFirstWord) {
         List<ScoredCandidate> sorted = candidates.stream()
                 .sorted(Comparator.comparingDouble(ScoredCandidate::composite).reversed())
                 .collect(Collectors.toList());
 
         Map<String, Integer> slotsUsed = new HashMap<>();
+        Map<String, Integer> firstWordUsed = new HashMap<>();
         List<ScoredCandidate> picked = new ArrayList<>();
         List<ScoredCandidate> skipped = new ArrayList<>();
 
@@ -426,10 +463,13 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
                 skipped.add(c);
                 continue;
             }
-            int used = slotsUsed.getOrDefault(c.mechanism(), 0);
-            if (used < maxPerMechanism) {
+            int mechUsed = slotsUsed.getOrDefault(c.mechanism(), 0);
+            String fw = firstWord(c.ending().text());
+            int fwUsed = firstWordUsed.getOrDefault(fw, 0);
+            if (mechUsed < maxPerMechanism && fwUsed < maxPerFirstWord) {
                 picked.add(c);
-                slotsUsed.put(c.mechanism(), used + 1);
+                slotsUsed.put(c.mechanism(), mechUsed + 1);
+                firstWordUsed.put(fw, fwUsed + 1);
             } else {
                 skipped.add(c);
             }
@@ -438,12 +478,21 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
         int relaxedCount = 0;
         for (ScoredCandidate c : skipped) {
             if (picked.size() >= maxCount) break;
-            picked.add(c);
-            relaxedCount++;
+            String fw = firstWord(c.ending().text());
+            int fwUsed = firstWordUsed.getOrDefault(fw, 0);
+            if (fwUsed < maxPerFirstWord) {
+                picked.add(c);
+                firstWordUsed.put(fw, fwUsed + 1);
+                relaxedCount++;
+            }
         }
 
         picked.sort(Comparator.comparingDouble(ScoredCandidate::composite).reversed());
         return new FinalSelection(List.copyOf(picked), relaxedCount);
+    }
+
+    private static String firstWord(String text) {
+        return DeterministicCandidateFilter.openingKey(text, 1);
     }
 
     private static Flux<GenerationEvent> stageSignal(String name) {
