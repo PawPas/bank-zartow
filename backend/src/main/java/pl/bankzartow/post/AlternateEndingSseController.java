@@ -181,7 +181,7 @@ public class AlternateEndingSseController {
         if (job.getJokeId() != id) {
             throw new GenerationJobNotFoundException(generationId);
         }
-        List<GenerationCandidateDto> dtos = generationCandidateRepository.findByGenerationId(generationId)
+        List<GenerationCandidateDto> dtos = generationCandidateRepository.findByGenerationIdOrderByIdAsc(generationId)
                 .stream()
                 .map(c -> new GenerationCandidateDto(
                         c.getPunchline(),

@@ -45,6 +45,9 @@ class GenerationCandidatesIT {
     private GenerationCandidateRepository candidateRepository;
 
     @Autowired
+    private GenerationCandidateService generationCandidateService;
+
+    @Autowired
     private JdbcTemplate jdbc;
 
     @Autowired
@@ -173,6 +176,36 @@ class GenerationCandidatesIT {
         HttpResponse<String> resp = client.get(candidatesUrl(s.jokeId(), s.generationId()));
 
         assertThat(resp.statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void candidatesAreOrderedByIdAsc_afterMarkRejectedInReverseIdOrder() throws Exception {
+        Setup s = createJob(AuthTestFixtures.EMAIL);
+
+        // Save 3 candidates; DB sequence guarantees ascending IDs in insertion order.
+        GenerationCandidate first  = generationCandidateService.save(s.generationId(), "Puenta A", "ABSURD",      "mock", "m", "v1");
+        GenerationCandidate second = generationCandidateService.save(s.generationId(), "Puenta B", "GRA_SLOW",    "mock", "m", "v1");
+        GenerationCandidate third  = generationCandidateService.save(s.generationId(), "Puenta C", "ANTYKLIMAKS", "mock", "m", "v1");
+
+        // markRejected in reverse ID order: highest first, lowest last.
+        generationCandidateService.markRejected(third.getId(),  "deterministic_filter", "TOO_LONG");
+        generationCandidateService.markRejected(first.getId(),  "deterministic_filter", "DUPLICATE");
+
+        SseTestClient client = authenticatedClient();
+        HttpResponse<String> resp = client.get(candidatesUrl(s.jokeId(), s.generationId()));
+
+        assertThat(resp.statusCode()).isEqualTo(200);
+        List<Object> list = JsonPath.read(resp.body(), "$");
+        assertThat(list).hasSize(3);
+
+        // Regardless of markRejected call order, result must be sorted by ID ascending.
+        assertThat((String) JsonPath.read(resp.body(), "$[0].text")).isEqualTo("Puenta A");
+        assertThat((String) JsonPath.read(resp.body(), "$[1].text")).isEqualTo("Puenta B");
+        assertThat((String) JsonPath.read(resp.body(), "$[2].text")).isEqualTo("Puenta C");
+
+        assertThat((String) JsonPath.read(resp.body(), "$[0].status")).isEqualTo("REJECTED");
+        assertThat((String) JsonPath.read(resp.body(), "$[1].status")).isEqualTo("ACCEPTED");
+        assertThat((String) JsonPath.read(resp.body(), "$[2].status")).isEqualTo("REJECTED");
     }
 
     @Test
