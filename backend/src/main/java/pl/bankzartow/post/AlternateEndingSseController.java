@@ -61,6 +61,7 @@ public class AlternateEndingSseController {
     private final GenerationJobStore jobStore;
     private final GenerationTelemetryService generationTelemetryService;
     private final GenerationResultService generationResultService;
+    private final GenerationCandidateRepository generationCandidateRepository;
     private final PipelineProperties pipelineProperties;
     private final LlmBudgetGuardService budgetGuardService;
     private final Duration heartbeatInterval;
@@ -76,7 +77,8 @@ public class AlternateEndingSseController {
                                         GenerationTelemetryService generationTelemetryService,
                                         PipelineProperties pipelineProperties,
                                         LlmBudgetGuardService budgetGuardService,
-                                        GenerationResultService generationResultService) {
+                                        GenerationResultService generationResultService,
+                                        GenerationCandidateRepository generationCandidateRepository) {
         this.jokeService = jokeService;
         this.alternateEndingsService = alternateEndingsService;
         this.candidateWriteService = candidateWriteService;
@@ -85,6 +87,7 @@ public class AlternateEndingSseController {
         this.jobStore = jobStore;
         this.generationTelemetryService = generationTelemetryService;
         this.generationResultService = generationResultService;
+        this.generationCandidateRepository = generationCandidateRepository;
         this.pipelineProperties = pipelineProperties;
         this.budgetGuardService = budgetGuardService;
         this.heartbeatInterval = properties.heartbeatInterval();
@@ -158,6 +161,36 @@ public class AlternateEndingSseController {
         }
 
         return emitter;
+    }
+
+    /**
+     * Returns the full candidate pool for a generation, including rejected entries.
+     * Authorisation is identical to the SSE stream endpoint.
+     * An empty list (classic mode or no saved candidates) is a valid 200 response.
+     */
+    @GetMapping("/{id}/alternate-endings/{generationId}/candidates")
+    public ResponseEntity<List<GenerationCandidateDto>> candidates(
+            @PathVariable long id,
+            @PathVariable String generationId,
+            Principal principal) {
+        GenerationJob job = generationJobService.findById(generationId)
+                .orElseThrow(() -> new GenerationJobNotFoundException(generationId));
+        if (!job.getOwnerUserId().equals(principal.getName())) {
+            throw new GenerationJobNotFoundException(generationId);
+        }
+        if (job.getJokeId() != id) {
+            throw new GenerationJobNotFoundException(generationId);
+        }
+        List<GenerationCandidateDto> dtos = generationCandidateRepository.findByGenerationId(generationId)
+                .stream()
+                .map(c -> new GenerationCandidateDto(
+                        c.getPunchline(),
+                        c.getTechnique(),
+                        c.getRejectionStage() == null ? "ACCEPTED" : "REJECTED",
+                        c.getRejectionStage(),
+                        c.getRejectionReason()))
+                .toList();
+        return ResponseEntity.ok(dtos);
     }
 
     // -------------------------------------------------------------------------

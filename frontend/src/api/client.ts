@@ -627,6 +627,35 @@ export async function logout(): Promise<void> {
   }
 }
 
+/** A single entry from the full candidate pool for a generation. */
+export interface GenerationCandidateItem {
+  text: string;
+  mechanism: string;
+  status: "ACCEPTED" | "REJECTED";
+  rejectionStage: string | null;
+  rejectionReason: string | null;
+}
+
+/**
+ * Returns the full candidate pool for a generation, including all rejected entries.
+ * An empty list (classic mode) is a valid 200 response.
+ *
+ * Throws {@link UnauthorizedError} on 401, {@link NotFoundError} on 404.
+ */
+export async function fetchAllCandidates(
+  jokeId: number,
+  generationId: string,
+): Promise<GenerationCandidateItem[]> {
+  const response = await fetch(
+    `${baseUrl}/api/jokes/${jokeId}/alternate-endings/${encodeURIComponent(generationId)}/candidates`,
+    { credentials: "include" },
+  );
+  if (response.status === 401) throw new UnauthorizedError();
+  if (response.status === 404) throw new NotFoundError();
+  if (!response.ok) throw new Error(`Fetching candidates failed with status ${response.status}`);
+  return (await response.json()) as GenerationCandidateItem[];
+}
+
 /**
  * Records the owner's rating for a specific candidate occurrence.
  * Reveals the AI composite score for that occurrence on success.

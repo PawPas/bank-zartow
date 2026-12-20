@@ -2,7 +2,7 @@
 id: T-096
 epic: E-RT
 title: "Podgląd pełnej puli kandydatów writers-room (tryb wide)"
-status: todo
+status: done
 depends_on: []
 manual_review: false
 ---

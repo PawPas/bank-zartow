@@ -4,6 +4,7 @@ import {
   confirmMagicLink,
   createJoke,
   deleteJoke,
+  fetchAllCandidates,
   fetchHealth,
   fetchJokeDetail,
   fetchJokes,
@@ -682,5 +683,49 @@ describe("rateCandidate", () => {
     mockFetchResponse({ ok: false, status: 500 });
 
     await expect(rateCandidate(7, 42, "uuid-1", 4)).rejects.toThrow("500");
+  });
+});
+
+describe("fetchAllCandidates", () => {
+  it("returns the list of candidates on success", async () => {
+    const candidates = [
+      { text: "Puenta A", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null },
+      { text: "Puenta B", mechanism: "GRA_SLOW", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "TOO_LONG" },
+    ];
+    mockFetchResponse({ ok: true, status: 200, json: async () => candidates });
+
+    const result = await fetchAllCandidates(7, "gen-123");
+
+    expect(result).toEqual(candidates);
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/jokes/7/alternate-endings/gen-123/candidates",
+      expect.objectContaining({ credentials: "include" }),
+    );
+  });
+
+  it("returns empty list when backend responds with empty array", async () => {
+    mockFetchResponse({ ok: true, status: 200, json: async () => [] });
+
+    const result = await fetchAllCandidates(7, "gen-123");
+
+    expect(result).toEqual([]);
+  });
+
+  it("throws UnauthorizedError on 401", async () => {
+    mockFetchResponse({ ok: false, status: 401 });
+
+    await expect(fetchAllCandidates(7, "gen-123")).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+
+  it("throws NotFoundError on 404", async () => {
+    mockFetchResponse({ ok: false, status: 404 });
+
+    await expect(fetchAllCandidates(7, "gen-123")).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("throws a generic Error on network failure", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+
+    await expect(fetchAllCandidates(7, "gen-123")).rejects.toBeInstanceOf(TypeError);
   });
 });
