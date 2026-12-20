@@ -82,6 +82,22 @@ function rejectionReasonLabel(reason: string | null): string {
   }
 }
 
+export function mechanismLabel(mechanism: string): string {
+  switch (mechanism) {
+    case "ABSURD": return "Absurd";
+    case "ODWROCENIE": return "Odwrócenie";
+    case "ANTYKLIMAKS": return "Antyklimaks";
+    case "GRA_SLOW": return "Gra słów";
+    case "HIPERKONKRET": return "Hiperkonkret";
+    case "CZARNY_HUMOR": return "Czarny humor";
+    default: {
+      // Format unknown enum values: NOWY_MECHANIZM -> "Nowy mechanizm"
+      const formatted = mechanism.replace(/_/g, " ").toLowerCase();
+      return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+    }
+  }
+}
+
 /** Converts a Unicode code-point count to a UTF-16 code-unit offset. */
 function codePointsToUtf16(str: string, codePoints: number): number {
   let count = 0;
@@ -947,7 +963,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
                   {allCandidates.map((c, idx) => (
                     <li key={idx} className="all-candidates-item">
                       <span className="all-candidates-text">{c.text}</span>
-                      <span className="all-candidates-mechanism">{c.mechanism}</span>
+                      <span className="all-candidates-mechanism">{mechanismLabel(c.mechanism)}</span>
                       {c.status === "ACCEPTED" ? (
                         <span className="all-candidates-accepted">Zaakceptowana</span>
                       ) : (
