@@ -7,6 +7,7 @@ import {
   deletePunchline,
   fetchJokeDetail,
   NotFoundError,
+  rateCandidate,
   selectPunchline,
   startAlternateEndings,
   streamAlternateEndings,
@@ -25,6 +26,7 @@ vi.mock("../api/client.ts", () => ({
   deletePunchline: vi.fn(),
   addPunchline: vi.fn(),
   selectPunchline: vi.fn(),
+  rateCandidate: vi.fn(),
   startAlternateEndings: vi.fn().mockResolvedValue("test-gen-id"),
   streamAlternateEndings: vi.fn(),
   UnauthorizedError: class UnauthorizedError extends Error {},
@@ -40,6 +42,7 @@ const deleteJokeMock = vi.mocked(deleteJoke);
 const deletePunchlineMock = vi.mocked(deletePunchline);
 const addPunchlineMock = vi.mocked(addPunchline);
 const selectPunchlineMock = vi.mocked(selectPunchline);
+const rateCandidateMock = vi.mocked(rateCandidate);
 const streamAlternateEndingsMock = vi.mocked(streamAlternateEndings);
 
 const CONFLICT_MESSAGE =
@@ -377,7 +380,7 @@ describe("JokeDetails", () => {
 
     await act(async () => {
       await Promise.resolve();
-      capturedCallbacks.onProposal("Jakaś puenta");
+      capturedCallbacks.onProposal({ text: "Jakaś puenta", candidateId: null, resultId: null });
       await Promise.resolve();
     });
 
@@ -976,13 +979,13 @@ describe("JokeDetails", () => {
     expect(await screen.findByRole("button", { name: "Anuluj" })).toBeInTheDocument();
 
     await act(async () => {
-      stream.callbacks.onProposal("Propozycja 1");
+      stream.callbacks.onProposal({ text: "Propozycja 1", candidateId: null, resultId: null });
       await Promise.resolve();
     });
     expect(screen.getByText("Propozycja 1")).toBeInTheDocument();
 
     await act(async () => {
-      stream.callbacks.onProposal("Propozycja 2");
+      stream.callbacks.onProposal({ text: "Propozycja 2", candidateId: null, resultId: null });
       await Promise.resolve();
     });
     expect(screen.getByText("Propozycja 1")).toBeInTheDocument();
@@ -1006,7 +1009,7 @@ describe("JokeDetails", () => {
 
     await act(async () => {
       await Promise.resolve();
-      stream.callbacks.onProposal("Propozycja 1");
+      stream.callbacks.onProposal({ text: "Propozycja 1", candidateId: null, resultId: null });
       await Promise.resolve();
     });
 
@@ -1033,7 +1036,7 @@ describe("JokeDetails", () => {
     expect(screen.getByRole("button", { name: "Zaproponuj puenty" })).toBeInTheDocument();
 
     await act(async () => {
-      stream.callbacks.onProposal("Spóźniona propozycja");
+      stream.callbacks.onProposal({ text: "Spóźniona propozycja", candidateId: null, resultId: null });
       await Promise.resolve();
     });
     expect(screen.queryByText("Spóźniona propozycja")).not.toBeInTheDocument();
@@ -1151,7 +1154,7 @@ describe("JokeDetails", () => {
 
     await act(async () => {
       await Promise.resolve();
-      stream.callbacks.onProposal("Propozycja konfliktu");
+      stream.callbacks.onProposal({ text: "Propozycja konfliktu", candidateId: null, resultId: null });
       await Promise.resolve();
     });
 
@@ -1173,7 +1176,7 @@ describe("JokeDetails", () => {
 
     await act(async () => {
       await Promise.resolve();
-      firstStream.callbacks.onProposal("Stara propozycja");
+      firstStream.callbacks.onProposal({ text: "Stara propozycja", candidateId: null, resultId: null });
       await Promise.resolve();
     });
 
@@ -1192,7 +1195,7 @@ describe("JokeDetails", () => {
 
     await act(async () => {
       await Promise.resolve();
-      stream.callbacks.onProposal("Propozycja po unmount");
+      stream.callbacks.onProposal({ text: "Propozycja po unmount", candidateId: null, resultId: null });
       await Promise.resolve();
     });
 
@@ -1213,7 +1216,7 @@ describe("JokeDetails", () => {
 
     await act(async () => {
       await Promise.resolve();
-      stream.callbacks.onProposal("Propozycja dedup");
+      stream.callbacks.onProposal({ text: "Propozycja dedup", candidateId: null, resultId: null });
       await Promise.resolve();
     });
 
@@ -1242,7 +1245,7 @@ describe("JokeDetails", () => {
 
     await act(async () => {
       await Promise.resolve();
-      stream.callbacks.onProposal("Zapisana");
+      stream.callbacks.onProposal({ text: "Zapisana", candidateId: null, resultId: null });
       await Promise.resolve();
     });
 
@@ -1279,7 +1282,7 @@ describe("JokeDetails", () => {
 
     // Late proposal from the old stream must not appear (epoch is stale).
     await act(async () => {
-      stream.callbacks.onProposal("Spóźniona po zapisie");
+      stream.callbacks.onProposal({ text: "Spóźniona po zapisie", candidateId: null, resultId: null });
       await Promise.resolve();
     });
     expect(screen.queryByText("Spóźniona po zapisie")).not.toBeInTheDocument();
@@ -1315,7 +1318,7 @@ describe("JokeDetails", () => {
 
     // Stream receives a proposal for the old content.
     await act(async () => {
-      capturedCallbacks.onProposal("Propozycja dla starej treści");
+      capturedCallbacks.onProposal({ text: "Propozycja dla starej treści", candidateId: null, resultId: null });
       await Promise.resolve();
     });
     expect(screen.getByText("Propozycja dla starej treści")).toBeInTheDocument();
@@ -1334,7 +1337,7 @@ describe("JokeDetails", () => {
 
     // Late events from the cancelled stream are ignored.
     await act(async () => {
-      capturedCallbacks.onProposal("Spóźniona po sukcesie");
+      capturedCallbacks.onProposal({ text: "Spóźniona po sukcesie", candidateId: null, resultId: null });
       await Promise.resolve();
     });
     expect(screen.queryByText("Spóźniona po sukcesie")).not.toBeInTheDocument();
@@ -1390,7 +1393,7 @@ describe("JokeDetails", () => {
     );
 
     await act(async () => {
-      stream.callbacks.onProposal("Propozycja 1");
+      stream.callbacks.onProposal({ text: "Propozycja 1", candidateId: null, resultId: null });
       await Promise.resolve();
     });
 
@@ -1658,5 +1661,456 @@ describe("JokeDetails", () => {
     const secondDeleteBtn = await screen.findByRole("button", { name: "Usuń puentę" });
     fireEvent.click(secondDeleteBtn);
     await waitFor(() => expect(deletePunchlineMock).toHaveBeenLastCalledWith(7, 102, 3));
+  });
+
+  // ─── Rating tests ─────────────────────────────────────────────────────────
+
+  it("shows rating buttons for a proposal with both IDs", async () => {
+    const stream = captureStream();
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Tekst", candidateId: 10, resultId: "r-1" });
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("group", { name: "Ocena puenty" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Oceń na 1 z 5" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Oceń na 5 z 5" })).toBeInTheDocument();
+  });
+
+  it("shows 'Ocena niedostępna' when proposal has no candidateId", async () => {
+    const stream = captureStream();
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Tekst", candidateId: null, resultId: "r-1" });
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Ocena niedostępna")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Ocena puenty" })).not.toBeInTheDocument();
+  });
+
+  it("shows 'Ocena niedostępna' when proposal has no resultId", async () => {
+    const stream = captureStream();
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Tekst", candidateId: 10, resultId: null });
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Ocena niedostępna")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Ocena puenty" })).not.toBeInTheDocument();
+  });
+
+  it("two rows without IDs have separate DOM positions and no rating buttons", async () => {
+    const stream = captureStream();
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Puenta A", candidateId: null, resultId: null });
+      stream.callbacks.onProposal({ text: "Puenta B", candidateId: null, resultId: null });
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Puenta A")).toBeInTheDocument();
+    expect(screen.getByText("Puenta B")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Ocena puenty" })).not.toBeInTheDocument();
+    // Both items render "Ocena niedostępna"
+    expect(screen.getAllByText("Ocena niedostępna")).toHaveLength(2);
+  });
+
+  it("reveals 'Twoja ocena X/5' and 'Critic Y/10' after successful rating", async () => {
+    const stream = captureStream();
+    rateCandidateMock.mockResolvedValue({ candidateId: 10, resultId: "r-1", userScore: 4, aiScore: 8.5 });
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Tekst", candidateId: 10, resultId: "r-1" });
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Oceń na 4 z 5" }));
+    await waitFor(() => expect(rateCandidateMock).toHaveBeenCalledWith(7, 10, "r-1", 4));
+    await waitFor(() => expect(screen.getByText("Twoja ocena 4/5")).toBeInTheDocument());
+    expect(screen.queryByRole("group", { name: "Ocena puenty" })).not.toBeInTheDocument();
+  });
+
+  it("shows 'Critic 0/10' when aiScore is zero", async () => {
+    const stream = captureStream();
+    rateCandidateMock.mockResolvedValue({ candidateId: 10, resultId: "r-1", userScore: 2, aiScore: 0 });
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Tekst", candidateId: 10, resultId: "r-1" });
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Oceń na 2 z 5" }));
+    await waitFor(() => expect(screen.getByText(/Critic.*\/10/)).toBeInTheDocument());
+    expect(screen.queryByText("Brak oceny AI")).not.toBeInTheDocument();
+  });
+
+  it("shows 'Brak oceny AI' when aiScore is null", async () => {
+    const stream = captureStream();
+    rateCandidateMock.mockResolvedValue({ candidateId: 10, resultId: "r-1", userScore: 3, aiScore: null });
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Tekst", candidateId: 10, resultId: "r-1" });
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Oceń na 3 z 5" }));
+    await waitFor(() => expect(screen.getByText("Brak oceny AI")).toBeInTheDocument());
+    expect(screen.getByText("Twoja ocena 3/5")).toBeInTheDocument();
+  });
+
+  it("rating one proposal does not affect another", async () => {
+    const stream = captureStream();
+    rateCandidateMock.mockResolvedValue({ candidateId: 10, resultId: "r-1", userScore: 4, aiScore: 7.0 });
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Puenta 1", candidateId: 10, resultId: "r-1" });
+      stream.callbacks.onProposal({ text: "Puenta 2", candidateId: 20, resultId: "r-2" });
+      await Promise.resolve();
+    });
+
+    // Rate only the first proposal
+    const ratingGroups = screen.getAllByRole("group", { name: "Ocena puenty" });
+    fireEvent.click(ratingGroups[0].querySelector("button[aria-label='Oceń na 4 z 5']")!);
+
+    await waitFor(() => expect(screen.getByText("Twoja ocena 4/5")).toBeInTheDocument());
+
+    // Second proposal should still have rating buttons
+    expect(ratingGroups[1]).toBeInTheDocument();
+    expect(ratingGroups[1].querySelector("button[aria-label='Oceń na 1 z 5']")).toBeInTheDocument();
+  });
+
+  it("double click on rate button sends only one POST", async () => {
+    const stream = captureStream();
+    let resolveRate!: (v: { candidateId: number; resultId: string; userScore: number; aiScore: number | null }) => void;
+    rateCandidateMock.mockReturnValueOnce(
+      new Promise((res) => { resolveRate = res; }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Tekst", candidateId: 10, resultId: "r-1" });
+      await Promise.resolve();
+    });
+
+    const rateBtn = screen.getByRole("button", { name: "Oceń na 3 z 5" });
+    fireEvent.click(rateBtn);
+    fireEvent.click(rateBtn); // second click while saving
+    expect(rateCandidateMock).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      resolveRate({ candidateId: 10, resultId: "r-1", userScore: 3, aiScore: null });
+      await Promise.resolve();
+    });
+
+    expect(rateCandidateMock).toHaveBeenCalledOnce();
+  });
+
+  it("buttons are disabled while saving and no second POST is sent", async () => {
+    const stream = captureStream();
+    rateCandidateMock.mockReturnValueOnce(new Promise(() => {})); // never resolves
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Tekst", candidateId: 10, resultId: "r-1" });
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Oceń na 2 z 5" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Oceń na 1 z 5" })).toBeDisabled(),
+    );
+  });
+
+  it("retry after network error works without page reload", async () => {
+    const stream = captureStream();
+    rateCandidateMock
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce({ candidateId: 10, resultId: "r-1", userScore: 5, aiScore: 9.0 });
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Tekst", candidateId: 10, resultId: "r-1" });
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Oceń na 5 z 5" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    expect(screen.getByRole("alert")).toHaveTextContent("Błąd sieci");
+
+    // Rating buttons still enabled — retry
+    expect(screen.getByRole("button", { name: "Oceń na 5 z 5" })).not.toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Oceń na 5 z 5" }));
+    await waitFor(() => expect(screen.getByText("Twoja ocena 5/5")).toBeInTheDocument());
+  });
+
+  it("401 from rateCandidate calls onSessionExpired", async () => {
+    const stream = captureStream();
+    rateCandidateMock.mockRejectedValue(new UnauthorizedError());
+    const { onSessionExpired } = renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Tekst", candidateId: 10, resultId: "r-1" });
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Oceń na 1 z 5" }));
+    await waitFor(() => expect(onSessionExpired).toHaveBeenCalledOnce());
+  });
+
+  it("404 from rateCandidate shows permanent 'Ocena niedostępna'", async () => {
+    const stream = captureStream();
+    rateCandidateMock.mockRejectedValue(new NotFoundError());
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Tekst", candidateId: 10, resultId: "r-1" });
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Oceń na 1 z 5" }));
+    await waitFor(() => expect(screen.getByText("Ocena niedostępna")).toBeInTheDocument());
+    // No rating buttons remain
+    expect(screen.queryByRole("group", { name: "Ocena puenty" })).not.toBeInTheDocument();
+  });
+
+  it("422 from rateCandidate shows Polish error message and allows retry", async () => {
+    const stream = captureStream();
+    rateCandidateMock
+      .mockRejectedValueOnce(new Error("Nieprawidłowa ocena. Spróbuj ponownie."))
+      .mockResolvedValueOnce({ candidateId: 10, resultId: "r-1", userScore: 2, aiScore: null });
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Tekst", candidateId: 10, resultId: "r-1" });
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Oceń na 1 z 5" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Nieprawidłowa ocena"));
+
+    // Retry is possible — buttons are still enabled
+    fireEvent.click(screen.getByRole("button", { name: "Oceń na 2 z 5" }));
+    await waitFor(() => expect(screen.getByText("Twoja ocena 2/5")).toBeInTheDocument());
+  });
+
+  it("replay of same resultId does not add a duplicate row", async () => {
+    const stream = captureStream();
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Tekst", candidateId: 10, resultId: "r-1" });
+      stream.callbacks.onProposal({ text: "Tekst", candidateId: 10, resultId: "r-1" }); // duplicate
+      await Promise.resolve();
+    });
+
+    expect(screen.getAllByText("Tekst")).toHaveLength(1);
+  });
+
+  it("replay does not reset an already-submitted rating", async () => {
+    const stream = captureStream();
+    rateCandidateMock.mockResolvedValue({ candidateId: 10, resultId: "r-1", userScore: 3, aiScore: null });
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Tekst", candidateId: 10, resultId: "r-1" });
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Oceń na 3 z 5" }));
+    await waitFor(() => expect(screen.getByText("Twoja ocena 3/5")).toBeInTheDocument());
+
+    // Send same event again
+    await act(async () => {
+      stream.callbacks.onProposal({ text: "Tekst", candidateId: 10, resultId: "r-1" });
+      await Promise.resolve();
+    });
+
+    // Rating result still shown — not reset
+    expect(screen.getByText("Twoja ocena 3/5")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Ocena puenty" })).not.toBeInTheDocument();
+  });
+
+  it("two generations with same candidateId get independent ratings", async () => {
+    const firstStream = captureStream();
+    rateCandidateMock.mockResolvedValue({ candidateId: 10, resultId: "r-1", userScore: 2, aiScore: null });
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    // First generation
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      firstStream.callbacks.onProposal({ text: "Tekst gen1", candidateId: 10, resultId: "r-1" });
+      await Promise.resolve();
+    });
+
+    // Rate first generation
+    fireEvent.click(screen.getByRole("button", { name: "Oceń na 2 z 5" }));
+    await waitFor(() => expect(screen.getByText("Twoja ocena 2/5")).toBeInTheDocument());
+
+    // Start second generation (resets ratings)
+    const secondStream = captureStream();
+    fireEvent.click(screen.getByRole("button", { name: "Anuluj" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+
+    await act(async () => {
+      await Promise.resolve();
+      secondStream.callbacks.onProposal({ text: "Tekst gen2", candidateId: 10, resultId: "r-2" });
+      await Promise.resolve();
+    });
+
+    // Second generation with same candidateId but different resultId → independent (no prior rating)
+    expect(screen.queryByText("Twoja ocena 2/5")).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Ocena puenty" })).toBeInTheDocument();
+  });
+
+  it("late rateCandidate response after jokeId change is ignored", async () => {
+    // This test simulates jokeId change in the same component, which resets epoch.
+    // We test it by starting a stream, clicking rate, then starting a new generation
+    // (which increments epoch), then resolving the first rate call.
+    const stream = captureStream();
+    let resolveRate!: (v: { candidateId: number; resultId: string; userScore: number; aiScore: number | null }) => void;
+    rateCandidateMock.mockReturnValueOnce(
+      new Promise((res) => { resolveRate = res; }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Tekst", candidateId: 10, resultId: "r-1" });
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Oceń na 4 z 5" }));
+
+    // Start new generation (increments epoch)
+    captureStream();
+    fireEvent.click(screen.getByRole("button", { name: "Anuluj" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => { await Promise.resolve(); });
+
+    // Now resolve the stale rate response
+    await act(async () => {
+      resolveRate({ candidateId: 10, resultId: "r-1", userScore: 4, aiScore: 7.0 });
+      await Promise.resolve();
+    });
+
+    // The old proposal list was cleared — stale result must not appear
+    expect(screen.queryByText("Twoja ocena 4/5")).not.toBeInTheDocument();
+  });
+
+  it("keyboard accessibility: rating buttons have role and aria-label", async () => {
+    const stream = captureStream();
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Tekst", candidateId: 10, resultId: "r-1" });
+      await Promise.resolve();
+    });
+
+    const group = screen.getByRole("group", { name: "Ocena puenty" });
+    expect(group).toBeInTheDocument();
+    for (let n = 1; n <= 5; n++) {
+      expect(screen.getByRole("button", { name: `Oceń na ${n} z 5` })).toBeInTheDocument();
+    }
+  });
+
+  it("clicking a rating button via fireEvent works (keyboard-reachable <button> element)", async () => {
+    const stream = captureStream();
+    rateCandidateMock.mockResolvedValue({ candidateId: 10, resultId: "r-1", userScore: 3, aiScore: null });
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Tekst", candidateId: 10, resultId: "r-1" });
+      await Promise.resolve();
+    });
+
+    // fireEvent.click simulates keyboard activation via <button> default behavior
+    fireEvent.click(screen.getByRole("button", { name: "Oceń na 3 z 5" }));
+    await waitFor(() => expect(rateCandidateMock).toHaveBeenCalledOnce());
+  });
+
+  it("handleSaveProposal regression: still saves proposal.text to the Bank after proposals type change", async () => {
+    const stream = captureStream();
+    addPunchlineMock.mockResolvedValue(detail({ version: 3, punchlines: [punchline({ selected: true })] }));
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Propozycja do Banku", candidateId: 10, resultId: "r-1" });
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz jako alternatywę" }));
+    await waitFor(() => expect(addPunchlineMock).toHaveBeenCalledWith(7, "Propozycja do Banku", 2));
   });
 });

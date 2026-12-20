@@ -873,6 +873,67 @@
   align-items: center;
 }
 
+/* ─── Proposal rating widget ──────────────────────────────────────── */
+.proposal-rating {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.proposal-rating-unavailable {
+  font-size: 13px;
+  color: var(--color-text-meta);
+}
+
+.proposal-rating-score {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.proposal-rating-ai {
+  font-size: 13px;
+  color: var(--color-text-meta);
+}
+
+.proposal-rating-error {
+  font-size: 13px;
+  color: var(--color-destructive);
+  margin: 0 0 4px;
+}
+
+.proposal-rating-btn {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.proposal-rating-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.proposal-rating-btn:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+@media (max-width: 400px) {
+  .proposal-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .proposal-text {
+    flex: none;
+  }
+}
+
 /* ─── Delete link ─────────────────────────────────────────────────── */
 .joke-delete-link {
   display: block;

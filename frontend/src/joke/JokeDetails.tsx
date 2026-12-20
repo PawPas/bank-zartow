@@ -6,6 +6,7 @@ import {
   deletePunchline,
   fetchJokeDetail,
   NotFoundError,
+  rateCandidate,
   selectPunchline,
   startAlternateEndings,
   streamAlternateEndings,
@@ -13,6 +14,7 @@ import {
   updateEditorFields,
   VersionConflictError,
   type JokeDetail,
+  type ProposalEvent,
 } from "../api/client.ts";
 
 interface JokeDetailsProps {
@@ -46,6 +48,13 @@ const CONFLICT_MESSAGE =
   "Żart został w międzyczasie zmieniony. Odśwież dane i spróbuj ponownie.";
 
 type StreamStatus = "idle" | "streaming" | "done" | "error";
+
+interface RatingState {
+  status: "saving" | "done" | "error" | "unavailable";
+  userScore?: number;
+  aiScore?: number | null;
+  errorMessage?: string;
+}
 
 function sseErrorToPolish(errorType: string): string {
   switch (errorType) {
@@ -126,9 +135,10 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
   // don't block the punchline-add form or the main editing area.
   const [streamStatus, setStreamStatus] = useState<StreamStatus>("idle");
   const [streamError, setStreamError] = useState<string | null>(null);
-  const [proposals, setProposals] = useState<string[]>([]);
+  const [proposals, setProposals] = useState<ProposalEvent[]>([]);
   const [savingProposalSet, setSavingProposalSet] = useState<ReadonlySet<number>>(new Set());
   const [savedProposalSet, setSavedProposalSet] = useState<ReadonlySet<number>>(new Set());
+  const [ratings, setRatings] = useState<Map<string, RatingState>>(new Map());
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const streamAbort = useRef<AbortController | null>(null);
   const streamEpoch = useRef(0);
@@ -159,6 +169,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     setProposals([]);
     setSavingProposalSet(new Set());
     setSavedProposalSet(new Set());
+    setRatings(new Map());
   }, [jokeId]);
 
   // Monotonic token for reads: a GET response (success or failure) is applied
@@ -188,6 +199,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     setProposals([]);
     setSavedProposalSet(new Set());
     setSavingProposalSet(new Set());
+    setRatings(new Map());
   }
 
   const load = useCallback(async () => {
@@ -243,6 +255,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     setStreamError(null);
     setProposals([]);
     setSavedProposalSet(new Set());
+    setRatings(new Map());
     timerRef.current = setInterval(() => {
       setElapsedSeconds((s) => s + 1);
     }, 1000);
@@ -253,9 +266,16 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
         jokeId,
         generationId,
         {
-          onProposal(text) {
+          onProposal(proposal) {
             if (!mounted.current || streamEpoch.current !== epoch) return;
-            setProposals((prev) => [...prev, text]);
+            if (proposal.resultId !== null) {
+              setProposals((prev) => {
+                if (prev.some((p) => p.resultId === proposal.resultId)) return prev;
+                return [...prev, proposal];
+              });
+            } else {
+              setProposals((prev) => [...prev, proposal]);
+            }
           },
           onSseError(errorType) {
             if (!mounted.current || streamEpoch.current !== epoch) return;
@@ -308,7 +328,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     // POST is about to bump.
     readEpoch.current += 1;
     try {
-      const updated = await addPunchline(jokeId, proposals[idx], detail.version);
+      const updated = await addPunchline(jokeId, proposals[idx].text, detail.version);
       if (!mounted.current) return;
       setDetail(updated);
       setSavedProposalSet((prev) => new Set([...prev, idx]));
@@ -323,6 +343,46 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
           return next;
         });
       }
+    }
+  }
+
+  async function handleRateProposal(proposal: ProposalEvent, score: number) {
+    if (proposal.candidateId === null || proposal.resultId === null) return;
+    const { candidateId, resultId } = proposal;
+
+    if (ratings.get(resultId)?.status === "saving") return;
+
+    const capturedEpoch = streamEpoch.current;
+
+    setRatings((prev) => new Map(prev).set(resultId, { status: "saving" }));
+
+    try {
+      const result = await rateCandidate(jokeId, candidateId, resultId, score);
+      if (!mounted.current || streamEpoch.current !== capturedEpoch) return;
+      setRatings((prev) =>
+        new Map(prev).set(resultId, {
+          status: "done",
+          userScore: result.userScore,
+          aiScore: result.aiScore,
+        }),
+      );
+    } catch (cause) {
+      if (!mounted.current || streamEpoch.current !== capturedEpoch) return;
+      if (cause instanceof UnauthorizedError) {
+        onSessionExpired();
+        return;
+      }
+      if (cause instanceof NotFoundError) {
+        setRatings((prev) => new Map(prev).set(resultId, { status: "unavailable" }));
+        return;
+      }
+      const message =
+        cause instanceof TypeError
+          ? "Błąd sieci. Spróbuj ponownie."
+          : cause instanceof Error
+            ? cause.message
+            : "Błąd sieci. Spróbuj ponownie.";
+      setRatings((prev) => new Map(prev).set(resultId, { status: "error", errorMessage: message }));
     }
   }
 
@@ -742,23 +802,68 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
 
         {proposals.length > 0 && (
           <ol className="proposal-list">
-            {proposals.map((text, idx) => (
-              <li key={idx} className="proposal-item">
-                <p className="proposal-text">{text}</p>
-                {savedProposalSet.has(idx) ? (
-                  <span className="proposal-saved">Zapisano</span>
-                ) : (
-                  <button
-                    type="button"
-                    className="proposal-save-btn"
-                    onClick={() => void handleSaveProposal(idx)}
-                    disabled={savingProposalSet.has(idx)}
-                  >
-                    {savingProposalSet.has(idx) ? "Zapisywanie…" : "Zapisz jako alternatywę"}
-                  </button>
-                )}
-              </li>
-            ))}
+            {proposals.map((proposal, idx) => {
+              const key = proposal.resultId !== null ? proposal.resultId : `no-id-${idx}`;
+              const hasIds = proposal.candidateId !== null && proposal.resultId !== null;
+              const ratingState = proposal.resultId !== null ? ratings.get(proposal.resultId) : undefined;
+              return (
+                <li key={key} className="proposal-item">
+                  <p className="proposal-text">{proposal.text}</p>
+                  <div className="proposal-rating">
+                    {!hasIds || ratingState?.status === "unavailable" ? (
+                      <span className="proposal-rating-unavailable">Ocena niedostępna</span>
+                    ) : ratingState?.status === "done" ? (
+                      <>
+                        <span className="proposal-rating-score">
+                          Twoja ocena {ratingState.userScore}/5
+                        </span>
+                        {ratingState.aiScore != null ? (
+                          <span className="proposal-rating-ai">
+                            Critic {(ratingState.aiScore as number).toLocaleString("pl-PL")}/10
+                          </span>
+                        ) : (
+                          <span className="proposal-rating-ai">Brak oceny AI</span>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        {ratingState?.status === "error" && ratingState.errorMessage && (
+                          <p className="proposal-rating-error" role="alert">
+                            {ratingState.errorMessage}
+                          </p>
+                        )}
+                        <div role="group" aria-label="Ocena puenty">
+                          {[1, 2, 3, 4, 5].map((n) => (
+                            <button
+                              key={n}
+                              type="button"
+                              className="proposal-rating-btn"
+                              aria-label={`Oceń na ${n} z 5`}
+                              onClick={() => void handleRateProposal(proposal, n)}
+                              disabled={ratingState?.status === "saving"}
+                            >
+                              {n}
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                  {savedProposalSet.has(idx) ? (
+                    <span className="proposal-saved">Zapisano</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="proposal-save-btn"
+                      onClick={() => void handleSaveProposal(idx)}
+                      disabled={savingProposalSet.has(idx)}
+                    >
+                      {savingProposalSet.has(idx) ? "Zapisywanie…" : "Zapisz jako alternatywę"}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
           </ol>
         )}
       </section>

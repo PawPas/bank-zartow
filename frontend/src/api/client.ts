@@ -378,13 +378,20 @@ export async function confirmMagicLink(token: string): Promise<void> {
   }
 }
 
+/** Data carried in a single `proposal` SSE event. */
+export interface ProposalEvent {
+  text: string;
+  candidateId: number | null;
+  resultId: string | null;
+}
+
 /**
  * Callbacks for {@link streamAlternateEndings}. Each named SSE event maps to
  * one callback; {@link onEnd} fires when the server closes the stream normally.
  */
 export interface SseCallbacks {
-  /** `event: proposal` — one per proposal text. */
-  onProposal: (text: string) => void;
+  /** `event: proposal` — one per proposal. */
+  onProposal: (proposal: ProposalEvent) => void;
   /** `event: error` — errorType ∈ timeout, limitExceeded, proposalTooLong, sourceFailed, error. */
   onSseError: (errorType: string) => void;
   /** `event: stage` — emitted at each pipeline stage transition (T-067). UI handling in T-088. */
@@ -460,8 +467,12 @@ export async function streamAlternateEndings(
     }
     if (currentEventName === "proposal") {
       try {
-        const { text } = JSON.parse(currentData) as { text: string };
-        callbacks.onProposal(text);
+        const data = JSON.parse(currentData) as { text?: string; candidateId?: number | null; resultId?: string | null };
+        callbacks.onProposal({
+          text: data.text ?? "",
+          candidateId: data.candidateId ?? null,
+          resultId: data.resultId ?? null,
+        });
       } catch {}
     } else if (currentEventName === "error") {
       try {
@@ -614,4 +625,36 @@ export async function logout(): Promise<void> {
   if (!response.ok) {
     throw new Error(`Logout failed with status ${response.status}`);
   }
+}
+
+/**
+ * Records the owner's rating for a specific candidate occurrence.
+ * Reveals the AI composite score for that occurrence on success.
+ *
+ * Throws {@link UnauthorizedError} on 401, {@link NotFoundError} on 404,
+ * and a plain `Error` with a Polish message on 422 (invalid score).
+ */
+export async function rateCandidate(
+  jokeId: number,
+  candidateId: number,
+  resultId: string,
+  score: number,
+): Promise<{ candidateId: number; resultId: string; userScore: number; aiScore: number | null }> {
+  const response = await fetch(
+    `${baseUrl}/api/jokes/${jokeId}/candidates/${candidateId}/rating`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        ...csrfHeaders(),
+      },
+      body: JSON.stringify({ score, resultId }),
+    },
+  );
+  if (response.status === 401) throw new UnauthorizedError();
+  if (response.status === 404) throw new NotFoundError();
+  if (response.status === 422) throw new Error("Nieprawidłowa ocena. Spróbuj ponownie.");
+  if (!response.ok) throw new Error(`Rating failed with status ${response.status}`);
+  return (await response.json()) as { candidateId: number; resultId: string; userScore: number; aiScore: number | null };
 }
