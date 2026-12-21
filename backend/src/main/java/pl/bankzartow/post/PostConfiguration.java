@@ -188,6 +188,7 @@ public class PostConfiguration {
         wideRoles.add("critic");
         wideRoles.add("doctor");
         if (pipelineProperties.analyzerEnabled()) wideRoles.add("analyzer");
+        if (pipelineProperties.rankerEnabled()) wideRoles.add("ranker");
 
         java.util.Map<String, RoleLlmProperties.RoleConfig> roleConfigs = roleLlmProperties.roles();
         for (String roleName : wideRoles) {
@@ -211,6 +212,9 @@ public class PostConfiguration {
         LlmPort analyzerPort = portFactory.createFor(analyzerConfig, apiKey);
         LlmPort criticPort = portFactory.createFor(roleConfigs.get("critic"), apiKey);
         LlmPort doctorPort = portFactory.createFor(roleConfigs.get("doctor"), apiKey);
+        LlmPort rankerPort = pipelineProperties.rankerEnabled()
+                ? portFactory.createFor(roleConfigs.get("ranker"), apiKey)
+                : null;
 
         List<WritersRoomService.AuthorSlot> slots = new ArrayList<>();
         for (WritersRoomProperties.WriterConfig wc : writerConfigs) {
@@ -236,6 +240,10 @@ public class PostConfiguration {
                 alternateEndingsProperties.maxCount(),
                 pipelineProperties.maxPerMechanism(),
                 pipelineProperties.maxPerFirstWord(),
+                rankerPort,
+                pipelineProperties.rankerEnabled(),
+                pipelineProperties.rankerTopSize(),
+                pipelineProperties.rankerPoolSize(),
                 promptLoader);
     }
 

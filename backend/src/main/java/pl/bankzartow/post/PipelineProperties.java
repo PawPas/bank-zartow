@@ -24,7 +24,10 @@ public record PipelineProperties(
         @DefaultValue("true") boolean doctorEnabled,
         @DefaultValue("classic") String mode,
         @DefaultValue("1") int maxPerMechanism,
-        @DefaultValue("2") int maxPerFirstWord) {
+        @DefaultValue("2") int maxPerFirstWord,
+        @DefaultValue("true") boolean rankerEnabled,
+        @DefaultValue("10") int rankerTopSize,
+        @DefaultValue("48") int rankerPoolSize) {
 
     public PipelineProperties {
         if (maxPerMechanism <= 0) {
@@ -34,6 +37,14 @@ public record PipelineProperties(
         if (maxPerFirstWord <= 0) {
             throw new IllegalArgumentException(
                     "app.post.pipeline.max-per-first-word must be positive, was " + maxPerFirstWord);
+        }
+        if (rankerTopSize <= 0) {
+            throw new IllegalArgumentException(
+                    "app.post.pipeline.ranker-top-size must be positive, was " + rankerTopSize);
+        }
+        if (rankerPoolSize <= 0) {
+            throw new IllegalArgumentException(
+                    "app.post.pipeline.ranker-pool-size must be positive, was " + rankerPoolSize);
         }
     }
 }
