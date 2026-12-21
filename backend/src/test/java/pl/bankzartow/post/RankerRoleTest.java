@@ -228,7 +228,7 @@ class RankerRoleTest {
     }
 
     @Test
-    void rank_llmPortErrorReturnsEmptyList() {
+    void rank_llmPortErrorPropagatesException() {
         when(client.call(any(), any(), any(), any(), anyInt(), any()))
                 .thenReturn(Mono.error(new LlmPort.LlmCallException("timeout")));
 
@@ -236,8 +236,8 @@ class RankerRoleTest {
                 List.of(new WriterRole.WriterProposal("x", "text", "ABSURD", 8),
                         new WriterRole.WriterProposal("y", "text2", "GRA_SLOW", 8)),
                 5))
-                .consumeNextWith(ids -> assertThat(ids).isEmpty())
-                .verifyComplete();
+                .expectError(LlmPort.LlmCallException.class)
+                .verify();
     }
 
     @Test

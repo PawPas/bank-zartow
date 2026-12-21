@@ -487,8 +487,8 @@ class WidePipelineOrchestratorRankerTest {
     void applyRankerScores_rankedCandidatesGetHigherScoreThanComposite() {
         AlternateEnding endingA = new AlternateEnding("A", 9.0);
         AlternateEnding endingB = new AlternateEnding("B", 2.0);
-        WidePipelineOrchestrator.ScoredCandidate a = new WidePipelineOrchestrator.ScoredCandidate(9.0, endingA, "ABSURD");
-        WidePipelineOrchestrator.ScoredCandidate b = new WidePipelineOrchestrator.ScoredCandidate(2.0, endingB, "GRA_SLOW");
+        WidePipelineOrchestrator.ScoredCandidate a = new WidePipelineOrchestrator.ScoredCandidate(9.0, endingA, "ABSURD", 0);
+        WidePipelineOrchestrator.ScoredCandidate b = new WidePipelineOrchestrator.ScoredCandidate(2.0, endingB, "GRA_SLOW", 0);
 
         List<WidePipelineOrchestrator.ScoredCandidate> all = List.of(a, b);
         List<WidePipelineOrchestrator.ScoredCandidate> pool = new ArrayList<>(all);
@@ -513,7 +513,7 @@ class WidePipelineOrchestratorRankerTest {
     @Test
     void applyRankerScores_unknownIdIgnored() {
         AlternateEnding ending = new AlternateEnding("A", 9.0);
-        WidePipelineOrchestrator.ScoredCandidate a = new WidePipelineOrchestrator.ScoredCandidate(9.0, ending, "ABSURD");
+        WidePipelineOrchestrator.ScoredCandidate a = new WidePipelineOrchestrator.ScoredCandidate(9.0, ending, "ABSURD", 0);
 
         List<WidePipelineOrchestrator.ScoredCandidate> all = List.of(a);
         List<WidePipelineOrchestrator.ScoredCandidate> pool = new ArrayList<>(all);
@@ -530,8 +530,8 @@ class WidePipelineOrchestratorRankerTest {
     void applyRankerScores_duplicateIdCountsFirstOccurrence() {
         AlternateEnding endingA = new AlternateEnding("A", 9.0);
         AlternateEnding endingB = new AlternateEnding("B", 2.0);
-        WidePipelineOrchestrator.ScoredCandidate a = new WidePipelineOrchestrator.ScoredCandidate(9.0, endingA, "ABSURD");
-        WidePipelineOrchestrator.ScoredCandidate b = new WidePipelineOrchestrator.ScoredCandidate(2.0, endingB, "GRA_SLOW");
+        WidePipelineOrchestrator.ScoredCandidate a = new WidePipelineOrchestrator.ScoredCandidate(9.0, endingA, "ABSURD", 0);
+        WidePipelineOrchestrator.ScoredCandidate b = new WidePipelineOrchestrator.ScoredCandidate(2.0, endingB, "GRA_SLOW", 0);
 
         List<WidePipelineOrchestrator.ScoredCandidate> all = List.of(a, b);
         List<WidePipelineOrchestrator.ScoredCandidate> pool = new ArrayList<>(all);
@@ -544,5 +544,415 @@ class WidePipelineOrchestratorRankerTest {
                 .filter(c -> c.ending().text().equals("A")).findFirst().orElseThrow();
         // A should have score 1000 (first position), not 998 (third position)
         assertThat(resultA.composite()).isEqualTo(1000.0);
+    }
+
+    // ---- T-112: REVISE candidate and Doctor version both appear in pool ----
+
+    @Test
+    void reviseCandidate_originalAndDoctorVersionBothInPool() {
+        // Critic: id "1" REVISE, id "2" ACCEPT; Doctor: revises id "1"; Critic2: accepts revised version
+        // Expected: ranker receives both "Puenta A oryginal" (REVISE original) AND "Puenta A poprawiona" (Doctor)
+        WidePipelineOrchestrator orch = new WidePipelineOrchestrator(
+                analyzerClient, writersRoom, candidateRepository, candidateFilter,
+                generationCandidateService, criticClient, doctorClient,
+                false, true, true, MAX_COUNT, 2, Integer.MAX_VALUE,
+                rankerClient, true, 10, 48, promptLoader);
+
+        List<GenerationCandidate> candidates = List.of(
+                mockCandidate(1L, "Puenta A oryginal", "ABSURD"),
+                mockCandidate(2L, "Puenta B", "GRA_SLOW"));
+        stubWritersRoom(candidates, new FilterResult(
+                candidates.stream().map(c -> new FilteredCandidate(c, null)).toList()));
+
+        when(criticClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> {
+                    String prompt = inv.getArgument(3);
+                    if (prompt.contains("ID: 1\n") && !prompt.contains("::")) {
+                        return Mono.just("{\"reviews\":["
+                                + "{\"id\":\"1\",\"scores\":{\"potencjal_komediowy\":5,\"zaskoczenie\":5,"
+                                + "\"spojnosc\":5,\"oryginalnosc\":5,\"naturalnosc\":5,\"rytm\":5},"
+                                + "\"composite\":5.0,\"justification\":\"ok\",\"strongest\":\"s\","
+                                + "\"weaknesses\":\"w\",\"suggestions\":\"s\",\"decision\":\"REVISE\"},"
+                                + "{\"id\":\"2\",\"scores\":{\"potencjal_komediowy\":8,\"zaskoczenie\":8,"
+                                + "\"spojnosc\":8,\"oryginalnosc\":8,\"naturalnosc\":8,\"rytm\":8},"
+                                + "\"composite\":8.0,\"justification\":\"ok\",\"strongest\":\"s\","
+                                + "\"weaknesses\":\"w\",\"suggestions\":\"s\",\"decision\":\"ACCEPT\"}"
+                                + "]}");
+                    }
+                    // Critic2 accepts the revised version
+                    String userPrompt = inv.getArgument(3);
+                    return Mono.just(acceptAllJson(userPrompt));
+                });
+
+        when(doctorClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenReturn(Mono.just("{\"results\":[{\"id\":\"1\",\"status\":\"OK\","
+                        + "\"versions\":[{\"variant\":\"A\",\"text\":\"Puenta A poprawiona\"}]}]}"));
+
+        List<String> rankerSawTexts = new ArrayList<>();
+        when(rankerClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> {
+                    String userMsg = inv.getArgument(3);
+                    for (String line : userMsg.split("\n")) {
+                        if (line.startsWith("p") && line.contains(":")) {
+                            rankerSawTexts.add(line);
+                        }
+                    }
+                    return Mono.just("{\"ranking\":[]}");
+                });
+
+        StepVerifier.create(orch.generate(REQUEST)
+                        .filter(e -> e instanceof GenerationEvent.EndingProposed))
+                .expectNextCount(MAX_COUNT)
+                .verifyComplete();
+
+        // Ranker must see both the REVISE original AND the Doctor version
+        boolean sawOriginal = rankerSawTexts.stream().anyMatch(l -> l.contains("Puenta A oryginal"));
+        boolean sawDoctor = rankerSawTexts.stream().anyMatch(l -> l.contains("Puenta A poprawiona"));
+        assertThat(sawOriginal).as("REVISE original in ranker pool").isTrue();
+        assertThat(sawDoctor).as("Doctor version in ranker pool").isTrue();
+    }
+
+    // ---- T-112: REJECT candidate excluded from pool ----
+
+    @Test
+    void rejectCandidate_excludedFromRankerAndFinalOutput() {
+        WidePipelineOrchestrator orch = orchestratorWithRanker(true, 10, 48);
+
+        List<GenerationCandidate> candidates = List.of(
+                mockCandidate(1L, "Puenta Odrzucona", "ABSURD"),
+                mockCandidate(2L, "Puenta Zaakceptowana", "GRA_SLOW"));
+        stubWritersRoom(candidates, new FilterResult(
+                candidates.stream().map(c -> new FilteredCandidate(c, null)).toList()));
+
+        when(criticClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenReturn(Mono.just("{\"reviews\":["
+                        + "{\"id\":\"1\",\"scores\":{\"potencjal_komediowy\":2,\"zaskoczenie\":2,"
+                        + "\"spojnosc\":2,\"oryginalnosc\":2,\"naturalnosc\":2,\"rytm\":2},"
+                        + "\"composite\":2.0,\"justification\":\"zle\",\"strongest\":\"s\","
+                        + "\"weaknesses\":\"w\",\"suggestions\":\"s\",\"decision\":\"REJECT\"},"
+                        + "{\"id\":\"2\",\"scores\":{\"potencjal_komediowy\":8,\"zaskoczenie\":8,"
+                        + "\"spojnosc\":8,\"oryginalnosc\":8,\"naturalnosc\":8,\"rytm\":8},"
+                        + "\"composite\":8.0,\"justification\":\"ok\",\"strongest\":\"s\","
+                        + "\"weaknesses\":\"w\",\"suggestions\":\"s\",\"decision\":\"ACCEPT\"}"
+                        + "]}"));
+
+        List<String> resultTexts = new ArrayList<>();
+        StepVerifier.create(orch.generate(REQUEST)
+                        .filter(e -> e instanceof GenerationEvent.EndingProposed)
+                        .cast(GenerationEvent.EndingProposed.class)
+                        .map(e -> e.ending().text())
+                        .doOnNext(resultTexts::add))
+                .expectNextCount(1)
+                .verifyComplete();
+
+        // Only 1 candidate survives REJECT → ranker is skipped (single candidate)
+        assertThat(resultTexts).doesNotContain("Puenta Odrzucona");
+        assertThat(resultTexts).contains("Puenta Zaakceptowana");
+        verify(rankerClient, never()).call(any(), any(), any(), any(), anyInt(), any());
+    }
+
+    // ---- T-112: failed Critic batch candidates included in ranker pool ----
+
+    @Test
+    void failedCriticBatch_candidatesIncludedInRankerPool() {
+        // 20 candidates: batch 1 (ids 1-10) fails, batch 2 (ids 11-20) ACCEPT
+        // After T-112, batch-1 candidates (no review) should appear in ranker pool
+        WidePipelineOrchestrator orch = orchestratorWithRanker(true, 10, 48);
+
+        List<GenerationCandidate> candidates = new ArrayList<>();
+        for (int i = 1; i <= 20; i++) {
+            candidates.add(mockCandidate((long) i, "Puenta " + i, i <= 10 ? "ABSURD" : "GRA_SLOW"));
+        }
+        stubWritersRoom(candidates, new FilterResult(
+                candidates.stream().map(c -> new FilteredCandidate(c, null)).toList()));
+
+        when(criticClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> {
+                    String prompt = inv.getArgument(3);
+                    if (prompt.contains("ID: 1\n")) {
+                        return Mono.error(new LlmPort.LlmCallException("Critic batch 1 failed"));
+                    }
+                    return Mono.just(acceptAllJson(prompt));
+                });
+
+        List<String> rankerSawTexts = new ArrayList<>();
+        when(rankerClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> {
+                    String userMsg = inv.getArgument(3);
+                    for (String line : userMsg.split("\n")) {
+                        if (line.startsWith("p") && line.contains(":")) rankerSawTexts.add(line);
+                    }
+                    return Mono.just("{\"ranking\":[]}");
+                });
+
+        StepVerifier.create(orch.generate(REQUEST)
+                        .filter(e -> e instanceof GenerationEvent.EndingProposed))
+                .expectNextCount(MAX_COUNT)
+                .verifyComplete();
+
+        // Candidates from failed batch (Puenta 1..10) must appear in ranker pool
+        boolean sawNoReview = rankerSawTexts.stream().anyMatch(l -> {
+            for (int i = 1; i <= 10; i++) {
+                if (l.contains("Puenta " + i)) return true;
+            }
+            return false;
+        });
+        assertThat(sawNoReview).as("no-review candidates from failed batch in ranker pool").isTrue();
+    }
+
+    // ---- T-112: critic-disabled routes through ranker ----
+
+    @Test
+    void criticDisabled_wholePoolSentToRanker() {
+        WidePipelineOrchestrator orch = new WidePipelineOrchestrator(
+                analyzerClient, writersRoom, candidateRepository, candidateFilter,
+                generationCandidateService, criticClient, doctorClient,
+                false, false, false, MAX_COUNT, 2, Integer.MAX_VALUE,
+                rankerClient, true, 10, 48, promptLoader);
+
+        List<GenerationCandidate> candidates = List.of(
+                mockCandidate(1L, "Puenta A", "ABSURD"),
+                mockCandidate(2L, "Puenta B", "GRA_SLOW"),
+                mockCandidate(3L, "Puenta C", "ODWROCENIE"));
+        stubWritersRoom(candidates, new FilterResult(
+                candidates.stream().map(c -> new FilteredCandidate(c, null)).toList()));
+
+        List<String> rankerSawTexts = new ArrayList<>();
+        when(rankerClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> {
+                    String userMsg = inv.getArgument(3);
+                    for (String line : userMsg.split("\n")) {
+                        if (line.startsWith("p") && line.contains(":")) rankerSawTexts.add(line);
+                    }
+                    // Ranker picks Puenta C first
+                    String pIdForC = null;
+                    for (String line : userMsg.split("\n")) {
+                        if (line.contains("Puenta C") && line.startsWith("p")) {
+                            pIdForC = line.split(":")[0].trim();
+                        }
+                    }
+                    return Mono.just("{\"ranking\":[\"" + pIdForC + "\"]}");
+                });
+
+        List<String> resultTexts = new ArrayList<>();
+        StepVerifier.create(orch.generate(REQUEST)
+                        .filter(e -> e instanceof GenerationEvent.EndingProposed)
+                        .cast(GenerationEvent.EndingProposed.class)
+                        .map(e -> e.ending().text())
+                        .doOnNext(resultTexts::add))
+                .expectNextCount(MAX_COUNT)
+                .verifyComplete();
+
+        // All 3 candidates sent to ranker
+        assertThat(rankerSawTexts).hasSize(3);
+        // Puenta C ranked first by ranker
+        assertThat(resultTexts.get(0)).isEqualTo("Puenta C");
+        // Critic was not called
+        verify(criticClient, never()).call(any(), any(), any(), any(), anyInt(), any());
+    }
+
+    // ---- T-112: pool trimming with tier priority ----
+
+    @Test
+    void poolTrimming_noReviewAndReviseOriginalDropFirst() {
+        // poolSize=2, 4 candidates: 1 ACCEPT (tier0, composite 8), 1 REVISE-original (tier1, composite 7),
+        // 1 no-review (tier2, composite 0), 1 more ACCEPT (tier0, composite 6)
+        // After trimming to 2: should keep both ACCEPT (tier0) candidates
+        int poolSize = 2;
+        WidePipelineOrchestrator orch = new WidePipelineOrchestrator(
+                analyzerClient, writersRoom, candidateRepository, candidateFilter,
+                generationCandidateService, criticClient, doctorClient,
+                false, true, false, MAX_COUNT, 2, Integer.MAX_VALUE,
+                rankerClient, true, 10, poolSize, promptLoader);
+
+        // 2 candidates: id=1 will ACCEPT (composite 8), id=2 will fail (no-review)
+        // We use 2 candidates + pool=2 so no trimming actually happens
+        // Let's use 4 candidates with batching:
+        // ids 1,2 ACCEPT (scores 8,6), id 3 REVISE, id 4 fails (no-review)
+        List<GenerationCandidate> candidates = List.of(
+                mockCandidate(1L, "ACCEPT-High", "ABSURD"),
+                mockCandidate(2L, "ACCEPT-Low", "GRA_SLOW"),
+                mockCandidate(3L, "REVISE-Original", "ODWROCENIE"),
+                mockCandidate(4L, "NoReview", "ANTYKLIMAKS"));
+        stubWritersRoom(candidates, new FilterResult(
+                candidates.stream().map(c -> new FilteredCandidate(c, null)).toList()));
+
+        // Batch 1 (ids 1-3 since batchSize=10 fits all): ACCEPT, ACCEPT, REVISE
+        // But we also need id 4 to have no-review: make it a failed batch
+        // Actually all 4 fit in one batch → need to fake no-review differently
+        // → give id=4 no entry in critic response (omit it from JSON)
+        when(criticClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenReturn(Mono.just("{\"reviews\":["
+                        + "{\"id\":\"1\",\"scores\":{\"potencjal_komediowy\":8,\"zaskoczenie\":8,\"spojnosc\":8,"
+                        + "\"oryginalnosc\":8,\"naturalnosc\":8,\"rytm\":8},"
+                        + "\"composite\":8.0,\"justification\":\"ok\",\"strongest\":\"s\","
+                        + "\"weaknesses\":\"w\",\"suggestions\":\"s\",\"decision\":\"ACCEPT\"},"
+                        + "{\"id\":\"2\",\"scores\":{\"potencjal_komediowy\":6,\"zaskoczenie\":6,\"spojnosc\":6,"
+                        + "\"oryginalnosc\":6,\"naturalnosc\":6,\"rytm\":6},"
+                        + "\"composite\":6.0,\"justification\":\"ok\",\"strongest\":\"s\","
+                        + "\"weaknesses\":\"w\",\"suggestions\":\"s\",\"decision\":\"ACCEPT\"},"
+                        + "{\"id\":\"3\",\"scores\":{\"potencjal_komediowy\":7,\"zaskoczenie\":7,\"spojnosc\":7,"
+                        + "\"oryginalnosc\":7,\"naturalnosc\":7,\"rytm\":7},"
+                        + "\"composite\":7.0,\"justification\":\"ok\",\"strongest\":\"s\","
+                        + "\"weaknesses\":\"w\",\"suggestions\":\"s\",\"decision\":\"REVISE\"}"
+                        // id=4 intentionally omitted → no-review
+                        + "]}"));
+
+        List<String> rankerSawTexts = new ArrayList<>();
+        when(rankerClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> {
+                    String userMsg = inv.getArgument(3);
+                    for (String line : userMsg.split("\n")) {
+                        if (line.startsWith("p") && line.contains(":")) rankerSawTexts.add(line);
+                    }
+                    return Mono.just("{\"ranking\":[]}");
+                });
+
+        StepVerifier.create(orch.generate(REQUEST)
+                        .filter(e -> e instanceof GenerationEvent.EndingProposed))
+                .expectNextCount(MAX_COUNT)
+                .verifyComplete();
+
+        // poolSize=2: tier0 ACCEPT-High and ACCEPT-Low survive; REVISE-Original (tier1) and
+        // NoReview (tier2) are dropped
+        assertThat(rankerSawTexts).hasSize(2);
+        assertThat(rankerSawTexts.stream().anyMatch(l -> l.contains("ACCEPT-High"))).isTrue();
+        assertThat(rankerSawTexts.stream().anyMatch(l -> l.contains("ACCEPT-Low"))).isTrue();
+        assertThat(rankerSawTexts.stream().anyMatch(l -> l.contains("REVISE-Original"))).isFalse();
+        assertThat(rankerSawTexts.stream().anyMatch(l -> l.contains("NoReview"))).isFalse();
+    }
+
+    // ---- T-112: RankerExecutionOutcome values ----
+
+    @Test
+    void rankerDisabled_outcomeIsSkipped() {
+        WidePipelineOrchestrator orch = orchestratorWithRanker(false, 10, 48);
+
+        List<GenerationCandidate> candidates = List.of(
+                mockCandidate(1L, "Puenta A", "ABSURD"),
+                mockCandidate(2L, "Puenta B", "GRA_SLOW"));
+        stubWritersRoom(candidates, new FilterResult(
+                candidates.stream().map(c -> new FilteredCandidate(c, null)).toList()));
+
+        when(criticClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> Mono.just(acceptAllJson((String) inv.getArgument(3))));
+
+        List<GenerationEvent.SelectionMetadata> metadata = new ArrayList<>();
+        StepVerifier.create(orch.generate(REQUEST)
+                        .doOnNext(e -> { if (e instanceof GenerationEvent.SelectionMetadata sm) metadata.add(sm); }))
+                .thenConsumeWhile(ignored -> true)
+                .verifyComplete();
+
+        assertThat(metadata).hasSize(1);
+        assertThat(metadata.get(0).rankerOutcome()).isEqualTo("SKIPPED");
+    }
+
+    @Test
+    void rankerApplied_outcomeIsApplied() {
+        WidePipelineOrchestrator orch = orchestratorWithRanker(true, 10, 48);
+
+        List<GenerationCandidate> candidates = List.of(
+                mockCandidate(1L, "Puenta A", "ABSURD"),
+                mockCandidate(2L, "Puenta B", "GRA_SLOW"));
+        stubWritersRoom(candidates, new FilterResult(
+                candidates.stream().map(c -> new FilteredCandidate(c, null)).toList()));
+
+        when(criticClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> Mono.just(acceptAllJson((String) inv.getArgument(3))));
+
+        when(rankerClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> {
+                    String userMsg = inv.getArgument(3);
+                    String pId = null;
+                    for (String line : userMsg.split("\n")) {
+                        if (line.startsWith("p") && line.contains(":")) { pId = line.split(":")[0].trim(); break; }
+                    }
+                    return Mono.just("{\"ranking\":[\"" + pId + "\"]}");
+                });
+
+        List<GenerationEvent.SelectionMetadata> metadata = new ArrayList<>();
+        StepVerifier.create(orch.generate(REQUEST)
+                        .doOnNext(e -> { if (e instanceof GenerationEvent.SelectionMetadata sm) metadata.add(sm); }))
+                .thenConsumeWhile(ignored -> true)
+                .verifyComplete();
+
+        assertThat(metadata).hasSize(1);
+        assertThat(metadata.get(0).rankerOutcome()).isEqualTo("APPLIED");
+        assertThat(metadata.get(0).rankerPoolCount()).isEqualTo(2);
+    }
+
+    @Test
+    void rankerTransportError_outcomeIsFallbackError() {
+        WidePipelineOrchestrator orch = orchestratorWithRanker(true, 10, 48);
+
+        List<GenerationCandidate> candidates = List.of(
+                mockCandidate(1L, "Puenta A", "ABSURD"),
+                mockCandidate(2L, "Puenta B", "GRA_SLOW"));
+        stubWritersRoom(candidates, new FilterResult(
+                candidates.stream().map(c -> new FilteredCandidate(c, null)).toList()));
+
+        when(criticClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> Mono.just(acceptAllJson((String) inv.getArgument(3))));
+
+        when(rankerClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenReturn(Mono.error(new LlmPort.LlmCallException("Ranker timed out")));
+
+        List<GenerationEvent.SelectionMetadata> metadata = new ArrayList<>();
+        StepVerifier.create(orch.generate(REQUEST)
+                        .doOnNext(e -> { if (e instanceof GenerationEvent.SelectionMetadata sm) metadata.add(sm); }))
+                .thenConsumeWhile(ignored -> true)
+                .verifyComplete();
+
+        assertThat(metadata).hasSize(1);
+        assertThat(metadata.get(0).rankerOutcome()).isEqualTo("FALLBACK_ERROR");
+        assertThat(metadata.get(0).rankerPoolCount()).isEqualTo(2);
+    }
+
+    @Test
+    void rankerEmptyResponse_outcomeIsFallbackEmpty() {
+        WidePipelineOrchestrator orch = orchestratorWithRanker(true, 10, 48);
+
+        List<GenerationCandidate> candidates = List.of(
+                mockCandidate(1L, "Puenta A", "ABSURD"),
+                mockCandidate(2L, "Puenta B", "GRA_SLOW"));
+        stubWritersRoom(candidates, new FilterResult(
+                candidates.stream().map(c -> new FilteredCandidate(c, null)).toList()));
+
+        when(criticClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> Mono.just(acceptAllJson((String) inv.getArgument(3))));
+
+        when(rankerClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenReturn(Mono.just("{\"ranking\":[]}"));
+
+        List<GenerationEvent.SelectionMetadata> metadata = new ArrayList<>();
+        StepVerifier.create(orch.generate(REQUEST)
+                        .doOnNext(e -> { if (e instanceof GenerationEvent.SelectionMetadata sm) metadata.add(sm); }))
+                .thenConsumeWhile(ignored -> true)
+                .verifyComplete();
+
+        assertThat(metadata).hasSize(1);
+        assertThat(metadata.get(0).rankerOutcome()).isEqualTo("FALLBACK_EMPTY");
+    }
+
+    @Test
+    void singleCandidate_outcomeIsSkipped() {
+        WidePipelineOrchestrator orch = orchestratorWithRanker(true, 10, 48);
+
+        List<GenerationCandidate> candidates = List.of(mockCandidate(1L, "Puenta A", "ABSURD"));
+        stubWritersRoom(candidates, new FilterResult(
+                candidates.stream().map(c -> new FilteredCandidate(c, null)).toList()));
+
+        when(criticClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> Mono.just(acceptAllJson((String) inv.getArgument(3))));
+
+        List<GenerationEvent.SelectionMetadata> metadata = new ArrayList<>();
+        StepVerifier.create(orch.generate(REQUEST)
+                        .doOnNext(e -> { if (e instanceof GenerationEvent.SelectionMetadata sm) metadata.add(sm); }))
+                .thenConsumeWhile(ignored -> true)
+                .verifyComplete();
+
+        assertThat(metadata).hasSize(1);
+        assertThat(metadata.get(0).rankerOutcome()).isEqualTo("SKIPPED");
+        verify(rankerClient, never()).call(any(), any(), any(), any(), anyInt(), any());
     }
 }

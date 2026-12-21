@@ -15,7 +15,7 @@ class WidePipelineOrchestratorApplyMechanismLimitTest {
 
     private static WidePipelineOrchestrator.ScoredCandidate sc(double composite, String mechanism) {
         return new WidePipelineOrchestrator.ScoredCandidate(
-                composite, new AlternateEnding("text-" + mechanism + "-" + composite), mechanism);
+                composite, new AlternateEnding("text-" + mechanism + "-" + composite), mechanism, 0);
     }
 
     // ---- limit works: ≥5 mechanisms, maxCount=5, maxPerMechanism=1 → 5 different mechanisms ----
@@ -123,7 +123,7 @@ class WidePipelineOrchestratorApplyMechanismLimitTest {
                                                                     String mechanism,
                                                                     String text) {
         return new WidePipelineOrchestrator.ScoredCandidate(
-                composite, new AlternateEnding(text), mechanism);
+                composite, new AlternateEnding(text), mechanism, 0);
     }
 
     @Test

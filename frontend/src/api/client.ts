@@ -396,6 +396,11 @@ export interface SseCallbacks {
   onSseError: (errorType: string) => void;
   /** `event: stage` — emitted at each pipeline stage transition (T-067). UI handling in T-088. */
   onStage?: (stageName: string) => void;
+  /**
+   * `event: done` — emitted just before the server closes the stream normally.
+   * `rankerOutcome` ∈ APPLIED, FALLBACK_ERROR, FALLBACK_EMPTY, SKIPPED, or null/empty in classic mode.
+   */
+  onDone?: (rankerOutcome: string | null) => void;
   /** Stream closed normally by the server (no reconnect). */
   onEnd: () => void;
 }
@@ -483,6 +488,11 @@ export async function streamAlternateEndings(
       try {
         const { stageName } = JSON.parse(currentData) as { stageName: string };
         callbacks.onStage?.(stageName);
+      } catch {}
+    } else if (currentEventName === "done") {
+      try {
+        const { rankerOutcome } = JSON.parse(currentData) as { rankerOutcome?: string };
+        callbacks.onDone?.(rankerOutcome && rankerOutcome !== "" ? rankerOutcome : null);
       } catch {}
     }
     currentEventName = "";

@@ -29,8 +29,16 @@ public sealed interface GenerationEvent {
 
     /**
      * Emitted by {@link WidePipelineOrchestrator} once after the final selection is complete,
-     * carrying mechanism-diversity telemetry. Never forwarded to SSE clients.
+     * carrying mechanism-diversity and ranker telemetry. Never forwarded to SSE clients directly;
+     * the rankerOutcome is forwarded via {@link GenerationCompleted}.
      */
-    record SelectionMetadata(int relaxedLimitCount, String returnedMechanisms)
+    record SelectionMetadata(int relaxedLimitCount, String returnedMechanisms,
+                              String rankerOutcome, int rankerPoolCount)
             implements GenerationEvent {}
+
+    /**
+     * Emitted at stream end (before the stream closes) carrying the ranker execution outcome.
+     * Forwarded to SSE clients as {@code event: done}.
+     */
+    record GenerationCompleted(String rankerOutcome) implements GenerationEvent {}
 }

@@ -138,7 +138,7 @@ class LlmBudgetGuardIT {
             while ((event = stream.poll(Duration.ofSeconds(5))) != null) {
                 assertThat(event.name())
                         .as("previous-month rows must not trigger budget exceeded")
-                        .isIn("proposal", "stage");
+                        .isIn("proposal", "stage", "done");
                 if ("proposal".equals(event.name())) {
                     proposalCount++;
                 }
@@ -159,7 +159,7 @@ class LlmBudgetGuardIT {
         try (SseStream stream = client.openStream(joke.getId(), generationId)) {
             SseEvent event;
             while ((event = stream.poll(Duration.ofSeconds(5))) != null) {
-                assertThat(event.name()).isIn("proposal", "stage");
+                assertThat(event.name()).isIn("proposal", "stage", "done");
                 if ("proposal".equals(event.name())) {
                     proposalCount++;
                 }

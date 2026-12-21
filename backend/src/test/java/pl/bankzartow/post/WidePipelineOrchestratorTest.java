@@ -235,7 +235,7 @@ class WidePipelineOrchestratorTest {
                         .cast(GenerationEvent.EndingProposed.class)
                         .map(e -> e.ending().text())
                         .doOnNext(texts::add))
-                .expectNextCount(2)
+                .expectNextCount(3) // T-112: REVISE original also in pool now (tier 1)
                 .verifyComplete();
 
         assertThat(metadataEvents).hasSize(1);

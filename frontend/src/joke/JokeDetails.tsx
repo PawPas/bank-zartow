@@ -194,6 +194,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [currentStage, setCurrentStage] = useState<string | null>(null);
+  const [rankerOutcome, setRankerOutcome] = useState<string | null>(null);
   const streamAbort = useRef<AbortController | null>(null);
   const streamEpoch = useRef(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -230,6 +231,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     setFetchingAllCandidates(false);
     setShowAllCandidates(false);
     setCurrentStage(null);
+    setRankerOutcome(null);
 
     const savedGenId = sessionStorage.getItem(sessionStorageKey(jokeId));
     if (savedGenId !== null) {
@@ -282,6 +284,10 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
           onStage(stageName) {
             if (!mounted.current || streamEpoch.current !== epoch) return;
             setCurrentStage(stageName);
+          },
+          onDone(outcome) {
+            if (!mounted.current || streamEpoch.current !== epoch) return;
+            setRankerOutcome(outcome);
           },
           onSseError(errorType) {
             if (!mounted.current || streamEpoch.current !== epoch) return;
@@ -347,6 +353,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     setFetchingAllCandidates(false);
     setShowAllCandidates(false);
     setCurrentStage(null);
+    setRankerOutcome(null);
   }
 
   const load = useCallback(async () => {
@@ -421,6 +428,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     setFetchingAllCandidates(false);
     setShowAllCandidates(false);
     setCurrentStage(null);
+    setRankerOutcome(null);
     timerRef.current = setInterval(() => {
       setElapsedSeconds((s) => s + 1);
     }, 1000);
@@ -996,6 +1004,12 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
         {streamError !== null && (
           <p className="ai-error" role="alert">
             {streamError}
+          </p>
+        )}
+
+        {proposals.length > 0 && (rankerOutcome === "FALLBACK_ERROR" || rankerOutcome === "FALLBACK_EMPTY") && (
+          <p className="ranker-fallback-info" role="status">
+            Ranker nie zadziałał — kolejność pochodzi z ocen Critica.
           </p>
         )}
 

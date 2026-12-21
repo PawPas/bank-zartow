@@ -135,7 +135,7 @@ class AlternateEndingsStreamHeartbeatIT {
                 .as("stream must have produced at least one event")
                 .isNotEmpty();
         assertThat(events.get(events.size() - 1).name())
-                .as("last SSE event must be the proposal, not a heartbeat comment (name=null)")
-                .isEqualTo("proposal");
+                .as("last SSE event must be a named event (proposal or done), not a heartbeat comment (name=null)")
+                .isIn("proposal", "done");
     }
 }
