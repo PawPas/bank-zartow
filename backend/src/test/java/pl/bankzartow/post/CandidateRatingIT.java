@@ -117,7 +117,7 @@ class CandidateRatingIT {
         JokeCandidate candidate = candidateWriteService.saveOrFind(
                 owner, joke.getId(), intro, punchline, genId, "mock", "v1");
         GenerationResult result = generationResultService.save(
-                genId, 0, candidate.getId(), owner, "classic", null, null, aiScore);
+                genId, 0, candidate.getId(), owner, "classic", null, null, aiScore, null, null);
         return new ScenarioData(joke.getId(), candidate.getId(), result.getId(), aiScore);
     }
 

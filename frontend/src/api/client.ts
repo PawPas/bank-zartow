@@ -645,6 +645,8 @@ export interface GenerationCandidateItem {
   rejectionStage: string | null;
   rejectionReason: string | null;
   aiScore: number | null;
+  rankerScore: number | null;
+  rankerPosition: number | null;
 }
 
 /**
@@ -679,7 +681,7 @@ export async function rateCandidate(
   candidateId: number,
   resultId: string,
   score: number,
-): Promise<{ candidateId: number; resultId: string; userScore: number; aiScore: number | null }> {
+): Promise<{ candidateId: number; resultId: string; userScore: number; aiScore: number | null; rankerScore: number | null; rankerPosition: number | null }> {
   const response = await fetch(
     `${baseUrl}/api/jokes/${jokeId}/candidates/${candidateId}/rating`,
     {
@@ -696,5 +698,5 @@ export async function rateCandidate(
   if (response.status === 404) throw new NotFoundError();
   if (response.status === 422) throw new Error("Nieprawidłowa ocena. Spróbuj ponownie.");
   if (!response.ok) throw new Error(`Rating failed with status ${response.status}`);
-  return (await response.json()) as { candidateId: number; resultId: string; userScore: number; aiScore: number | null };
+  return (await response.json()) as { candidateId: number; resultId: string; userScore: number; aiScore: number | null; rankerScore: number | null; rankerPosition: number | null };
 }

@@ -136,9 +136,9 @@ class GenerationResultIT {
 
         // Save two separate generation_results with different scores
         GenerationResult r1 = generationResultService.save(
-                gen1, 0, sharedCandidateId, owner, "classic", null, null, 8.5);
+                gen1, 0, sharedCandidateId, owner, "classic", null, null, 8.5, null, null);
         GenerationResult r2 = generationResultService.save(
-                gen2, 0, sharedCandidateId, owner, "classic", null, null, 6.0);
+                gen2, 0, sharedCandidateId, owner, "classic", null, null, 6.0, null, null);
 
         assertThat(r1.getId()).isNotEqualTo(r2.getId());
         assertThat(r1.getAiCompositeScore()).isEqualTo(8.5);
@@ -191,7 +191,7 @@ class GenerationResultIT {
                 "Intro", "Puenta z null", gen, "mock", "v1");
 
         GenerationResult result = generationResultService.save(
-                gen, 0, candidate.getId(), owner, "classic", null, null, null);
+                gen, 0, candidate.getId(), owner, "classic", null, null, null, null, null);
 
         assertThat(result.getAiCompositeScore()).isNull();
         assertThat(generationResultService.findById(result.getId())).isPresent();
@@ -252,8 +252,8 @@ class GenerationResultIT {
         String gen = UUID.randomUUID().toString();
 
         var c = candidateWriteService.saveOrFind(owner, joke.getId(), "i", "p", gen, "m", "v");
-        GenerationResult r1 = generationResultService.save(gen, 0, c.getId(), owner, "classic", null, null, 7.0);
-        GenerationResult r2 = generationResultService.save(gen + "x", 0, c.getId(), owner, "classic", null, null, 5.0);
+        GenerationResult r1 = generationResultService.save(gen, 0, c.getId(), owner, "classic", null, null, 7.0, null, null);
+        GenerationResult r2 = generationResultService.save(gen + "x", 0, c.getId(), owner, "classic", null, null, 5.0, null, null);
 
         Map<UUID, GenerationResult> map = generationResultService.findAllById(
                 List.of(r1.getId(), r2.getId()));

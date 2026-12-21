@@ -99,7 +99,8 @@ class CandidateRatingService {
                 resultId, score,
                 Timestamp.from(now), Timestamp.from(now));
 
-        return new RatingResponse(candidateId, resultId.toString(), score, result.getAiCompositeScore());
+        return new RatingResponse(candidateId, resultId.toString(), score,
+                result.getAiCompositeScore(), result.getRankerScore(), result.getRankerPosition());
     }
 
     List<RatingReportEntry> getRatingReport(String ownerUserId) {

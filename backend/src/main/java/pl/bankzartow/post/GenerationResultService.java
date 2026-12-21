@@ -23,10 +23,12 @@ public class GenerationResultService {
     GenerationResult save(String generationId, int position, long candidateId,
                            String ownerUserId, String pipelineMode,
                            String criticModel, String criticPromptVersion,
-                           Double aiCompositeScore) {
+                           Double aiCompositeScore,
+                           Integer rankerScore, Integer rankerPosition) {
         return repository.save(new GenerationResult(
                 generationId, position, candidateId, ownerUserId,
-                pipelineMode, criticModel, criticPromptVersion, aiCompositeScore));
+                pipelineMode, criticModel, criticPromptVersion, aiCompositeScore,
+                rankerScore, rankerPosition));
     }
 
     public Optional<GenerationResult> findById(UUID id) {

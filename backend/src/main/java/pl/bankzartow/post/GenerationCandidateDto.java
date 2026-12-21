@@ -6,5 +6,7 @@ record GenerationCandidateDto(
     String status,
     String rejectionStage,
     String rejectionReason,
-    Double aiScore
+    Double aiScore,
+    Integer rankerScore,
+    Integer rankerPosition
 ) {}

@@ -192,7 +192,9 @@ public class AlternateEndingSseController {
                         c.getRejectionStage() == null ? "ACCEPTED" : "REJECTED",
                         c.getRejectionStage(),
                         c.getRejectionReason(),
-                        c.getAiCompositeScore()))
+                        c.getAiCompositeScore(),
+                        c.getRankerScore(),
+                        c.getRankerPosition()))
                 .toList();
         return ResponseEntity.ok(dtos);
     }
@@ -248,7 +250,8 @@ public class AlternateEndingSseController {
                                         GenerationResult result = generationResultService.save(
                                                 generationId, position, candidateId, ownerUserId,
                                                 pipelineProperties.mode(), criticModel,
-                                                criticPromptVersion, ep.ending().compositeScore());
+                                                criticPromptVersion, ep.ending().compositeScore(),
+                                                ep.ending().rankerScore(), ep.ending().rankerPosition());
                                         resultId = result.getId().toString();
                                     } catch (Exception e) {
                                         log.warn("Failed to persist generation_result ({}); continuing",

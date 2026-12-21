@@ -62,8 +62,12 @@ interface RatingState {
   status: "saving" | "done" | "error" | "unavailable";
   userScore?: number;
   aiScore?: number | null;
+  rankerScore?: number | null;
+  rankerPosition?: number | null;
   errorMessage?: string;
 }
+
+type SortMode = "default" | "ranker" | "critic";
 
 function stageLabel(stageName: string): string {
   switch (stageName) {
@@ -195,6 +199,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [currentStage, setCurrentStage] = useState<string | null>(null);
   const [rankerOutcome, setRankerOutcome] = useState<string | null>(null);
+  const [sortMode, setSortMode] = useState<SortMode>("default");
   const streamAbort = useRef<AbortController | null>(null);
   const streamEpoch = useRef(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -232,6 +237,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     setShowAllCandidates(false);
     setCurrentStage(null);
     setRankerOutcome(null);
+    setSortMode("default");
 
     const savedGenId = sessionStorage.getItem(sessionStorageKey(jokeId));
     if (savedGenId !== null) {
@@ -354,6 +360,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     setShowAllCandidates(false);
     setCurrentStage(null);
     setRankerOutcome(null);
+    setSortMode("default");
   }
 
   const load = useCallback(async () => {
@@ -429,6 +436,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     setShowAllCandidates(false);
     setCurrentStage(null);
     setRankerOutcome(null);
+    setSortMode("default");
     timerRef.current = setInterval(() => {
       setElapsedSeconds((s) => s + 1);
     }, 1000);
@@ -524,6 +532,8 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
           status: "done",
           userScore: result.userScore,
           aiScore: result.aiScore,
+          rankerScore: result.rankerScore,
+          rankerPosition: result.rankerPosition,
         }),
       );
     } catch (cause) {
@@ -1037,6 +1047,11 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
                         ) : (
                           <span className="proposal-rating-ai">Brak oceny AI</span>
                         )}
+                        {ratingState.rankerScore != null && (
+                          <span className="proposal-rating-ranker">
+                            Ranker {ratingState.rankerScore}/100{ratingState.rankerPosition != null ? ` · miejsce ${ratingState.rankerPosition}` : ""}
+                          </span>
+                        )}
                       </>
                     ) : (
                       <>
@@ -1101,31 +1116,88 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
               allCandidates.length === 0 ? (
                 <p className="all-candidates-empty">Brak dodatkowych danych (tryb classic)</p>
               ) : (
-                <ul className="all-candidates-list">
-                  {allCandidates.map((c, idx) => (
-                    <li key={idx} className="all-candidates-item">
-                      <span className="all-candidates-text">{c.text}</span>
-                      <div className="all-candidates-badges">
-                        <span className="all-candidates-mechanism">{mechanismLabel(c.mechanism)}</span>
-                        {c.status === "ACCEPTED" ? (
-                          <>
-                            <span className="all-candidates-accepted">Zaakceptowana</span>
-                            {c.aiScore !== null ? (
-                              <span className="all-candidates-ai-score">Ocena AI: {c.aiScore.toLocaleString('pl-PL')}/10</span>
-                            ) : (
-                              <span className="all-candidates-ai-score-missing">Brak oceny AI</span>
-                            )}
-                          </>
-                        ) : (
-                          <>
-                            <span className="all-candidates-status-rejected">Odrzucona</span>
-                            <span className="all-candidates-reason">{rejectionReasonLabel(c.rejectionReason)}</span>
-                          </>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                <>
+                  {rankerOutcome === "APPLIED" && (
+                    <div className="all-candidates-sort" role="group" aria-label="Sortowanie listy">
+                      <button
+                        type="button"
+                        className={`all-candidates-sort-btn${sortMode === "default" ? " all-candidates-sort-btn--active" : ""}`}
+                        onClick={() => setSortMode("default")}
+                      >
+                        Domyślne
+                      </button>
+                      <button
+                        type="button"
+                        className={`all-candidates-sort-btn${sortMode === "ranker" ? " all-candidates-sort-btn--active" : ""}`}
+                        onClick={() => setSortMode("ranker")}
+                      >
+                        Ranker
+                      </button>
+                      <button
+                        type="button"
+                        className={`all-candidates-sort-btn${sortMode === "critic" ? " all-candidates-sort-btn--active" : ""}`}
+                        onClick={() => setSortMode("critic")}
+                      >
+                        Critic
+                      </button>
+                    </div>
+                  )}
+                  <ul className="all-candidates-list">
+                    {[...allCandidates].sort((a, b) => {
+                      if (sortMode === "ranker") {
+                        const aPos = a.rankerPosition ?? null;
+                        const bPos = b.rankerPosition ?? null;
+                        const aScore = a.rankerScore ?? null;
+                        const bScore = b.rankerScore ?? null;
+                        if (aPos !== null && bPos !== null) return aPos - bPos;
+                        if (aPos !== null) return -1;
+                        if (bPos !== null) return 1;
+                        if (aScore !== null && bScore !== null) return bScore - aScore;
+                        if (aScore !== null) return -1;
+                        if (bScore !== null) return 1;
+                        return 0;
+                      }
+                      if (sortMode === "critic") {
+                        const aScore = a.aiScore ?? null;
+                        const bScore = b.aiScore ?? null;
+                        if (aScore !== null && bScore !== null) return bScore - aScore;
+                        if (aScore !== null) return -1;
+                        if (bScore !== null) return 1;
+                        return 0;
+                      }
+                      return 0;
+                    }).map((c, idx) => (
+                      <li key={idx} className="all-candidates-item">
+                        <span className="all-candidates-text">{c.text}</span>
+                        <div className="all-candidates-badges">
+                          <span className="all-candidates-mechanism">{mechanismLabel(c.mechanism)}</span>
+                          {c.status === "ACCEPTED" ? (
+                            <>
+                              <span className="all-candidates-accepted">Zaakceptowana</span>
+                              {c.aiScore !== null ? (
+                                <span className="all-candidates-ai-score">Ocena AI: {c.aiScore.toLocaleString('pl-PL')}/10</span>
+                              ) : (
+                                <span className="all-candidates-ai-score-missing">Brak oceny AI</span>
+                              )}
+                              {c.rankerScore !== null ? (
+                                <span className="all-candidates-ranker-score">
+                                  Ranker: {c.rankerScore}/100{c.rankerPosition !== null ? ` · miejsce ${c.rankerPosition}` : ""}
+                                </span>
+                              ) : (
+                                <span className="all-candidates-ranker-score-missing">Brak oceny rankera</span>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              <span className="all-candidates-status-rejected">Odrzucona</span>
+                              <span className="all-candidates-reason">{rejectionReasonLabel(c.rejectionReason)}</span>
+                            </>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </>
               )
             )}
           </div>

@@ -431,23 +431,69 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
             return Flux.concat(
                     stageSignal("ranker"),
                     ranker.rank(request, rankerCandidates, rankerTopSize)
+                            .flatMap(result ->
+                                    persistRankerScores(pool, result)
+                                            .thenReturn(result)
+                                            .onErrorResume(e -> {
+                                                log.warn("WidePipelineOrchestrator: Failed to persist ranker scores: {}",
+                                                        e.getClass().getSimpleName());
+                                                return Mono.just(result);
+                                            }))
                             .map(Optional::of)
                             .onErrorResume(e -> {
                                 log.warn("WidePipelineOrchestrator: Ranker failed: generationId={}, error={}",
                                         generationId, e.getClass().getSimpleName());
-                                return Mono.just(Optional.<List<String>>empty());
+                                return Mono.just(Optional.<RankerRole.RankingResult>empty());
                             })
-                            .flatMapMany(maybeIds -> {
-                                if (maybeIds.isEmpty()) {
+                            .flatMapMany(maybeResult -> {
+                                if (maybeResult.isEmpty()) {
                                     return emitFinalEvents(allScored, RankerExecutionOutcome.FALLBACK_ERROR, poolSize);
-                                } else if (maybeIds.get().isEmpty()) {
-                                    return emitFinalEvents(allScored, RankerExecutionOutcome.FALLBACK_EMPTY, poolSize);
-                                } else {
-                                    List<ScoredCandidate> scored = applyRankerScores(allScored, pool, maybeIds.get());
-                                    return emitFinalEvents(scored, RankerExecutionOutcome.APPLIED, poolSize);
                                 }
+                                RankerRole.RankingResult result = maybeResult.get();
+                                if (result.ranking().isEmpty()) {
+                                    log.warn("WidePipelineOrchestrator: Ranker returned empty ranking: generationId={}",
+                                            generationId);
+                                    List<ScoredCandidate> scoredWithData = applyRankerScores(
+                                            allScored, pool, List.of(), result.scores());
+                                    return emitFinalEvents(scoredWithData, RankerExecutionOutcome.FALLBACK_EMPTY, poolSize);
+                                }
+                                List<ScoredCandidate> scored = applyRankerScores(
+                                        allScored, pool, result.ranking(), result.scores());
+                                return emitFinalEvents(scored, RankerExecutionOutcome.APPLIED, poolSize);
                             }));
         });
+    }
+
+    private Mono<Void> persistRankerScores(List<ScoredCandidate> pool,
+                                            RankerRole.RankingResult rankingResult) {
+        return Mono.<Void>fromRunnable(() -> {
+            Map<String, Integer> scores = rankingResult.scores();
+            List<String> ranking = rankingResult.ranking();
+
+            // Build 1-based position map: pool index (as String) → position
+            Map<String, Integer> poolIndexToPosition = new HashMap<>();
+            for (int pos = 0; pos < ranking.size(); pos++) {
+                poolIndexToPosition.put(ranking.get(pos), pos + 1);
+            }
+
+            for (int i = 0; i < pool.size(); i++) {
+                ScoredCandidate sc = pool.get(i);
+                String candidateDbId = sc.candidateDbId();
+                if (candidateDbId == null) continue;
+                try {
+                    Long id = Long.parseLong(candidateDbId);
+                    String poolIdx = String.valueOf(i);
+                    Integer rankerScore = scores.get(poolIdx);
+                    Integer rankerPosition = poolIndexToPosition.get(poolIdx);
+                    generationCandidateService.updateRankerScore(id, rankerScore, rankerPosition);
+                } catch (NumberFormatException e) {
+                    // Doctor version id (e.g. "5::A") — no generation_candidate row
+                } catch (Exception e) {
+                    log.warn("WidePipelineOrchestrator: failed to persist ranker score for candidateDbId={}: {}",
+                            candidateDbId, e.getClass().getSimpleName());
+                }
+            }
+        }).subscribeOn(Schedulers.boundedElastic());
     }
 
     private Flux<GenerationEvent> emitFinalEvents(List<ScoredCandidate> allScored,
@@ -477,12 +523,30 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
     static List<ScoredCandidate> applyRankerScores(List<ScoredCandidate> allScored,
                                                     List<ScoredCandidate> pool,
                                                     List<String> rankerIds) {
+        return applyRankerScores(allScored, pool, rankerIds, Map.of());
+    }
+
+    static List<ScoredCandidate> applyRankerScores(List<ScoredCandidate> allScored,
+                                                    List<ScoredCandidate> pool,
+                                                    List<String> rankerIds,
+                                                    Map<String, Integer> rankerScores) {
         Map<Integer, Integer> poolIndexToPos = new LinkedHashMap<>();
         for (int pos = 0; pos < rankerIds.size(); pos++) {
             try {
                 int poolIndex = Integer.parseInt(rankerIds.get(pos));
                 if (poolIndex >= 0 && poolIndex < pool.size() && !poolIndexToPos.containsKey(poolIndex)) {
                     poolIndexToPos.put(poolIndex, pos);
+                }
+            } catch (NumberFormatException ignored) {}
+        }
+
+        // Build ranker score map: pool index → score
+        Map<Integer, Integer> poolIndexToScore = new HashMap<>();
+        for (Map.Entry<String, Integer> e : rankerScores.entrySet()) {
+            try {
+                int idx = Integer.parseInt(e.getKey());
+                if (idx >= 0 && idx < pool.size()) {
+                    poolIndexToScore.put(idx, e.getValue());
                 }
             } catch (NumberFormatException ignored) {}
         }
@@ -497,8 +561,18 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
             Integer poolIdx = scToPoolIndex.get(sc);
             if (poolIdx != null) {
                 Integer rankedPos = poolIndexToPos.get(poolIdx);
+                Integer rankerScore = poolIndexToScore.get(poolIdx);
+                Integer rankerPosition = rankedPos != null ? rankedPos + 1 : null; // 1-based
+                AlternateEnding newEnding = new AlternateEnding(
+                        sc.ending().text(), sc.ending().compositeScore(),
+                        rankerScore, rankerPosition);
                 if (rankedPos != null) {
-                    result.add(new ScoredCandidate(1000.0 - rankedPos, sc.ending(), sc.mechanism(), sc.tier()));
+                    result.add(new ScoredCandidate(1000.0 - rankedPos, newEnding,
+                            sc.mechanism(), sc.tier(), sc.candidateDbId()));
+                    continue;
+                } else {
+                    result.add(new ScoredCandidate(sc.composite(), newEnding,
+                            sc.mechanism(), sc.tier(), sc.candidateDbId()));
                     continue;
                 }
             }
@@ -546,7 +620,8 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
             WriterRole.WriterProposal p = byId.get(review.id());
             if (p != null) {
                 scored.add(new ScoredCandidate(review.composite(),
-                        new AlternateEnding(p.text(), review.composite()), p.technique(), 0));
+                        new AlternateEnding(p.text(), review.composite()), p.technique(), 0,
+                        review.id()));
             }
         }
 
@@ -562,9 +637,10 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
             // Tier 1: REVISE original — always included, ranked below ACCEPT/Doctor
             scored.add(new ScoredCandidate(item.review().composite(),
                     new AlternateEnding(item.proposalText(), item.review().composite()),
-                    mechanism, 1));
+                    mechanism, 1, item.proposalId()));
 
             // Tier 0: Best Doctor version if available and not REJECT in Critic2
+            // Doctor versions do NOT have their own GenerationCandidate row (candidateDbId=null).
             DoctorRole.DoctorResult result = doctorById.get(item.proposalId());
             if (result != null && "OK".equals(result.status()) && !result.versions().isEmpty()) {
                 String prefix = item.proposalId() + "::";
@@ -582,7 +658,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
                             if (bestReview != null) {
                                 scored.add(new ScoredCandidate(bestReview.composite(),
                                         new AlternateEnding(bestVersion.text(), bestReview.composite()),
-                                        mechanism, 0));
+                                        mechanism, 0, null));
                             }
                         });
             }
@@ -591,7 +667,8 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
         // Tier 2: no-review candidates (failed Critic batch or critic-disabled); composite=0.0,
         // compositeScore stays null so the hidden AI score remains empty in the UI.
         for (WriterRole.WriterProposal p : noReviewProposals) {
-            scored.add(new ScoredCandidate(0.0, new AlternateEnding(p.text()), p.technique(), 2));
+            scored.add(new ScoredCandidate(0.0, new AlternateEnding(p.text()), p.technique(), 2,
+                    p.id()));
         }
 
         return scored;
@@ -681,7 +758,12 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
         return result;
     }
 
-    record ScoredCandidate(double composite, AlternateEnding ending, String mechanism, int tier) {}
+    record ScoredCandidate(double composite, AlternateEnding ending, String mechanism, int tier,
+                           String candidateDbId) {
+        ScoredCandidate(double composite, AlternateEnding ending, String mechanism, int tier) {
+            this(composite, ending, mechanism, tier, null);
+        }
+    }
     record FinalSelection(List<ScoredCandidate> selected, int relaxedCount) {}
 
     enum RankerExecutionOutcome {
