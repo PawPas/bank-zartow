@@ -11,7 +11,7 @@ manual_review: false
 Turniej nie powinien wydawać wywołań na warianty jednego pomysłu, a finał ma pokazać różne pomysły.
 
 ## Zakres
-- Przed turniejem: najwyżej M puent z jednego klastra (konfiguracja), wybór według oceny z przesiewu.
+- Przed turniejem: najwyżej M puent z jednego klastra (konfiguracja), wybór według kolejności rankera (T-111).
 - W finale: kolejne miejsca obsadzane z różnych klastrów, dopóki to możliwe.
 - Powód pominięcia zapisywany w `generation_candidate`.
 
@@ -22,7 +22,7 @@ Turniej nie powinien wydawać wywołań na warianty jednego pomysłu, a finał m
 ## Kryteria akceptacji
 - [ ] do turnieju wchodzi najwyżej M puent z jednego klastra
 - [ ] pierwsze trzy puenty wyniku pochodzą z trzech różnych klastrów, gdy istnieją co najmniej trzy klastry
-- [ ] przy włączonym klastrowaniu w scenariuszu 16×A + 1×B + 1×C pierwsze trzy miejsca finału reprezentują trzy różne pomysły (A, B, C); dobór reprezentantów klastrów to odpowiedzialność tego taska, nie przesiewu z T-080
+- [ ] przy włączonym klastrowaniu w scenariuszu 16×A + 1×B + 1×C pierwsze trzy miejsca finału reprezentują trzy różne pomysły (A, B, C); dobór reprezentantów klastrów to odpowiedzialność tego taska, nie rankera z T-111
 - [ ] bez embeddingów etap jest pomijany, a generacja działa dalej
 
 ## Testy

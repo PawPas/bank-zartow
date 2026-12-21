@@ -2,7 +2,7 @@
 id: T-080
 epic: E-TR
 title: Critic jako przesiew przed turniejem
-status: todo
+status: blocked
 depends_on: [T-073]
 manual_review: false
 ---
@@ -39,3 +39,4 @@ Critic ma tanio zawęzić pulę przed turniejem, a nie decydować o finale.
 Testy przesiewu na zaślepce Critica: rozmiar puli, odrzucenia, błąd paczki; test z przypisanymi grupami 16×A + 1×B + 1×C → B i C przechodzą przesiew do puli (16) i nie są odcięte; osobny test działania bez wektorów/embeddingów; testy `classic` bez zmian.
 
 ## Blokada
+Zastąpiony przez T-111 (decyzja właściciela D-TP-10, 2026-12-21): przesiew przed turniejem robi ranker listowy, nie Critic. Task nie będzie realizowany; plik zostaje dla historii. (Pierwotna propozycja wskazywała T-110, ale ten numer był już zajęty przez zmergowany task "ocena Critica dla wszystkich zaakceptowanych kandydatów" — nowy task ma numer T-111.)

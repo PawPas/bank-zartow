@@ -3,7 +3,7 @@ id: T-081
 epic: E-TR
 title: Orkiestracja turnieju sędziów
 status: todo
-depends_on: [T-063, T-067, T-077, T-078, T-079, T-080]
+depends_on: [T-063, T-067, T-077, T-078, T-079, T-111]
 manual_review: false
 ---
 
@@ -11,6 +11,7 @@ manual_review: false
 O kolejności finalistów mają decydować mecze parami oceniane przez panel sędziów.
 
 ## Zakres
+- Pula wejściowa turnieju to lista zwrócona przez ranker z T-111, w jego kolejności jako sile startowej.
 - Rundy w systemie szwajcarskim: pary dobierane według bieżącej siły, bez powtórek.
 - Mecze rundy równolegle z limitem współbieżności; każdy mecz ocenia panel z konfiguracji (domyślnie 2 sędziów, 4 rundy).
 - Limit liczby wywołań i czasu turnieju.
