@@ -2,7 +2,7 @@
 id: T-109
 epic: E-RT
 title: "Odporne wznawianie generowania puent (reconnect + visibility + persist)"
-status: todo
+status: done
 depends_on: []
 manual_review: true
 ---

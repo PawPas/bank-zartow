@@ -19,6 +19,13 @@ import {
   type ProposalEvent,
 } from "../api/client.ts";
 
+const MAX_RECONNECT_ATTEMPTS = 3;
+const RECONNECT_BACKOFF_MS: readonly number[] = [1000, 3000, 8000];
+
+function sessionStorageKey(jokeId: number): string {
+  return `bank-zartow:active-generation:${jokeId}`;
+}
+
 interface JokeDetailsProps {
   jokeId: number;
   /** Back to the list — also after a successful delete. */
@@ -49,7 +56,7 @@ function joinIntroAndPunchline(intro: string, punchline: string): string {
 const CONFLICT_MESSAGE =
   "Żart został w międzyczasie zmieniony. Odśwież dane i spróbuj ponownie.";
 
-type StreamStatus = "idle" | "streaming" | "done" | "error";
+type StreamStatus = "idle" | "streaming" | "done" | "error" | "reconnecting";
 
 interface RatingState {
   status: "saving" | "done" | "error" | "unavailable";
@@ -174,6 +181,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
   const [fetchingAllCandidates, setFetchingAllCandidates] = useState(false);
   const [showAllCandidates, setShowAllCandidates] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const streamAbort = useRef<AbortController | null>(null);
   const streamEpoch = useRef(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -198,6 +206,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
   useEffect(() => {
     streamAbort.current?.abort();
     streamEpoch.current++;
+    clearTimer();
     setStreamStatus("idle");
     setStreamError(null);
     setProposals([]);
@@ -208,6 +217,16 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     setAllCandidates(null);
     setFetchingAllCandidates(false);
     setShowAllCandidates(false);
+
+    const savedGenId = sessionStorage.getItem(sessionStorageKey(jokeId));
+    if (savedGenId !== null) {
+      const epoch = ++streamEpoch.current;
+      setCurrentGenerationId(savedGenId);
+      setStreamStatus("reconnecting");
+      setReconnectAttempt(1);
+      void connectStream(savedGenId, epoch, 0);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jokeId]);
 
   // Monotonic token for reads: a GET response (success or failure) is applied
@@ -227,6 +246,74 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
       timerRef.current = null;
     }
   }
+
+  const connectStream = useCallback(async (generationId: string, epoch: number, attempt: number): Promise<void> => {
+    const abort = new AbortController();
+    streamAbort.current = abort;
+    try {
+      await streamAlternateEndings(
+        jokeId,
+        generationId,
+        {
+          onProposal(proposal) {
+            if (!mounted.current || streamEpoch.current !== epoch) return;
+            if (proposal.resultId !== null) {
+              setProposals((prev) => {
+                if (prev.some((p) => p.resultId === proposal.resultId)) return prev;
+                return [...prev, proposal];
+              });
+            } else {
+              setProposals((prev) => [...prev, proposal]);
+            }
+          },
+          onSseError(errorType) {
+            if (!mounted.current || streamEpoch.current !== epoch) return;
+            clearTimer();
+            setStreamStatus("error");
+            setStreamError(sseErrorToPolish(errorType));
+          },
+          onEnd() {
+            if (!mounted.current || streamEpoch.current !== epoch) return;
+            clearTimer();
+            sessionStorage.removeItem(sessionStorageKey(jokeId));
+            setStreamStatus("done");
+          },
+        },
+        abort.signal,
+      );
+    } catch (cause) {
+      if (!mounted.current || streamEpoch.current !== epoch) return;
+      if (cause instanceof Error && cause.name === "AbortError") {
+        clearTimer();
+        setStreamStatus("idle");
+        return;
+      }
+      if (cause instanceof UnauthorizedError) {
+        clearTimer();
+        onSessionExpired();
+        return;
+      }
+      if (cause instanceof NotFoundError) {
+        sessionStorage.removeItem(sessionStorageKey(jokeId));
+        clearTimer();
+        setStreamStatus("idle");
+        return;
+      }
+      if (attempt < MAX_RECONNECT_ATTEMPTS) {
+        setReconnectAttempt(attempt + 1);
+        setStreamStatus("reconnecting");
+        await new Promise<void>((resolve) => setTimeout(resolve, RECONNECT_BACKOFF_MS[attempt]));
+        if (!mounted.current || streamEpoch.current !== epoch) return;
+        await connectStream(generationId, epoch, attempt + 1);
+      } else {
+        sessionStorage.removeItem(sessionStorageKey(jokeId));
+        clearTimer();
+        setStreamStatus("error");
+        setStreamError("Błąd sieci. Spróbuj ponownie.");
+      }
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jokeId, onSessionExpired]);
 
   function invalidateStream() {
     streamEpoch.current++;
@@ -283,12 +370,25 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     void load();
   }, [load]);
 
+  useEffect(() => {
+    const handler = () => {
+      if (document.visibilityState !== "visible") return;
+      if ((streamStatus === "reconnecting" || streamStatus === "error") && currentGenerationId !== null) {
+        streamAbort.current?.abort();
+        const epoch = ++streamEpoch.current;
+        setStreamStatus("reconnecting");
+        setReconnectAttempt(1);
+        setStreamError(null);
+        void connectStream(currentGenerationId, epoch, 0);
+      }
+    };
+    document.addEventListener("visibilitychange", handler);
+    return () => document.removeEventListener("visibilitychange", handler);
+  }, [streamStatus, currentGenerationId, connectStream]);
+
   async function handleStartStream() {
     if (detail === null) return;
-    // Abort any current stream and start fresh.
     streamAbort.current?.abort();
-    const abort = new AbortController();
-    streamAbort.current = abort;
     const epoch = ++streamEpoch.current;
 
     clearTimer();
@@ -306,45 +406,12 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
       setElapsedSeconds((s) => s + 1);
     }, 1000);
 
+    let generationId: string;
     try {
-      const generationId = await startAlternateEndings(jokeId);
-      if (mounted.current && streamEpoch.current === epoch) {
-        setCurrentGenerationId(generationId);
-      }
-      await streamAlternateEndings(
-        jokeId,
-        generationId,
-        {
-          onProposal(proposal) {
-            if (!mounted.current || streamEpoch.current !== epoch) return;
-            if (proposal.resultId !== null) {
-              setProposals((prev) => {
-                if (prev.some((p) => p.resultId === proposal.resultId)) return prev;
-                return [...prev, proposal];
-              });
-            } else {
-              setProposals((prev) => [...prev, proposal]);
-            }
-          },
-          onSseError(errorType) {
-            if (!mounted.current || streamEpoch.current !== epoch) return;
-            clearTimer();
-            setStreamStatus("error");
-            setStreamError(sseErrorToPolish(errorType));
-          },
-          onEnd() {
-            if (!mounted.current || streamEpoch.current !== epoch) return;
-            clearTimer();
-            setStreamStatus("done");
-          },
-        },
-        abort.signal,
-      );
+      generationId = await startAlternateEndings(jokeId);
     } catch (cause) {
       if (!mounted.current || streamEpoch.current !== epoch) return;
       if (cause instanceof Error && cause.name === "AbortError") {
-        // User-initiated cancel or unmount cleanup: go back to idle without
-        // clearing proposals the user may still want to save.
         clearTimer();
         setStreamStatus("idle");
         return;
@@ -357,7 +424,23 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
       clearTimer();
       setStreamStatus("error");
       setStreamError("Błąd sieci. Spróbuj ponownie.");
+      return;
     }
+
+    if (!mounted.current || streamEpoch.current !== epoch) return;
+    setCurrentGenerationId(generationId);
+    sessionStorage.setItem(sessionStorageKey(jokeId), generationId);
+    await connectStream(generationId, epoch, 0);
+  }
+
+  function handleRetryConnect() {
+    if (currentGenerationId === null) return;
+    streamAbort.current?.abort();
+    const epoch = ++streamEpoch.current;
+    setStreamStatus("reconnecting");
+    setReconnectAttempt(1);
+    setStreamError(null);
+    void connectStream(currentGenerationId, epoch, 0);
   }
 
   function handleCancelStream() {
@@ -366,6 +449,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     streamEpoch.current++;
     streamAbort.current?.abort();
     clearTimer();
+    sessionStorage.removeItem(sessionStorageKey(jokeId));
     setStreamStatus("idle");
   }
 
@@ -841,17 +925,27 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
           </p>
         )}
 
-        {streamStatus !== "streaming" && (
-          <button
-            type="button"
-            className="ai-start-btn"
-            onClick={() => void handleStartStream()}
-          >
-            <Sparkles size={16} aria-hidden="true" />
-            Zaproponuj puenty
-          </button>
+        {streamStatus !== "streaming" && streamStatus !== "reconnecting" && (
+          currentGenerationId !== null && streamStatus === "error" ? (
+            <button
+              type="button"
+              className="ai-start-btn"
+              onClick={handleRetryConnect}
+            >
+              Spróbuj ponownie
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="ai-start-btn"
+              onClick={() => void handleStartStream()}
+            >
+              <Sparkles size={16} aria-hidden="true" />
+              Zaproponuj puenty
+            </button>
+          )
         )}
-        {streamStatus === "streaming" && (
+        {(streamStatus === "streaming" || streamStatus === "reconnecting") && (
           <button type="button" className="ai-cancel-btn" onClick={handleCancelStream}>
             Anuluj
           </button>
@@ -863,6 +957,17 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
             <p className="ai-loading">
               <span aria-live="polite">Generowanie propozycji…</span>
               <span aria-hidden="true"> ({elapsedSeconds}s)</span>
+            </p>
+          </div>
+        )}
+
+        {streamStatus === "reconnecting" && (
+          <div className="ai-loading-row">
+            <span className="ai-spinner" aria-hidden="true" />
+            <p className="ai-loading">
+              <span aria-live="polite">
+                Wznawianie połączenia… (próba {reconnectAttempt}/{MAX_RECONNECT_ATTEMPTS})
+              </span>
             </p>
           </div>
         )}
