@@ -56,6 +56,12 @@ public class GenerationTelemetry {
     @Column(name = "returned_mechanisms", updatable = false)
     private String returnedMechanisms;
 
+    @Column(name = "ranker_outcome", updatable = false)
+    private String rankerOutcome;
+
+    @Column(name = "ranker_pool_count", nullable = false, updatable = false)
+    private int rankerPoolCount;
+
     protected GenerationTelemetry() {
     }
 
@@ -71,7 +77,9 @@ public class GenerationTelemetry {
             String ownerUserId,
             Instant createdAt,
             int relaxedLimitCount,
-            String returnedMechanisms) {
+            String returnedMechanisms,
+            String rankerOutcome,
+            int rankerPoolCount) {
         this.generationId = generationId;
         this.writerModel = writerModel;
         this.analyzerEnabled = analyzerEnabled;
@@ -84,6 +92,8 @@ public class GenerationTelemetry {
         this.createdAt = createdAt;
         this.relaxedLimitCount = relaxedLimitCount;
         this.returnedMechanisms = returnedMechanisms;
+        this.rankerOutcome = rankerOutcome;
+        this.rankerPoolCount = rankerPoolCount;
     }
 
     public Long getId() { return id; }
@@ -99,4 +109,6 @@ public class GenerationTelemetry {
     public Instant getCreatedAt() { return createdAt; }
     public int getRelaxedLimitCount() { return relaxedLimitCount; }
     public String getReturnedMechanisms() { return returnedMechanisms; }
+    public String getRankerOutcome() { return rankerOutcome; }
+    public int getRankerPoolCount() { return rankerPoolCount; }
 }

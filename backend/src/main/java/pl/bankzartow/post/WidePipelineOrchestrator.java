@@ -9,11 +9,14 @@ import reactor.core.scheduler.Schedulers;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -245,11 +248,9 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
                                                    List<WriterRole.WriterProposal> proposals,
                                                    JokeAnalyzerRole.JokeAnalysis analysis) {
         if (!criticEnabled) {
-            return Flux.fromIterable(proposals.stream()
-                    .limit(maxCount)
-                    .map(p -> (GenerationEvent) new GenerationEvent.EndingProposed(
-                            new AlternateEnding(p.text())))
-                    .toList());
+            // Route entire pool through the ranker path; all proposals are "no-review".
+            return buildFinalFlux(request, List.of(), Map.of(), List.of(), List.of(),
+                    new CriticRole.CriticResponse(List.of()), proposals);
         }
 
         return Flux.concat(
@@ -257,10 +258,18 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
                 evaluateInBatches(request, proposals, analysis)
                         .flatMap(allReviews ->
                                 persistScores(allReviews).thenReturn(allReviews))
-                        .flatMapMany(allReviews ->
-                                doctorAndBeyond(request,
-                                        new CriticRole.CriticResponse(allReviews),
-                                        proposals, analysis)));
+                        .flatMapMany(allReviews -> {
+                            Set<String> reviewedIds = new HashSet<>();
+                            for (CriticRole.CriticReview r : allReviews) {
+                                reviewedIds.add(r.id());
+                            }
+                            List<WriterRole.WriterProposal> noReviewProposals = proposals.stream()
+                                    .filter(p -> !reviewedIds.contains(p.id()))
+                                    .toList();
+                            return doctorAndBeyond(request,
+                                    new CriticRole.CriticResponse(allReviews),
+                                    proposals, analysis, noReviewProposals);
+                        }));
     }
 
     private Mono<Void> persistScores(List<CriticRole.CriticReview> reviews) {
@@ -304,7 +313,8 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
     private Flux<GenerationEvent> doctorAndBeyond(AlternateEndingsRequest request,
                                                    CriticRole.CriticResponse cr,
                                                    List<WriterRole.WriterProposal> proposals,
-                                                   JokeAnalyzerRole.JokeAnalysis analysis) {
+                                                   JokeAnalyzerRole.JokeAnalysis analysis,
+                                                   List<WriterRole.WriterProposal> noReviewProposals) {
         Map<String, WriterRole.WriterProposal> byId = proposals.stream()
                 .collect(Collectors.toMap(WriterRole.WriterProposal::id, p -> p));
 
@@ -313,7 +323,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
 
         if (!doctorEnabled) {
             return buildFinalFlux(request, criticAccepted, byId, List.of(), List.of(),
-                    new CriticRole.CriticResponse(List.of()));
+                    new CriticRole.CriticResponse(List.of()), noReviewProposals);
         }
 
         List<DoctorRole.ReviseItem> toRevise = cr.reviews().stream()
@@ -327,7 +337,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
 
         if (toRevise.isEmpty()) {
             return buildFinalFlux(request, criticAccepted, byId, List.of(), List.of(),
-                    new CriticRole.CriticResponse(List.of()));
+                    new CriticRole.CriticResponse(List.of()), noReviewProposals);
         }
 
         return Flux.concat(
@@ -342,7 +352,8 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
                           return Mono.just(List.<DoctorRole.DoctorResult>of());
                       })
                       .flatMapMany(doctorResults ->
-                              critic2AndFinal(request, criticAccepted, byId, toRevise, doctorResults, analysis)));
+                              critic2AndFinal(request, criticAccepted, byId, toRevise,
+                                      doctorResults, analysis, noReviewProposals)));
     }
 
     private Flux<GenerationEvent> critic2AndFinal(AlternateEndingsRequest request,
@@ -350,13 +361,14 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
                                                    Map<String, WriterRole.WriterProposal> byId,
                                                    List<DoctorRole.ReviseItem> toRevise,
                                                    List<DoctorRole.DoctorResult> doctorResults,
-                                                   JokeAnalyzerRole.JokeAnalysis analysis) {
+                                                   JokeAnalyzerRole.JokeAnalysis analysis,
+                                                   List<WriterRole.WriterProposal> noReviewProposals) {
         List<WriterRole.WriterProposal> syntheticCandidates =
                 buildSyntheticCandidates(toRevise, doctorResults, byId);
 
         if (syntheticCandidates.isEmpty()) {
             return buildFinalFlux(request, criticAccepted, byId, toRevise, doctorResults,
-                    new CriticRole.CriticResponse(List.of()));
+                    new CriticRole.CriticResponse(List.of()), noReviewProposals);
         }
 
         return Flux.concat(
@@ -372,7 +384,8 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
                           return Mono.just(new CriticRole.CriticResponse(List.of()));
                       })
                       .flatMapMany(reReviewCr ->
-                              buildFinalFlux(request, criticAccepted, byId, toRevise, doctorResults, reReviewCr)));
+                              buildFinalFlux(request, criticAccepted, byId, toRevise, doctorResults,
+                                      reReviewCr, noReviewProposals)));
     }
 
     private Flux<GenerationEvent> buildFinalFlux(
@@ -381,14 +394,28 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
             Map<String, WriterRole.WriterProposal> byId,
             List<DoctorRole.ReviseItem> toRevise,
             List<DoctorRole.DoctorResult> doctorResults,
-            CriticRole.CriticResponse reReviewCr) {
-        List<ScoredCandidate> allScored =
-                buildScoredList(criticAccepted, byId, toRevise, doctorResults, reReviewCr);
+            CriticRole.CriticResponse reReviewCr,
+            List<WriterRole.WriterProposal> noReviewProposals) {
 
-        if (rankerEnabled && ranker != null && allScored.size() > 1) {
+        return Flux.deferContextual(ctx -> {
+            String generationId = ctx.getOrDefault("generationId", "unknown");
+
+            List<ScoredCandidate> allScored =
+                    buildScoredList(criticAccepted, byId, toRevise, doctorResults, reReviewCr, noReviewProposals);
+
+            if (!rankerEnabled || ranker == null || allScored.size() <= 1) {
+                return emitFinalEvents(allScored, RankerExecutionOutcome.SKIPPED, allScored.size());
+            }
+
+            // Tier-based pool trimming: tier 0 (ACCEPT/Doctor) stays longest,
+            // tier 1 (REVISE originals) drops next, tier 2 (no-review) drops first.
             List<ScoredCandidate> pool = allScored.size() > rankerPoolSize
                     ? allScored.stream()
-                            .sorted(Comparator.comparingDouble(ScoredCandidate::composite).reversed())
+                            .sorted((a, b) -> {
+                                int t = Integer.compare(a.tier(), b.tier());
+                                if (t != 0) return t;
+                                return Double.compare(b.composite(), a.composite());
+                            })
                             .limit(rankerPoolSize)
                             .collect(Collectors.toList())
                     : new ArrayList<>(allScored);
@@ -400,26 +427,32 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
                         String.valueOf(i), sc.ending().text(), sc.mechanism(), 0));
             }
 
+            int poolSize = pool.size();
             return Flux.concat(
                     stageSignal("ranker"),
                     ranker.rank(request, rankerCandidates, rankerTopSize)
+                            .map(Optional::of)
                             .onErrorResume(e -> {
-                                log.debug("WidePipelineOrchestrator: Ranker failed: {}",
-                                        e.getClass().getSimpleName());
-                                return Mono.just(List.of());
+                                log.warn("WidePipelineOrchestrator: Ranker failed: generationId={}, error={}",
+                                        generationId, e.getClass().getSimpleName());
+                                return Mono.just(Optional.<List<String>>empty());
                             })
-                            .flatMapMany(rankerIds -> {
-                                List<ScoredCandidate> scored = rankerIds.isEmpty()
-                                        ? allScored
-                                        : applyRankerScores(allScored, pool, rankerIds);
-                                return emitFinalEvents(scored);
+                            .flatMapMany(maybeIds -> {
+                                if (maybeIds.isEmpty()) {
+                                    return emitFinalEvents(allScored, RankerExecutionOutcome.FALLBACK_ERROR, poolSize);
+                                } else if (maybeIds.get().isEmpty()) {
+                                    return emitFinalEvents(allScored, RankerExecutionOutcome.FALLBACK_EMPTY, poolSize);
+                                } else {
+                                    List<ScoredCandidate> scored = applyRankerScores(allScored, pool, maybeIds.get());
+                                    return emitFinalEvents(scored, RankerExecutionOutcome.APPLIED, poolSize);
+                                }
                             }));
-        }
-
-        return emitFinalEvents(allScored);
+        });
     }
 
-    private Flux<GenerationEvent> emitFinalEvents(List<ScoredCandidate> allScored) {
+    private Flux<GenerationEvent> emitFinalEvents(List<ScoredCandidate> allScored,
+                                                   RankerExecutionOutcome outcome,
+                                                   int rankerPoolCount) {
         FinalSelection selection = applyMechanismLimit(allScored, maxPerMechanism, maxCount, maxPerFirstWord);
         List<ScoredCandidate> selected = selection.selected();
 
@@ -433,7 +466,8 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
                 .collect(Collectors.joining(","));
 
         List<GenerationEvent> events = new ArrayList<>();
-        events.add(new GenerationEvent.SelectionMetadata(selection.relaxedCount(), returnedMechanisms));
+        events.add(new GenerationEvent.SelectionMetadata(
+                selection.relaxedCount(), returnedMechanisms, outcome.name(), rankerPoolCount));
         for (ScoredCandidate c : selected) {
             events.add(new GenerationEvent.EndingProposed(c.ending()));
         }
@@ -464,7 +498,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
             if (poolIdx != null) {
                 Integer rankedPos = poolIndexToPos.get(poolIdx);
                 if (rankedPos != null) {
-                    result.add(new ScoredCandidate(1000.0 - rankedPos, sc.ending(), sc.mechanism()));
+                    result.add(new ScoredCandidate(1000.0 - rankedPos, sc.ending(), sc.mechanism(), sc.tier()));
                     continue;
                 }
             }
@@ -502,15 +536,17 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
             Map<String, WriterRole.WriterProposal> byId,
             List<DoctorRole.ReviseItem> toRevise,
             List<DoctorRole.DoctorResult> doctorResults,
-            CriticRole.CriticResponse reReviewCr) {
+            CriticRole.CriticResponse reReviewCr,
+            List<WriterRole.WriterProposal> noReviewProposals) {
 
         List<ScoredCandidate> scored = new ArrayList<>();
 
+        // Tier 0: ACCEPT candidates
         for (CriticRole.CriticReview review : criticAccepted) {
             WriterRole.WriterProposal p = byId.get(review.id());
             if (p != null) {
                 scored.add(new ScoredCandidate(review.composite(),
-                        new AlternateEnding(p.text(), review.composite()), p.technique()));
+                        new AlternateEnding(p.text(), review.composite()), p.technique(), 0));
             }
         }
 
@@ -520,30 +556,42 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
                 .collect(Collectors.toMap(CriticRole.CriticReview::id, r -> r));
 
         for (DoctorRole.ReviseItem item : toRevise) {
-            DoctorRole.DoctorResult result = doctorById.get(item.proposalId());
-            if (result == null || !"OK".equals(result.status()) || result.versions().isEmpty()) {
-                continue;
-            }
             WriterRole.WriterProposal original = byId.get(item.proposalId());
             String mechanism = original != null ? original.technique() : "";
-            String prefix = item.proposalId() + "::";
-            result.versions().stream()
-                    .filter(v -> {
-                        CriticRole.CriticReview r = reReviewById.get(prefix + v.variant());
-                        return r != null && !"REJECT".equals(r.decision());
-                    })
-                    .max(Comparator.comparingDouble(v -> {
-                        CriticRole.CriticReview r = reReviewById.get(prefix + v.variant());
-                        return r != null ? r.composite() : 0.0;
-                    }))
-                    .ifPresent(bestVersion -> {
-                        CriticRole.CriticReview bestReview = reReviewById.get(prefix + bestVersion.variant());
-                        if (bestReview != null) {
-                            scored.add(new ScoredCandidate(bestReview.composite(),
-                                    new AlternateEnding(bestVersion.text(), bestReview.composite()),
-                                    mechanism));
-                        }
-                    });
+
+            // Tier 1: REVISE original — always included, ranked below ACCEPT/Doctor
+            scored.add(new ScoredCandidate(item.review().composite(),
+                    new AlternateEnding(item.proposalText(), item.review().composite()),
+                    mechanism, 1));
+
+            // Tier 0: Best Doctor version if available and not REJECT in Critic2
+            DoctorRole.DoctorResult result = doctorById.get(item.proposalId());
+            if (result != null && "OK".equals(result.status()) && !result.versions().isEmpty()) {
+                String prefix = item.proposalId() + "::";
+                result.versions().stream()
+                        .filter(v -> {
+                            CriticRole.CriticReview r = reReviewById.get(prefix + v.variant());
+                            return r != null && !"REJECT".equals(r.decision());
+                        })
+                        .max(Comparator.comparingDouble(v -> {
+                            CriticRole.CriticReview r = reReviewById.get(prefix + v.variant());
+                            return r != null ? r.composite() : 0.0;
+                        }))
+                        .ifPresent(bestVersion -> {
+                            CriticRole.CriticReview bestReview = reReviewById.get(prefix + bestVersion.variant());
+                            if (bestReview != null) {
+                                scored.add(new ScoredCandidate(bestReview.composite(),
+                                        new AlternateEnding(bestVersion.text(), bestReview.composite()),
+                                        mechanism, 0));
+                            }
+                        });
+            }
+        }
+
+        // Tier 2: no-review candidates (failed Critic batch or critic-disabled); composite=0.0,
+        // compositeScore stays null so the hidden AI score remains empty in the UI.
+        for (WriterRole.WriterProposal p : noReviewProposals) {
+            scored.add(new ScoredCandidate(0.0, new AlternateEnding(p.text()), p.technique(), 2));
         }
 
         return scored;
@@ -633,6 +681,10 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
         return result;
     }
 
-    record ScoredCandidate(double composite, AlternateEnding ending, String mechanism) {}
+    record ScoredCandidate(double composite, AlternateEnding ending, String mechanism, int tier) {}
     record FinalSelection(List<ScoredCandidate> selected, int relaxedCount) {}
+
+    enum RankerExecutionOutcome {
+        APPLIED, FALLBACK_ERROR, FALLBACK_EMPTY, SKIPPED
+    }
 }

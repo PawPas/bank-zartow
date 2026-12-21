@@ -54,8 +54,7 @@ class RankerRole {
 
         return client.call("ranker", promptText.version(), promptText.content(), sb.toString(),
                         MAX_TOKENS, THINKING)
-                .map(text -> parseRanking(text, pIdToOriginalId, topSize))
-                .onErrorResume(e -> Mono.just(List.of()));
+                .map(text -> parseRanking(text, pIdToOriginalId, topSize));
     }
 
     static List<String> parseRanking(String text, Map<String, String> pIdToOriginalId, int topSize) {

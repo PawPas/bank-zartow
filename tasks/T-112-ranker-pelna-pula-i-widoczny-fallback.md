@@ -2,7 +2,7 @@
 id: T-112
 epic: E-TR
 title: Ranker na pełnej puli i widoczny fallback
-status: todo
+status: done
 depends_on: [T-111]
 manual_review: true
 ---

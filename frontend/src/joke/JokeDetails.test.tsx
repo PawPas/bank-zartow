@@ -2757,6 +2757,88 @@ describe("JokeDetails", () => {
       expect(container.querySelector(".proposal-item .proposal-save-btn")).toBeInTheDocument();
     });
   });
+
+  // ─── T-112: ranker fallback message ───────────────────────────────────────
+
+  it("shows ranker fallback message on FALLBACK_ERROR when proposals exist", async () => {
+    const stream = captureStream();
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await screen.findByRole("button", { name: "Anuluj" });
+
+    await act(async () => {
+      stream.callbacks.onProposal({ text: "Propozycja 1", candidateId: null, resultId: null });
+      await Promise.resolve();
+      stream.callbacks.onDone?.("FALLBACK_ERROR");
+      stream.callbacks.onEnd();
+      stream.end();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(screen.getByText(/Ranker nie zadziałał/)).toBeInTheDocument();
+  });
+
+  it("shows ranker fallback message on FALLBACK_EMPTY when proposals exist", async () => {
+    const stream = captureStream();
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await screen.findByRole("button", { name: "Anuluj" });
+
+    await act(async () => {
+      stream.callbacks.onProposal({ text: "Propozycja 1", candidateId: null, resultId: null });
+      await Promise.resolve();
+      stream.callbacks.onDone?.("FALLBACK_EMPTY");
+      stream.callbacks.onEnd();
+      stream.end();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(screen.getByText(/Ranker nie zadziałał/)).toBeInTheDocument();
+  });
+
+  it("does not show ranker fallback message when outcome is APPLIED", async () => {
+    const stream = captureStream();
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await screen.findByRole("button", { name: "Anuluj" });
+
+    await act(async () => {
+      stream.callbacks.onProposal({ text: "Propozycja 1", candidateId: null, resultId: null });
+      await Promise.resolve();
+      stream.callbacks.onDone?.("APPLIED");
+      stream.callbacks.onEnd();
+      stream.end();
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText(/Ranker nie zadziałał/)).not.toBeInTheDocument();
+  });
+
+  it("does not show ranker fallback message on FALLBACK_ERROR when no proposals", async () => {
+    const stream = captureStream();
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await screen.findByRole("button", { name: "Anuluj" });
+
+    await act(async () => {
+      stream.callbacks.onDone?.("FALLBACK_ERROR");
+      stream.callbacks.onEnd();
+      stream.end();
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText(/Ranker nie zadziałał/)).not.toBeInTheDocument();
+  });
 });
 
 import { mechanismLabel } from "./JokeDetails.tsx";

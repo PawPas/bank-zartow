@@ -60,6 +60,7 @@ public class AlternateEndingSseController {
     private final GenerationJobService generationJobService;
     private final GenerationJobStore jobStore;
     private final GenerationTelemetryService generationTelemetryService;
+    private final GenerationTelemetryRepository generationTelemetryRepository;
     private final GenerationResultService generationResultService;
     private final GenerationCandidateRepository generationCandidateRepository;
     private final PipelineProperties pipelineProperties;
@@ -75,6 +76,7 @@ public class AlternateEndingSseController {
                                         GenerationJobStore jobStore,
                                         AlternateEndingsProperties properties,
                                         GenerationTelemetryService generationTelemetryService,
+                                        GenerationTelemetryRepository generationTelemetryRepository,
                                         PipelineProperties pipelineProperties,
                                         LlmBudgetGuardService budgetGuardService,
                                         GenerationResultService generationResultService,
@@ -86,6 +88,7 @@ public class AlternateEndingSseController {
         this.generationJobService = generationJobService;
         this.jobStore = jobStore;
         this.generationTelemetryService = generationTelemetryService;
+        this.generationTelemetryRepository = generationTelemetryRepository;
         this.generationResultService = generationResultService;
         this.generationCandidateRepository = generationCandidateRepository;
         this.pipelineProperties = pipelineProperties;
@@ -277,8 +280,11 @@ public class AlternateEndingSseController {
                         () -> {
                             Instant now = Instant.now();
                             generationJobService.markCompleted(generationId, now);
+                            GenerationEvent.SelectionMetadata sm = selectionMetadataRef.get();
                             recordTelemetry(generationId, writerModel, ownerUserId,
-                                    candidateCount.get(), startTime, null, selectionMetadataRef.get());
+                                    candidateCount.get(), startTime, null, sm);
+                            String rankerOutcome = sm != null ? sm.rankerOutcome() : null;
+                            sink.tryEmitNext(new GenerationEvent.GenerationCompleted(rankerOutcome));
                             sink.tryEmitComplete();
                         });
     }
@@ -297,6 +303,8 @@ public class AlternateEndingSseController {
                         sendProposalToClient(emitter, ep.ending().text(), ep.candidateId(), ep.resultId());
                     } else if (event instanceof GenerationEvent.StageReached sr) {
                         sendStage(emitter, sr.stageName());
+                    } else if (event instanceof GenerationEvent.GenerationCompleted gc) {
+                        sendDone(emitter, gc.rankerOutcome());
                     }
                 },
                 error -> {
@@ -343,6 +351,12 @@ public class AlternateEndingSseController {
                                 MediaType.APPLICATION_JSON));
             } catch (IOException | IllegalStateException ignored) {
             }
+        } else if (job.getStatus() == GenerationJobStatus.COMPLETED) {
+            String rankerOutcome = generationTelemetryRepository
+                    .findByGenerationId(job.getGenerationId())
+                    .map(GenerationTelemetry::getRankerOutcome)
+                    .orElse(null);
+            sendDone(emitter, rankerOutcome);
         }
         emitter.complete();
     }
@@ -385,6 +399,17 @@ public class AlternateEndingSseController {
         }
     }
 
+    private static void sendDone(SseEmitter emitter, String rankerOutcome) {
+        try {
+            emitter.send(SseEmitter.event()
+                    .name("done")
+                    .data(java.util.Map.of("rankerOutcome", rankerOutcome != null ? rankerOutcome : ""),
+                            MediaType.APPLICATION_JSON));
+        } catch (IOException | IllegalStateException e) {
+            // Client disconnected.
+        }
+    }
+
     private static void sendHeartbeat(SseEmitter emitter) {
         try {
             emitter.send(SseEmitter.event().comment("ping"));
@@ -420,9 +445,11 @@ public class AlternateEndingSseController {
         long durationMs = Duration.between(startTime, Instant.now()).toMillis();
         int relaxedLimitCount = selectionMetadata != null ? selectionMetadata.relaxedLimitCount() : 0;
         String returnedMechanisms = selectionMetadata != null ? selectionMetadata.returnedMechanisms() : null;
+        String rankerOutcome = selectionMetadata != null ? selectionMetadata.rankerOutcome() : null;
+        int rankerPoolCount = selectionMetadata != null ? selectionMetadata.rankerPoolCount() : 0;
         generationTelemetryService.record(generationId, writerModel,
                 pipelineProperties.analyzerEnabled(), pipelineProperties.criticEnabled(),
                 pipelineProperties.doctorEnabled(), count, durationMs, errorType, ownerUserId,
-                relaxedLimitCount, returnedMechanisms);
+                relaxedLimitCount, returnedMechanisms, rankerOutcome, rankerPoolCount);
     }
 }

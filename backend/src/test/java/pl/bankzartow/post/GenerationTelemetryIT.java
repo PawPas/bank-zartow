@@ -108,6 +108,18 @@ class GenerationTelemetryIT {
     }
 
     @Test
+    void telemetryRecordsRankerOutcomeAndPoolCount() throws Exception {
+        // Mock mode: critic disabled, wide pipeline not active → rankerOutcome null, poolCount 0
+        SseTestClient client = authenticatedClient();
+        Joke joke = jokeRepository.save(new Joke("Test zart ranker", Instant.now()));
+        drainSse(client, joke.getId());
+
+        GenerationTelemetry t = telemetryRepository.findAll().get(0);
+        assertThat(t.getRankerOutcome()).isNull();
+        assertThat(t.getRankerPoolCount()).isZero();
+    }
+
+    @Test
     void telemetryDoesNotContainJokeContent() throws Exception {
         SseTestClient client = authenticatedClient();
         Joke joke = jokeRepository.save(new Joke("Zart XYZ987 unikatowy", Instant.now()));
