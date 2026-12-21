@@ -2,7 +2,7 @@
 id: T-110
 epic: E-RT
 title: "Zapis oceny Critica dla wszystkich zaakceptowanych kandydatów"
-status: todo
+status: done
 depends_on: []
 manual_review: true
 ---

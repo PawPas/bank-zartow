@@ -634,6 +634,7 @@ export interface GenerationCandidateItem {
   status: "ACCEPTED" | "REJECTED";
   rejectionStage: string | null;
   rejectionReason: string | null;
+  aiScore: number | null;
 }
 
 /**

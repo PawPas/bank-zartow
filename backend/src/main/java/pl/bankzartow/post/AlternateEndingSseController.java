@@ -188,7 +188,8 @@ public class AlternateEndingSseController {
                         c.getTechnique(),
                         c.getRejectionStage() == null ? "ACCEPTED" : "REJECTED",
                         c.getRejectionStage(),
-                        c.getRejectionReason()))
+                        c.getRejectionReason(),
+                        c.getAiCompositeScore()))
                 .toList();
         return ResponseEntity.ok(dtos);
     }

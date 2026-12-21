@@ -1073,7 +1073,14 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
                       <div className="all-candidates-badges">
                         <span className="all-candidates-mechanism">{mechanismLabel(c.mechanism)}</span>
                         {c.status === "ACCEPTED" ? (
-                          <span className="all-candidates-accepted">Zaakceptowana</span>
+                          <>
+                            <span className="all-candidates-accepted">Zaakceptowana</span>
+                            {c.aiScore !== null ? (
+                              <span className="all-candidates-ai-score">Ocena AI: {c.aiScore.toLocaleString('pl-PL')}/10</span>
+                            ) : (
+                              <span className="all-candidates-ai-score-missing">Brak oceny AI</span>
+                            )}
+                          </>
                         ) : (
                           <>
                             <span className="all-candidates-status-rejected">Odrzucona</span>

@@ -228,7 +228,7 @@ public class PostConfiguration {
 
         return new WidePipelineOrchestrator(
                 analyzerPort, writersRoomService,
-                candidateRepository, candidateFilter,
+                candidateRepository, candidateFilter, candidateService,
                 criticPort, doctorPort,
                 pipelineProperties.analyzerEnabled(),
                 pipelineProperties.criticEnabled(),
