@@ -184,6 +184,55 @@ class WidePipelineOrchestratorRankerTest {
         assertThat(resultTexts.get(0)).isEqualTo("Puenta Niska");
     }
 
+    // ---- T-113: final order follows `ranking`, even when `scores` disagree with it ----
+
+    @Test
+    void finalOrder_followsRankingEvenWhenScoresDisagree() {
+        WidePipelineOrchestrator orch = orchestratorWithRanker(true, 1, 48);
+
+        List<GenerationCandidate> candidates = List.of(
+                mockCandidate(1L, "Puenta Wysoka", "ABSURD"),
+                mockCandidate(2L, "Puenta Niska", "GRA_SLOW"));
+        stubWritersRoom(candidates, new FilterResult(
+                candidates.stream().map(c -> new FilteredCandidate(c, null)).toList()));
+
+        when(criticClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> {
+                    String prompt = inv.getArgument(3);
+                    return Mono.just(acceptAllJson(prompt));
+                });
+
+        // Ranker: scores say "Puenta Wysoka" (high score 90) beats "Puenta Niska" (score 10),
+        // but `ranking` explicitly puts "Puenta Niska" first anyway. Final order must follow
+        // `ranking`, not `scores` — scores are telemetry only, never a tie-breaker for selection.
+        when(rankerClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> {
+                    String userMsg = inv.getArgument(3);
+                    String pIdWysoka = null;
+                    String pIdNiska = null;
+                    for (String line : userMsg.split("\n")) {
+                        if (line.startsWith("p") && line.contains(":")) {
+                            if (line.contains("Puenta Wysoka")) pIdWysoka = line.split(":")[0].trim();
+                            if (line.contains("Puenta Niska")) pIdNiska = line.split(":")[0].trim();
+                        }
+                    }
+                    return Mono.just("{\"scores\":{\"" + pIdWysoka + "\":90,\"" + pIdNiska + "\":10},"
+                            + "\"ranking\":[\"" + pIdNiska + "\",\"" + pIdWysoka + "\"]}");
+                });
+
+        List<String> resultTexts = new ArrayList<>();
+        StepVerifier.create(orch.generate(REQUEST)
+                        .filter(e -> e instanceof GenerationEvent.EndingProposed)
+                        .cast(GenerationEvent.EndingProposed.class)
+                        .map(e -> e.ending().text())
+                        .doOnNext(resultTexts::add))
+                .expectNextCount(2)
+                .verifyComplete();
+
+        // Final order follows `ranking` ("Niska" first), despite `scores` favoring "Wysoka".
+        assertThat(resultTexts.get(0)).isEqualTo("Puenta Niska");
+    }
+
     // ---- ranker ordering replaces composite ordering for final selection ----
 
     @Test
@@ -611,6 +660,79 @@ class WidePipelineOrchestratorRankerTest {
         boolean sawDoctor = rankerSawTexts.stream().anyMatch(l -> l.contains("Puenta A poprawiona"));
         assertThat(sawOriginal).as("REVISE original in ranker pool").isTrue();
         assertThat(sawDoctor).as("Doctor version in ranker pool").isTrue();
+    }
+
+    // ---- T-113: Doctor version that wins the final carries rankerScore/rankerPosition ----
+
+    @Test
+    void doctorVersionInFinal_carriesRankerScoreAndPosition() {
+        // Same setup as reviseCandidate_originalAndDoctorVersionBothInPool, but the ranker
+        // this time returns a real ranking+scores picking the Doctor version first. The Doctor
+        // version has no row of its own in generation_candidate, so its rankerScore/rankerPosition
+        // must be carried on the final AlternateEnding (generation_result), not persisted via
+        // GenerationCandidateService.
+        WidePipelineOrchestrator orch = new WidePipelineOrchestrator(
+                analyzerClient, writersRoom, candidateRepository, candidateFilter,
+                generationCandidateService, criticClient, doctorClient,
+                false, true, true, MAX_COUNT, 2, Integer.MAX_VALUE,
+                rankerClient, true, 10, 48, promptLoader);
+
+        List<GenerationCandidate> candidates = List.of(
+                mockCandidate(1L, "Puenta A oryginal", "ABSURD"),
+                mockCandidate(2L, "Puenta B", "GRA_SLOW"));
+        stubWritersRoom(candidates, new FilterResult(
+                candidates.stream().map(c -> new FilteredCandidate(c, null)).toList()));
+
+        when(criticClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> {
+                    String prompt = inv.getArgument(3);
+                    if (prompt.contains("ID: 1\n") && !prompt.contains("::")) {
+                        return Mono.just("{\"reviews\":["
+                                + "{\"id\":\"1\",\"scores\":{\"potencjal_komediowy\":5,\"zaskoczenie\":5,"
+                                + "\"spojnosc\":5,\"oryginalnosc\":5,\"naturalnosc\":5,\"rytm\":5},"
+                                + "\"composite\":5.0,\"justification\":\"ok\",\"strongest\":\"s\","
+                                + "\"weaknesses\":\"w\",\"suggestions\":\"s\",\"decision\":\"REVISE\"},"
+                                + "{\"id\":\"2\",\"scores\":{\"potencjal_komediowy\":8,\"zaskoczenie\":8,"
+                                + "\"spojnosc\":8,\"oryginalnosc\":8,\"naturalnosc\":8,\"rytm\":8},"
+                                + "\"composite\":8.0,\"justification\":\"ok\",\"strongest\":\"s\","
+                                + "\"weaknesses\":\"w\",\"suggestions\":\"s\",\"decision\":\"ACCEPT\"}"
+                                + "]}");
+                    }
+                    String userPrompt = inv.getArgument(3);
+                    return Mono.just(acceptAllJson(userPrompt));
+                });
+
+        when(doctorClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenReturn(Mono.just("{\"results\":[{\"id\":\"1\",\"status\":\"OK\","
+                        + "\"versions\":[{\"variant\":\"A\",\"text\":\"Puenta A poprawiona\"}]}]}"));
+
+        when(rankerClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> {
+                    String userMsg = inv.getArgument(3);
+                    String pIdDoctor = null;
+                    for (String line : userMsg.split("\n")) {
+                        if (line.startsWith("p") && line.contains(":") && line.contains("Puenta A poprawiona")) {
+                            pIdDoctor = line.split(":")[0].trim();
+                        }
+                    }
+                    return Mono.just("{\"scores\":{\"" + pIdDoctor + "\":77},"
+                            + "\"ranking\":[\"" + pIdDoctor + "\"]}");
+                });
+
+        List<GenerationEvent.EndingProposed> finals = new ArrayList<>();
+        StepVerifier.create(orch.generate(REQUEST)
+                        .filter(e -> e instanceof GenerationEvent.EndingProposed)
+                        .cast(GenerationEvent.EndingProposed.class)
+                        .doOnNext(finals::add))
+                .expectNextCount(MAX_COUNT)
+                .verifyComplete();
+
+        GenerationEvent.EndingProposed doctorFinal = finals.stream()
+                .filter(e -> e.ending().text().equals("Puenta A poprawiona"))
+                .findFirst().orElseThrow(() -> new AssertionError("Doctor version missing from final"));
+
+        assertThat(doctorFinal.ending().rankerScore()).isEqualTo(77);
+        assertThat(doctorFinal.ending().rankerPosition()).isEqualTo(1);
     }
 
     // ---- T-112: REJECT candidate excluded from pool ----
