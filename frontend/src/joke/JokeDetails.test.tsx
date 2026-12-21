@@ -2214,11 +2214,11 @@ describe("JokeDetails", () => {
   it("non-empty list shows candidates with status labels and rejection reasons", async () => {
     const stream = captureStream();
     const candidates: GenerationCandidateItem[] = [
-      { text: "Puenta A", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null },
-      { text: "Puenta B", mechanism: "GRA_SLOW", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "TOO_LONG" },
-      { text: "Puenta C", mechanism: "ANTYKLIMAKS", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "DUPLICATE" },
-      { text: "Puenta D", mechanism: "ODWROCENIE", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "PREDICTABLE_ENDING" },
-      { text: "Puenta E", mechanism: "HIPERKONKRET", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "THEME_DUPLICATE: Pocałowała żabę i dostała księcia" },
+      { text: "Puenta A", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: null },
+      { text: "Puenta B", mechanism: "GRA_SLOW", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "TOO_LONG", aiScore: null },
+      { text: "Puenta C", mechanism: "ANTYKLIMAKS", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "DUPLICATE", aiScore: null },
+      { text: "Puenta D", mechanism: "ODWROCENIE", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "PREDICTABLE_ENDING", aiScore: null },
+      { text: "Puenta E", mechanism: "HIPERKONKRET", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "THEME_DUPLICATE: Pocałowała żabę i dostała księcia", aiScore: null },
     ];
     fetchAllCandidatesMock.mockResolvedValue(candidates);
     renderDetails();
@@ -2243,8 +2243,8 @@ describe("JokeDetails", () => {
   it("tekst, kategoria i status są osobnymi elementami DOM — brak zlepków", async () => {
     const stream = captureStream();
     const candidates: GenerationCandidateItem[] = [
-      { text: "Puenta Alfa", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null },
-      { text: "Puenta Beta", mechanism: "GRA_SLOW", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "TOO_LONG" },
+      { text: "Puenta Alfa", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: null },
+      { text: "Puenta Beta", mechanism: "GRA_SLOW", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "TOO_LONG", aiScore: null },
     ];
     fetchAllCandidatesMock.mockResolvedValue(candidates);
     renderDetails();
@@ -2277,7 +2277,7 @@ describe("JokeDetails", () => {
   it("puenta odrzucona z powodem — powód jest osobnym elementem", async () => {
     const stream = captureStream();
     const candidates: GenerationCandidateItem[] = [
-      { text: "Puenta Gamma", mechanism: "ANTYKLIMAKS", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "DUPLICATE" },
+      { text: "Puenta Gamma", mechanism: "ANTYKLIMAKS", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "DUPLICATE", aiScore: null },
     ];
     fetchAllCandidatesMock.mockResolvedValue(candidates);
     renderDetails();
@@ -2300,10 +2300,63 @@ describe("JokeDetails", () => {
     expect(reasonEl.className).toContain("all-candidates-reason");
   });
 
+  it("accepted candidate with aiScore shows formatted score", async () => {
+    const stream = captureStream();
+    const candidates: GenerationCandidateItem[] = [
+      { text: "Puenta Z oceną", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: 7 },
+    ];
+    fetchAllCandidatesMock.mockResolvedValue(candidates);
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await reachDoneState(stream);
+    fireEvent.click(screen.getByRole("button", { name: "Pokaż wszystkie puenty" }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Ocena AI:.*\/10/)).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Brak oceny AI")).not.toBeInTheDocument();
+  });
+
+  it("accepted candidate with null aiScore shows 'Brak oceny AI'", async () => {
+    const stream = captureStream();
+    const candidates: GenerationCandidateItem[] = [
+      { text: "Puenta bez oceny", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: null },
+    ];
+    fetchAllCandidatesMock.mockResolvedValue(candidates);
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await reachDoneState(stream);
+    fireEvent.click(screen.getByRole("button", { name: "Pokaż wszystkie puenty" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Brak oceny AI")).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Ocena AI:/)).not.toBeInTheDocument();
+  });
+
+  it("rejected candidate shows no ai score element", async () => {
+    const stream = captureStream();
+    const candidates: GenerationCandidateItem[] = [
+      { text: "Puenta odrzucona", mechanism: "ABSURD", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "TOO_LONG", aiScore: null },
+    ];
+    fetchAllCandidatesMock.mockResolvedValue(candidates);
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await reachDoneState(stream);
+    fireEvent.click(screen.getByRole("button", { name: "Pokaż wszystkie puenty" }));
+
+    await waitFor(() => expect(screen.getByText("Odrzucona")).toBeInTheDocument());
+    expect(screen.queryByText(/Ocena AI:/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Brak oceny AI")).not.toBeInTheDocument();
+  });
+
   it("candidates panel is reset when a new generation starts", async () => {
     const firstStream = captureStream();
     fetchAllCandidatesMock.mockResolvedValue([
-      { text: "Puenta", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null },
+      { text: "Puenta", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: null },
     ]);
     renderDetails();
     await screen.findByLabelText("Wstęp");

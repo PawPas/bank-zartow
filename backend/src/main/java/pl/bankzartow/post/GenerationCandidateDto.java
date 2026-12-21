@@ -5,5 +5,6 @@ record GenerationCandidateDto(
     String mechanism,
     String status,
     String rejectionStage,
-    String rejectionReason
+    String rejectionReason,
+    Double aiScore
 ) {}

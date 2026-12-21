@@ -34,6 +34,7 @@ class WidePipelineOrchestratorTest {
     @Mock WritersRoomService writersRoom;
     @Mock GenerationCandidateRepository candidateRepository;
     @Mock DeterministicCandidateFilter candidateFilter;
+    @Mock GenerationCandidateService generationCandidateService;
     @Mock LlmPort criticClient;
     @Mock LlmPort doctorClient;
 
@@ -48,7 +49,7 @@ class WidePipelineOrchestratorTest {
     void setUp() {
         orchestrator = new WidePipelineOrchestrator(
                 analyzerClient, writersRoom, candidateRepository, candidateFilter,
-                criticClient, doctorClient,
+                generationCandidateService, criticClient, doctorClient,
                 false, true, false, MAX_COUNT, 1, promptLoader);
     }
 
@@ -186,7 +187,7 @@ class WidePipelineOrchestratorTest {
 
         WidePipelineOrchestrator doctorOrchestrator = new WidePipelineOrchestrator(
                 analyzerClient, writersRoom, candidateRepository, candidateFilter,
-                criticClient, doctorClient,
+                generationCandidateService, criticClient, doctorClient,
                 false, true, true, MAX_COUNT, 2, promptLoader);
 
         stubWritersRoom(List.of(c1, c2), new FilterResult(
@@ -275,7 +276,7 @@ class WidePipelineOrchestratorTest {
     void criticDisabledProposalHasNullCompositeScore() {
         WidePipelineOrchestrator noCriticOrch = new WidePipelineOrchestrator(
                 analyzerClient, writersRoom, candidateRepository, candidateFilter,
-                criticClient, doctorClient,
+                generationCandidateService, criticClient, doctorClient,
                 false, false, false, MAX_COUNT, 1, promptLoader);
 
         GenerationCandidate c1 = mockCandidate(1L, "Puenta bez krytyka");

@@ -53,6 +53,14 @@ public class GenerationCandidateService {
     }
 
     @Transactional
+    public void updateCompositeScore(Long id, Double score) {
+        GenerationCandidate candidate = repository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("GenerationCandidate not found: " + id));
+        candidate.setAiCompositeScore(score);
+        repository.save(candidate);
+    }
+
+    @Transactional
     public int deleteOlderThan(Instant threshold) {
         return repository.deleteByCreatedAtBefore(threshold);
     }

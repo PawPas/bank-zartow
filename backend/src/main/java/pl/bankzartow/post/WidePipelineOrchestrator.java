@@ -51,6 +51,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
     private final WritersRoomService writersRoom;
     private final GenerationCandidateRepository candidateRepository;
     private final DeterministicCandidateFilter candidateFilter;
+    private final GenerationCandidateService generationCandidateService;
     private final CriticRole critic;
     private final DoctorRole doctor;
     private final boolean analyzerEnabled;
@@ -65,6 +66,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
                               WritersRoomService writersRoom,
                               GenerationCandidateRepository candidateRepository,
                               DeterministicCandidateFilter candidateFilter,
+                              GenerationCandidateService generationCandidateService,
                               LlmPort criticClient,
                               LlmPort doctorClient,
                               boolean analyzerEnabled,
@@ -74,7 +76,8 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
                               int maxPerMechanism,
                               PromptLoader promptLoader) {
         this(analyzerClient, writersRoom, candidateRepository, candidateFilter,
-                criticClient, doctorClient, analyzerEnabled, criticEnabled, doctorEnabled,
+                generationCandidateService, criticClient, doctorClient,
+                analyzerEnabled, criticEnabled, doctorEnabled,
                 maxCount, maxPerMechanism, Integer.MAX_VALUE, promptLoader);
     }
 
@@ -82,6 +85,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
                               WritersRoomService writersRoom,
                               GenerationCandidateRepository candidateRepository,
                               DeterministicCandidateFilter candidateFilter,
+                              GenerationCandidateService generationCandidateService,
                               LlmPort criticClient,
                               LlmPort doctorClient,
                               boolean analyzerEnabled,
@@ -95,6 +99,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
         Objects.requireNonNull(writersRoom, "writersRoom");
         Objects.requireNonNull(candidateRepository, "candidateRepository");
         Objects.requireNonNull(candidateFilter, "candidateFilter");
+        Objects.requireNonNull(generationCandidateService, "generationCandidateService");
         Objects.requireNonNull(criticClient, "criticClient");
         Objects.requireNonNull(doctorClient, "doctorClient");
         Objects.requireNonNull(promptLoader, "promptLoader");
@@ -102,6 +107,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
         this.writersRoom = writersRoom;
         this.candidateRepository = candidateRepository;
         this.candidateFilter = candidateFilter;
+        this.generationCandidateService = generationCandidateService;
         this.critic = new CriticRole(criticClient, promptLoader);
         this.doctor = new DoctorRole(doctorClient, promptLoader);
         this.analyzerEnabled = analyzerEnabled;
@@ -215,10 +221,26 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
         return Flux.concat(
                 stageSignal("critic"),
                 evaluateInBatches(request, proposals, analysis)
+                        .flatMap(allReviews ->
+                                persistScores(allReviews).thenReturn(allReviews))
                         .flatMapMany(allReviews ->
                                 doctorAndBeyond(request,
                                         new CriticRole.CriticResponse(allReviews),
                                         proposals, analysis)));
+    }
+
+    private Mono<Void> persistScores(List<CriticRole.CriticReview> reviews) {
+        return Mono.<Void>fromRunnable(() -> {
+            for (CriticRole.CriticReview review : reviews) {
+                try {
+                    Long candidateId = Long.parseLong(review.id());
+                    generationCandidateService.updateCompositeScore(candidateId, review.composite());
+                } catch (Exception e) {
+                    log.warn("WidePipelineOrchestrator: failed to persist composite score for id={}: {}",
+                            review.id(), e.getClass().getSimpleName());
+                }
+            }
+        }).subscribeOn(Schedulers.boundedElastic());
     }
 
     private Mono<List<CriticRole.CriticReview>> evaluateInBatches(
