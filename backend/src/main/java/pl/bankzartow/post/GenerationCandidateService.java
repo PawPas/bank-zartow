@@ -61,6 +61,15 @@ public class GenerationCandidateService {
     }
 
     @Transactional
+    public void updateRankerScore(Long id, Integer score, Integer position) {
+        GenerationCandidate candidate = repository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("GenerationCandidate not found: " + id));
+        candidate.setRankerScore(score);
+        candidate.setRankerPosition(position);
+        repository.save(candidate);
+    }
+
+    @Transactional
     public int deleteOlderThan(Instant threshold) {
         return repository.deleteByCreatedAtBefore(threshold);
     }

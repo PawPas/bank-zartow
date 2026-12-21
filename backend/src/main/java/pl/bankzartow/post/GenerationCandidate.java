@@ -46,6 +46,12 @@ public class GenerationCandidate {
     @Column(name = "ai_composite_score")
     private Double aiCompositeScore;
 
+    @Column(name = "ranker_score")
+    private Integer rankerScore;
+
+    @Column(name = "ranker_position")
+    private Integer rankerPosition;
+
     protected GenerationCandidate() {
     }
 
@@ -76,6 +82,8 @@ public class GenerationCandidate {
     public String getRejectionReason() { return rejectionReason; }
     public Instant getCreatedAt() { return createdAt; }
     public Double getAiCompositeScore() { return aiCompositeScore; }
+    public Integer getRankerScore() { return rankerScore; }
+    public Integer getRankerPosition() { return rankerPosition; }
 
     void markRejected(String stage, String reason) {
         this.rejectionStage = stage;
@@ -84,5 +92,13 @@ public class GenerationCandidate {
 
     void setAiCompositeScore(Double score) {
         this.aiCompositeScore = score;
+    }
+
+    void setRankerScore(Integer score) {
+        this.rankerScore = score;
+    }
+
+    void setRankerPosition(Integer position) {
+        this.rankerPosition = position;
     }
 }

@@ -2,7 +2,7 @@
 id: T-113
 epic: E-TR
 title: Oceny rankera zapisane przy kandydatach i osobny ranking w UI
-status: todo
+status: done
 depends_on: [T-112]
 manual_review: true
 ---

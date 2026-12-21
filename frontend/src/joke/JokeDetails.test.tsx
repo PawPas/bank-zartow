@@ -1761,7 +1761,7 @@ describe("JokeDetails", () => {
 
   it("reveals 'Twoja ocena X/5' and 'Critic Y/10' after successful rating", async () => {
     const stream = captureStream();
-    rateCandidateMock.mockResolvedValue({ candidateId: 10, resultId: "r-1", userScore: 4, aiScore: 8.5 });
+    rateCandidateMock.mockResolvedValue({ candidateId: 10, resultId: "r-1", userScore: 4, aiScore: 8.5, rankerScore: null, rankerPosition: null });
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
@@ -1780,7 +1780,7 @@ describe("JokeDetails", () => {
 
   it("shows 'Critic 0/10' when aiScore is zero", async () => {
     const stream = captureStream();
-    rateCandidateMock.mockResolvedValue({ candidateId: 10, resultId: "r-1", userScore: 2, aiScore: 0 });
+    rateCandidateMock.mockResolvedValue({ candidateId: 10, resultId: "r-1", userScore: 2, aiScore: 0, rankerScore: null, rankerPosition: null });
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
@@ -1798,7 +1798,7 @@ describe("JokeDetails", () => {
 
   it("shows 'Brak oceny AI' when aiScore is null", async () => {
     const stream = captureStream();
-    rateCandidateMock.mockResolvedValue({ candidateId: 10, resultId: "r-1", userScore: 3, aiScore: null });
+    rateCandidateMock.mockResolvedValue({ candidateId: 10, resultId: "r-1", userScore: 3, aiScore: null, rankerScore: null, rankerPosition: null });
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
@@ -1816,7 +1816,7 @@ describe("JokeDetails", () => {
 
   it("rating one proposal does not affect another", async () => {
     const stream = captureStream();
-    rateCandidateMock.mockResolvedValue({ candidateId: 10, resultId: "r-1", userScore: 4, aiScore: 7.0 });
+    rateCandidateMock.mockResolvedValue({ candidateId: 10, resultId: "r-1", userScore: 4, aiScore: 7.0, rankerScore: null, rankerPosition: null });
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
@@ -1841,7 +1841,7 @@ describe("JokeDetails", () => {
 
   it("double click on rate button sends only one POST", async () => {
     const stream = captureStream();
-    let resolveRate!: (v: { candidateId: number; resultId: string; userScore: number; aiScore: number | null }) => void;
+    let resolveRate!: (v: { candidateId: number; resultId: string; userScore: number; aiScore: number | null; rankerScore: number | null; rankerPosition: number | null }) => void;
     rateCandidateMock.mockReturnValueOnce(
       new Promise((res) => { resolveRate = res; }),
     );
@@ -1861,7 +1861,7 @@ describe("JokeDetails", () => {
     expect(rateCandidateMock).toHaveBeenCalledOnce();
 
     await act(async () => {
-      resolveRate({ candidateId: 10, resultId: "r-1", userScore: 3, aiScore: null });
+      resolveRate({ candidateId: 10, resultId: "r-1", userScore: 3, aiScore: null, rankerScore: null, rankerPosition: null });
       await Promise.resolve();
     });
 
@@ -1891,7 +1891,7 @@ describe("JokeDetails", () => {
     const stream = captureStream();
     rateCandidateMock
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))
-      .mockResolvedValueOnce({ candidateId: 10, resultId: "r-1", userScore: 5, aiScore: 9.0 });
+      .mockResolvedValueOnce({ candidateId: 10, resultId: "r-1", userScore: 5, aiScore: 9.0, rankerScore: null, rankerPosition: null });
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
@@ -1952,7 +1952,7 @@ describe("JokeDetails", () => {
     const stream = captureStream();
     rateCandidateMock
       .mockRejectedValueOnce(new Error("Nieprawidłowa ocena. Spróbuj ponownie."))
-      .mockResolvedValueOnce({ candidateId: 10, resultId: "r-1", userScore: 2, aiScore: null });
+      .mockResolvedValueOnce({ candidateId: 10, resultId: "r-1", userScore: 2, aiScore: null, rankerScore: null, rankerPosition: null });
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
@@ -1989,7 +1989,7 @@ describe("JokeDetails", () => {
 
   it("replay does not reset an already-submitted rating", async () => {
     const stream = captureStream();
-    rateCandidateMock.mockResolvedValue({ candidateId: 10, resultId: "r-1", userScore: 3, aiScore: null });
+    rateCandidateMock.mockResolvedValue({ candidateId: 10, resultId: "r-1", userScore: 3, aiScore: null, rankerScore: null, rankerPosition: null });
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
@@ -2016,7 +2016,7 @@ describe("JokeDetails", () => {
 
   it("two generations with same candidateId get independent ratings", async () => {
     const firstStream = captureStream();
-    rateCandidateMock.mockResolvedValue({ candidateId: 10, resultId: "r-1", userScore: 2, aiScore: null });
+    rateCandidateMock.mockResolvedValue({ candidateId: 10, resultId: "r-1", userScore: 2, aiScore: null, rankerScore: null, rankerPosition: null });
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
@@ -2053,7 +2053,7 @@ describe("JokeDetails", () => {
     // We test it by starting a stream, clicking rate, then starting a new generation
     // (which increments epoch), then resolving the first rate call.
     const stream = captureStream();
-    let resolveRate!: (v: { candidateId: number; resultId: string; userScore: number; aiScore: number | null }) => void;
+    let resolveRate!: (v: { candidateId: number; resultId: string; userScore: number; aiScore: number | null; rankerScore: number | null; rankerPosition: number | null }) => void;
     rateCandidateMock.mockReturnValueOnce(
       new Promise((res) => { resolveRate = res; }),
     );
@@ -2077,7 +2077,7 @@ describe("JokeDetails", () => {
 
     // Now resolve the stale rate response
     await act(async () => {
-      resolveRate({ candidateId: 10, resultId: "r-1", userScore: 4, aiScore: 7.0 });
+      resolveRate({ candidateId: 10, resultId: "r-1", userScore: 4, aiScore: 7.0, rankerScore: null, rankerPosition: null });
       await Promise.resolve();
     });
 
@@ -2106,7 +2106,7 @@ describe("JokeDetails", () => {
 
   it("clicking a rating button via fireEvent works (keyboard-reachable <button> element)", async () => {
     const stream = captureStream();
-    rateCandidateMock.mockResolvedValue({ candidateId: 10, resultId: "r-1", userScore: 3, aiScore: null });
+    rateCandidateMock.mockResolvedValue({ candidateId: 10, resultId: "r-1", userScore: 3, aiScore: null, rankerScore: null, rankerPosition: null });
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
@@ -2214,11 +2214,11 @@ describe("JokeDetails", () => {
   it("non-empty list shows candidates with status labels and rejection reasons", async () => {
     const stream = captureStream();
     const candidates: GenerationCandidateItem[] = [
-      { text: "Puenta A", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: null },
-      { text: "Puenta B", mechanism: "GRA_SLOW", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "TOO_LONG", aiScore: null },
-      { text: "Puenta C", mechanism: "ANTYKLIMAKS", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "DUPLICATE", aiScore: null },
-      { text: "Puenta D", mechanism: "ODWROCENIE", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "PREDICTABLE_ENDING", aiScore: null },
-      { text: "Puenta E", mechanism: "HIPERKONKRET", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "THEME_DUPLICATE: Pocałowała żabę i dostała księcia", aiScore: null },
+      { text: "Puenta A", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: null, rankerScore: null, rankerPosition: null },
+      { text: "Puenta B", mechanism: "GRA_SLOW", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "TOO_LONG", aiScore: null, rankerScore: null, rankerPosition: null },
+      { text: "Puenta C", mechanism: "ANTYKLIMAKS", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "DUPLICATE", aiScore: null, rankerScore: null, rankerPosition: null },
+      { text: "Puenta D", mechanism: "ODWROCENIE", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "PREDICTABLE_ENDING", aiScore: null, rankerScore: null, rankerPosition: null },
+      { text: "Puenta E", mechanism: "HIPERKONKRET", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "THEME_DUPLICATE: Pocałowała żabę i dostała księcia", aiScore: null, rankerScore: null, rankerPosition: null },
     ];
     fetchAllCandidatesMock.mockResolvedValue(candidates);
     renderDetails();
@@ -2243,8 +2243,8 @@ describe("JokeDetails", () => {
   it("tekst, kategoria i status są osobnymi elementami DOM — brak zlepków", async () => {
     const stream = captureStream();
     const candidates: GenerationCandidateItem[] = [
-      { text: "Puenta Alfa", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: null },
-      { text: "Puenta Beta", mechanism: "GRA_SLOW", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "TOO_LONG", aiScore: null },
+      { text: "Puenta Alfa", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: null, rankerScore: null, rankerPosition: null },
+      { text: "Puenta Beta", mechanism: "GRA_SLOW", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "TOO_LONG", aiScore: null, rankerScore: null, rankerPosition: null },
     ];
     fetchAllCandidatesMock.mockResolvedValue(candidates);
     renderDetails();
@@ -2277,7 +2277,7 @@ describe("JokeDetails", () => {
   it("puenta odrzucona z powodem — powód jest osobnym elementem", async () => {
     const stream = captureStream();
     const candidates: GenerationCandidateItem[] = [
-      { text: "Puenta Gamma", mechanism: "ANTYKLIMAKS", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "DUPLICATE", aiScore: null },
+      { text: "Puenta Gamma", mechanism: "ANTYKLIMAKS", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "DUPLICATE", aiScore: null, rankerScore: null, rankerPosition: null },
     ];
     fetchAllCandidatesMock.mockResolvedValue(candidates);
     renderDetails();
@@ -2303,7 +2303,7 @@ describe("JokeDetails", () => {
   it("accepted candidate with aiScore shows formatted score", async () => {
     const stream = captureStream();
     const candidates: GenerationCandidateItem[] = [
-      { text: "Puenta Z oceną", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: 7 },
+      { text: "Puenta Z oceną", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: 7, rankerScore: null, rankerPosition: null },
     ];
     fetchAllCandidatesMock.mockResolvedValue(candidates);
     renderDetails();
@@ -2321,7 +2321,7 @@ describe("JokeDetails", () => {
   it("accepted candidate with null aiScore shows 'Brak oceny AI'", async () => {
     const stream = captureStream();
     const candidates: GenerationCandidateItem[] = [
-      { text: "Puenta bez oceny", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: null },
+      { text: "Puenta bez oceny", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: null, rankerScore: null, rankerPosition: null },
     ];
     fetchAllCandidatesMock.mockResolvedValue(candidates);
     renderDetails();
@@ -2339,7 +2339,7 @@ describe("JokeDetails", () => {
   it("rejected candidate shows no ai score element", async () => {
     const stream = captureStream();
     const candidates: GenerationCandidateItem[] = [
-      { text: "Puenta odrzucona", mechanism: "ABSURD", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "TOO_LONG", aiScore: null },
+      { text: "Puenta odrzucona", mechanism: "ABSURD", status: "REJECTED", rejectionStage: "deterministic_filter", rejectionReason: "TOO_LONG", aiScore: null, rankerScore: null, rankerPosition: null },
     ];
     fetchAllCandidatesMock.mockResolvedValue(candidates);
     renderDetails();
@@ -2356,7 +2356,7 @@ describe("JokeDetails", () => {
   it("candidates panel is reset when a new generation starts", async () => {
     const firstStream = captureStream();
     fetchAllCandidatesMock.mockResolvedValue([
-      { text: "Puenta", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: null },
+      { text: "Puenta", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: null, rankerScore: null, rankerPosition: null },
     ]);
     renderDetails();
     await screen.findByLabelText("Wstęp");
@@ -2838,6 +2838,210 @@ describe("JokeDetails", () => {
     });
 
     expect(screen.queryByText(/Ranker nie zadziałał/)).not.toBeInTheDocument();
+  });
+
+  // ─── T-113: Ranker scores in proposal card and all-candidates list ─────────
+
+  it("ranker score line appears on proposal card after owner rates with rankerScore", async () => {
+    const stream = captureStream();
+    rateCandidateMock.mockResolvedValue({
+      candidateId: 10, resultId: "r-1", userScore: 4, aiScore: 8.5,
+      rankerScore: 73, rankerPosition: 2,
+    });
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Tekst", candidateId: 10, resultId: "r-1" });
+      await Promise.resolve();
+    });
+
+    // Before rating: ranker line not shown
+    expect(screen.queryByText(/Ranker \d+\/100/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Oceń na 4 z 5" }));
+    await waitFor(() => expect(screen.getByText("Twoja ocena 4/5")).toBeInTheDocument());
+
+    // After rating: ranker score and position shown
+    expect(screen.getByText("Ranker 73/100 · miejsce 2")).toBeInTheDocument();
+  });
+
+  it("ranker score line is hidden when rateCandidate returns null rankerScore", async () => {
+    const stream = captureStream();
+    rateCandidateMock.mockResolvedValue({
+      candidateId: 10, resultId: "r-1", userScore: 3, aiScore: null,
+      rankerScore: null, rankerPosition: null,
+    });
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Tekst", candidateId: 10, resultId: "r-1" });
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Oceń na 3 z 5" }));
+    await waitFor(() => expect(screen.getByText("Twoja ocena 3/5")).toBeInTheDocument());
+
+    expect(screen.queryByText(/Ranker \d+\/100/)).not.toBeInTheDocument();
+  });
+
+  it("ranker score without position shown without place suffix", async () => {
+    const stream = captureStream();
+    rateCandidateMock.mockResolvedValue({
+      candidateId: 10, resultId: "r-1", userScore: 4, aiScore: 7.0,
+      rankerScore: 55, rankerPosition: null,
+    });
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onProposal({ text: "Tekst", candidateId: 10, resultId: "r-1" });
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Oceń na 4 z 5" }));
+    await waitFor(() => expect(screen.getByText("Ranker 55/100")).toBeInTheDocument());
+    expect(screen.queryByText(/miejsce/)).not.toBeInTheDocument();
+  });
+
+  it("all-candidates list shows ranker score for accepted candidates", async () => {
+    const stream = captureStream();
+    const candidates: GenerationCandidateItem[] = [
+      { text: "Puenta Ranked", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: 7, rankerScore: 82, rankerPosition: 1 },
+      { text: "Puenta Unranked", mechanism: "GRA_SLOW", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: 5, rankerScore: null, rankerPosition: null },
+    ];
+    fetchAllCandidatesMock.mockResolvedValue(candidates);
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await reachDoneState(stream);
+    fireEvent.click(screen.getByRole("button", { name: "Pokaż wszystkie puenty" }));
+
+    await waitFor(() => expect(screen.getByText("Ranker: 82/100 · miejsce 1")).toBeInTheDocument());
+    expect(screen.getByText("Brak oceny rankera")).toBeInTheDocument();
+  });
+
+  it("sort buttons appear only when rankerOutcome is APPLIED", async () => {
+    const stream = captureStream();
+    fetchAllCandidatesMock.mockResolvedValue([]);
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onDone?.("FALLBACK_ERROR");
+      stream.callbacks.onEnd();
+      stream.end();
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Pokaż wszystkie puenty" }));
+    await waitFor(() => expect(screen.getByText("Brak dodatkowych danych (tryb classic)")).toBeInTheDocument());
+
+    // FALLBACK_ERROR → no sort buttons
+    expect(screen.queryByRole("group", { name: "Sortowanie listy" })).not.toBeInTheDocument();
+  });
+
+  it("sort buttons appear when rankerOutcome is APPLIED", async () => {
+    const stream = captureStream();
+    fetchAllCandidatesMock.mockResolvedValue([
+      { text: "Puenta", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: null, rankerScore: 70, rankerPosition: 1 },
+    ]);
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onDone?.("APPLIED");
+      stream.callbacks.onEnd();
+      stream.end();
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Pokaż wszystkie puenty" }));
+    await waitFor(() => expect(screen.getByRole("group", { name: "Sortowanie listy" })).toBeInTheDocument());
+
+    expect(screen.getByRole("button", { name: "Domyślne" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ranker" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Critic" })).toBeInTheDocument();
+  });
+
+  it("ranker sort orders: ranked first by position, then by score, then no score", async () => {
+    const stream = captureStream();
+    const candidates: GenerationCandidateItem[] = [
+      { text: "No score",   mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: null, rankerScore: null,  rankerPosition: null },
+      { text: "Score only", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: null, rankerScore: 60,    rankerPosition: null },
+      { text: "Position 2", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: null, rankerScore: 80,    rankerPosition: 2 },
+      { text: "Position 1", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: null, rankerScore: 90,    rankerPosition: 1 },
+    ];
+    fetchAllCandidatesMock.mockResolvedValue(candidates);
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onDone?.("APPLIED");
+      stream.callbacks.onEnd();
+      stream.end();
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Pokaż wszystkie puenty" }));
+    await waitFor(() => expect(screen.getByRole("group", { name: "Sortowanie listy" })).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "Ranker" }));
+
+    await waitFor(() => {
+      const items = screen.getAllByText(/Position \d|Score only|No score/);
+      expect(items[0]).toHaveTextContent("Position 1");
+      expect(items[1]).toHaveTextContent("Position 2");
+      expect(items[2]).toHaveTextContent("Score only");
+      expect(items[3]).toHaveTextContent("No score");
+    });
+  });
+
+  it("critic sort orders candidates by aiScore descending, null last", async () => {
+    const stream = captureStream();
+    const candidates: GenerationCandidateItem[] = [
+      { text: "Score null", mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: null, rankerScore: null, rankerPosition: null },
+      { text: "Score 5",    mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: 5,    rankerScore: null, rankerPosition: null },
+      { text: "Score 9",    mechanism: "ABSURD", status: "ACCEPTED", rejectionStage: null, rejectionReason: null, aiScore: 9,    rankerScore: null, rankerPosition: null },
+    ];
+    fetchAllCandidatesMock.mockResolvedValue(candidates);
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    await act(async () => {
+      await Promise.resolve();
+      stream.callbacks.onDone?.("APPLIED");
+      stream.callbacks.onEnd();
+      stream.end();
+      await Promise.resolve();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Pokaż wszystkie puenty" }));
+    await waitFor(() => expect(screen.getByRole("group", { name: "Sortowanie listy" })).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "Critic" }));
+
+    await waitFor(() => {
+      const items = screen.getAllByText(/Score \d+|Score null/);
+      expect(items[0]).toHaveTextContent("Score 9");
+      expect(items[1]).toHaveTextContent("Score 5");
+      expect(items[2]).toHaveTextContent("Score null");
+    });
   });
 });
 

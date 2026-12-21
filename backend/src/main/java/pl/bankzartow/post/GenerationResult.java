@@ -47,13 +47,20 @@ public class GenerationResult {
     @Column(name = "ai_composite_score", updatable = false)
     private Double aiCompositeScore;
 
+    @Column(name = "ranker_score", updatable = false)
+    private Integer rankerScore;
+
+    @Column(name = "ranker_position", updatable = false)
+    private Integer rankerPosition;
+
     protected GenerationResult() {
     }
 
     GenerationResult(String generationId, int position, long candidateId,
                      String ownerUserId, String pipelineMode,
                      String criticModel, String criticPromptVersion,
-                     Double aiCompositeScore) {
+                     Double aiCompositeScore,
+                     Integer rankerScore, Integer rankerPosition) {
         this.generationId = generationId;
         this.position = position;
         this.candidateId = candidateId;
@@ -62,6 +69,8 @@ public class GenerationResult {
         this.criticModel = criticModel;
         this.criticPromptVersion = criticPromptVersion;
         this.aiCompositeScore = aiCompositeScore;
+        this.rankerScore = rankerScore;
+        this.rankerPosition = rankerPosition;
     }
 
     public UUID getId() {
@@ -98,5 +107,13 @@ public class GenerationResult {
 
     public Double getAiCompositeScore() {
         return aiCompositeScore;
+    }
+
+    public Integer getRankerScore() {
+        return rankerScore;
+    }
+
+    public Integer getRankerPosition() {
+        return rankerPosition;
     }
 }

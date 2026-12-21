@@ -8,10 +8,14 @@ import java.util.Objects;
  * only the proposal text and the AI composite score (null when Critic is disabled
  * or the pipeline runs in mock mode).
  */
-public record AlternateEnding(String text, Double compositeScore) {
+public record AlternateEnding(String text, Double compositeScore, Integer rankerScore, Integer rankerPosition) {
 
     public AlternateEnding(String text) {
-        this(text, null);
+        this(text, null, null, null);
+    }
+
+    public AlternateEnding(String text, Double compositeScore) {
+        this(text, compositeScore, null, null);
     }
 
     public AlternateEnding {

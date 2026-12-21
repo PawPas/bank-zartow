@@ -9,6 +9,7 @@ import reactor.test.StepVerifier;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -932,6 +933,116 @@ class WidePipelineOrchestratorRankerTest {
 
         assertThat(metadata).hasSize(1);
         assertThat(metadata.get(0).rankerOutcome()).isEqualTo("FALLBACK_EMPTY");
+    }
+
+    // ---- T-113: rankerScore and rankerPosition fields in AlternateEnding ----
+
+    @Test
+    void applyRankerScores_rankedCandidateHasScoreAndPositionInEnding() {
+        AlternateEnding endingA = new AlternateEnding("A", 9.0);
+        AlternateEnding endingB = new AlternateEnding("B", 2.0);
+        WidePipelineOrchestrator.ScoredCandidate a = new WidePipelineOrchestrator.ScoredCandidate(9.0, endingA, "ABSURD", 0);
+        WidePipelineOrchestrator.ScoredCandidate b = new WidePipelineOrchestrator.ScoredCandidate(2.0, endingB, "GRA_SLOW", 0);
+
+        List<WidePipelineOrchestrator.ScoredCandidate> all = List.of(a, b);
+        List<WidePipelineOrchestrator.ScoredCandidate> pool = new ArrayList<>(all);
+
+        List<WidePipelineOrchestrator.ScoredCandidate> result =
+                WidePipelineOrchestrator.applyRankerScores(all, pool, List.of("1", "0"), Map.of("0", 70, "1", 85));
+
+        WidePipelineOrchestrator.ScoredCandidate resultA = result.stream()
+                .filter(c -> c.ending().text().equals("A")).findFirst().orElseThrow();
+        WidePipelineOrchestrator.ScoredCandidate resultB = result.stream()
+                .filter(c -> c.ending().text().equals("B")).findFirst().orElseThrow();
+
+        // B ranked first (position 1), A ranked second (position 2)
+        assertThat(resultB.ending().rankerScore()).isEqualTo(85);
+        assertThat(resultB.ending().rankerPosition()).isEqualTo(1);
+        assertThat(resultA.ending().rankerScore()).isEqualTo(70);
+        assertThat(resultA.ending().rankerPosition()).isEqualTo(2);
+    }
+
+    @Test
+    void applyRankerScores_outsidePoolCandidateHasNullRankerScoreAndPosition() {
+        AlternateEnding endingPool = new AlternateEnding("Pool", 9.0);
+        AlternateEnding endingOutside = new AlternateEnding("Outside", 2.0);
+        WidePipelineOrchestrator.ScoredCandidate inPool = new WidePipelineOrchestrator.ScoredCandidate(9.0, endingPool, "ABSURD", 0);
+        WidePipelineOrchestrator.ScoredCandidate outside = new WidePipelineOrchestrator.ScoredCandidate(2.0, endingOutside, "GRA_SLOW", 0);
+
+        // pool contains only inPool, outside is in allScored but not in pool
+        List<WidePipelineOrchestrator.ScoredCandidate> pool = List.of(inPool);
+        List<WidePipelineOrchestrator.ScoredCandidate> all = List.of(inPool, outside);
+
+        List<WidePipelineOrchestrator.ScoredCandidate> result =
+                WidePipelineOrchestrator.applyRankerScores(all, pool, List.of("0"), Map.of("0", 80));
+
+        WidePipelineOrchestrator.ScoredCandidate resultOutside = result.stream()
+                .filter(c -> c.ending().text().equals("Outside")).findFirst().orElseThrow();
+
+        assertThat(resultOutside.ending().rankerScore()).isNull();
+        assertThat(resultOutside.ending().rankerPosition()).isNull();
+    }
+
+    @Test
+    void applyRankerScores_scoredButNotRankedCandidateHasScoreButNullPosition() {
+        AlternateEnding ending = new AlternateEnding("A", 9.0);
+        WidePipelineOrchestrator.ScoredCandidate a = new WidePipelineOrchestrator.ScoredCandidate(9.0, ending, "ABSURD", 0);
+
+        List<WidePipelineOrchestrator.ScoredCandidate> all = List.of(a);
+        List<WidePipelineOrchestrator.ScoredCandidate> pool = new ArrayList<>(all);
+
+        // "0" is scored but not in ranking list
+        List<WidePipelineOrchestrator.ScoredCandidate> result =
+                WidePipelineOrchestrator.applyRankerScores(all, pool, List.of(), Map.of("0", 65));
+
+        assertThat(result.get(0).ending().rankerScore()).isEqualTo(65);
+        assertThat(result.get(0).ending().rankerPosition()).isNull();
+    }
+
+    @Test
+    void rankerScoresAndPositions_surfacedInProposedEndings() {
+        WidePipelineOrchestrator orch = orchestratorWithRanker(true, 10, 48);
+
+        List<GenerationCandidate> candidates = List.of(
+                mockCandidate(1L, "Puenta A", "ABSURD"),
+                mockCandidate(2L, "Puenta B", "GRA_SLOW"));
+        stubWritersRoom(candidates, new FilterResult(
+                candidates.stream().map(c -> new FilteredCandidate(c, null)).toList()));
+
+        when(criticClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> Mono.just(acceptAllJson((String) inv.getArgument(3))));
+
+        // Ranker returns v2 format with scores for both p-IDs
+        when(rankerClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> {
+                    String userMsg = inv.getArgument(3);
+                    java.util.Map<String, String> pIdToText = new java.util.LinkedHashMap<>();
+                    for (String line : userMsg.split("\n")) {
+                        if (line.matches("p\\d+:.*")) {
+                            String[] parts = line.split(":", 2);
+                            pIdToText.put(parts[0].trim(), parts[1].trim());
+                        }
+                    }
+                    String[] pIds = pIdToText.keySet().toArray(new String[0]);
+                    return Mono.just("{\"scores\":{\"" + pIds[0] + "\":88,\"" + pIds[1] + "\":62},"
+                            + "\"ranking\":[\"" + pIds[0] + "\",\"" + pIds[1] + "\"]}");
+                });
+
+        List<AlternateEnding> endings = new ArrayList<>();
+        StepVerifier.create(orch.generate(REQUEST)
+                        .filter(e -> e instanceof GenerationEvent.EndingProposed)
+                        .cast(GenerationEvent.EndingProposed.class)
+                        .map(GenerationEvent.EndingProposed::ending)
+                        .doOnNext(endings::add))
+                .thenConsumeWhile(ignored -> true)
+                .verifyComplete();
+
+        assertThat(endings).isNotEmpty();
+        // All proposed endings that come from ranked pool candidates have scores set
+        for (AlternateEnding e : endings) {
+            assertThat(e.rankerScore()).as("rankerScore should be set for pool candidate").isNotNull();
+            assertThat(e.rankerPosition()).as("rankerPosition should be set for ranked candidate").isNotNull();
+        }
     }
 
     @Test

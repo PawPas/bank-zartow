@@ -37,8 +37,8 @@ class RankerRoleTest {
     // ---- promptVersion ----
 
     @Test
-    void promptVersionIsRankerV1() {
-        assertThat(ranker.promptVersion()).isEqualTo("ranker/v1");
+    void promptVersionIsRankerV2() {
+        assertThat(ranker.promptVersion()).isEqualTo("ranker/v2");
     }
 
     // ---- prompt content checks ----
@@ -192,10 +192,10 @@ class RankerRoleTest {
                 });
 
         StepVerifier.create(ranker.rank(REQUEST, candidates, 2))
-                .consumeNextWith(ids -> {
-                    assertThat(ids).hasSize(2);
-                    assertThat(ids.get(0)).isEqualTo("orig-3");
-                    assertThat(ids.get(1)).isEqualTo("orig-1");
+                .consumeNextWith(result -> {
+                    assertThat(result.ranking()).hasSize(2);
+                    assertThat(result.ranking().get(0)).isEqualTo("orig-3");
+                    assertThat(result.ranking().get(1)).isEqualTo("orig-1");
                 })
                 .verifyComplete();
     }
@@ -222,7 +222,7 @@ class RankerRoleTest {
         // Run multiple times to exercise different shuffle orders
         for (int i = 0; i < 5; i++) {
             StepVerifier.create(ranker.rank(REQUEST, candidates, 1))
-                    .consumeNextWith(ids -> assertThat(ids.get(0)).isEqualTo("orig-2"))
+                    .consumeNextWith(result -> assertThat(result.ranking().get(0)).isEqualTo("orig-2"))
                     .verifyComplete();
         }
     }
@@ -249,7 +249,7 @@ class RankerRoleTest {
                 List.of(new WriterRole.WriterProposal("x", "text", "ABSURD", 8),
                         new WriterRole.WriterProposal("y", "text2", "GRA_SLOW", 8)),
                 5))
-                .consumeNextWith(ids -> assertThat(ids).isEmpty())
+                .consumeNextWith(result -> assertThat(result.ranking()).isEmpty())
                 .verifyComplete();
     }
 
@@ -262,19 +262,100 @@ class RankerRoleTest {
                 List.of(new WriterRole.WriterProposal("x", "text", "ABSURD", 8),
                         new WriterRole.WriterProposal("y", "text2", "GRA_SLOW", 8)),
                 5))
-                .consumeNextWith(ids -> assertThat(ids).isEmpty())
+                .consumeNextWith(result -> assertThat(result.ranking()).isEmpty())
                 .verifyComplete();
     }
 
     @Test
     void rank_emptyCandidateListReturnsEmptyListWithoutCallingLlm() {
         StepVerifier.create(ranker.rank(REQUEST, List.of(), 5))
-                .consumeNextWith(ids -> assertThat(ids).isEmpty())
+                .consumeNextWith(result -> assertThat(result.ranking()).isEmpty())
                 .verifyComplete();
 
         // No LLM call when candidates list is empty
         verify(client, org.mockito.Mockito.never())
                 .call(any(), any(), any(), any(), anyInt(), any());
+    }
+
+    // ---- parseResult: v2 format (scores + ranking) ----
+
+    @Test
+    void parseResult_v2FormatExtractsBothScoresAndRanking() {
+        Map<String, String> pIdMap = Map.of("p1", "id-A", "p2", "id-B", "p3", "id-C");
+
+        RankerRole.RankingResult result = RankerRole.parseResult(
+                "{\"scores\":{\"p1\":62,\"p2\":88,\"p3\":41},\"ranking\":[\"p2\",\"p1\",\"p3\"]}",
+                pIdMap, 3);
+
+        assertThat(result.ranking()).containsExactly("id-B", "id-A", "id-C");
+        assertThat(result.scores()).containsEntry("id-A", 62)
+                .containsEntry("id-B", 88)
+                .containsEntry("id-C", 41);
+    }
+
+    @Test
+    void parseResult_scoreClamped_aboveMax() {
+        Map<String, String> pIdMap = Map.of("p1", "id-A");
+
+        RankerRole.RankingResult result = RankerRole.parseResult(
+                "{\"scores\":{\"p1\":110},\"ranking\":[\"p1\"]}", pIdMap, 1);
+
+        assertThat(result.scores().get("id-A")).isEqualTo(100);
+    }
+
+    @Test
+    void parseResult_scoreClamped_belowMin() {
+        Map<String, String> pIdMap = Map.of("p1", "id-A");
+
+        RankerRole.RankingResult result = RankerRole.parseResult(
+                "{\"scores\":{\"p1\":-5},\"ranking\":[\"p1\"]}", pIdMap, 1);
+
+        assertThat(result.scores().get("id-A")).isEqualTo(0);
+    }
+
+    @Test
+    void parseResult_missingScores_rankingStillWorksAndScoresEmpty() {
+        Map<String, String> pIdMap = Map.of("p1", "id-A", "p2", "id-B");
+
+        RankerRole.RankingResult result = RankerRole.parseResult(
+                "{\"ranking\":[\"p2\",\"p1\"]}", pIdMap, 2);
+
+        assertThat(result.ranking()).containsExactly("id-B", "id-A");
+        assertThat(result.scores()).isEmpty();
+    }
+
+    @Test
+    void parseResult_missingRanking_scoresStillReturnedAndRankingEmpty() {
+        Map<String, String> pIdMap = Map.of("p1", "id-A", "p2", "id-B");
+
+        RankerRole.RankingResult result = RankerRole.parseResult(
+                "{\"scores\":{\"p1\":70,\"p2\":55}}", pIdMap, 2);
+
+        assertThat(result.ranking()).isEmpty();
+        assertThat(result.scores()).containsEntry("id-A", 70).containsEntry("id-B", 55);
+    }
+
+    @Test
+    void parseResult_nonNumericScore_entryOmitted() {
+        Map<String, String> pIdMap = Map.of("p1", "id-A", "p2", "id-B");
+
+        RankerRole.RankingResult result = RankerRole.parseResult(
+                "{\"scores\":{\"p1\":\"banana\",\"p2\":42},\"ranking\":[\"p2\"]}",
+                pIdMap, 1);
+
+        assertThat(result.scores()).doesNotContainKey("id-A");
+        assertThat(result.scores()).containsEntry("id-B", 42);
+    }
+
+    @Test
+    void parseResult_unknownPIdInScores_ignored() {
+        Map<String, String> pIdMap = Map.of("p1", "id-A");
+
+        RankerRole.RankingResult result = RankerRole.parseResult(
+                "{\"scores\":{\"p99\":60,\"p1\":80},\"ranking\":[\"p1\"]}", pIdMap, 1);
+
+        assertThat(result.scores()).containsOnlyKeys("id-A");
+        assertThat(result.scores().get("id-A")).isEqualTo(80);
     }
 
     @Test
