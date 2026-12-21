@@ -1,7 +1,8 @@
 # SCOPE: Bank żartów (pilot)
 
 Status: **do zatwierdzenia** (bramka 1)
-Wersja: 0.7, 2026-12-17 (dodano epiki E-EV, E-MP, E-WR, E-FL, E-TR, E-PU, E-AS, E-FB (turniejowy pipeline puent), zmieniono kryterium anulowania w E-RX i rozstrzygnięto D3; decyzje D-TP-1..8 podjęte przez właściciela 2026-12-17, zapis wykonany mechanicznie na jego zlecenie)
+Wersja: 0.8, 2026-12-21 (dodano decyzję D-TP-10 i task T-111: przesiew przed turniejem robi ranker listowy zamiast Critica, T-080 zastąpiony; T-111 zamiast pierwotnie proponowanego T-110 — ten numer był już zajęty przez zmergowany task "ocena Critica dla wszystkich zaakceptowanych kandydatów"; decyzja właściciela 2026-12-21, zapis wykonany mechanicznie na jego zlecenie)
+Wersja poprzednia: 0.7, 2026-12-17 (dodano epiki E-EV, E-MP, E-WR, E-FL, E-TR, E-PU, E-AS, E-FB (turniejowy pipeline puent), zmieniono kryterium anulowania w E-RX i rozstrzygnięto D3; decyzje D-TP-1..8 podjęte przez właściciela 2026-12-17, zapis wykonany mechanicznie na jego zlecenie)
 Wersja poprzednia: 0.6, 2026-12-13 (dodano epik E-AR wg briefu właściciela `docs/bank-zartow-brief-v1.1-single-user.txt`, zweryfikowanego wobec kodu przez niezależną analizę Opusa; decyzje D-AR-1..6 podjęte przez właściciela 2026-12-13, zapis wykonany mechanicznie na jego zlecenie)
 Wersja poprzednia: 0.5, 2026-11-28 (dodano epik E-ML wg zaakceptowanej propozycji `docs/MAGIC-LINK-SCOPE-PROPOSAL.md`; decyzja właściciela D-ML1 z 2026-11-28, zapis wykonany mechanicznie na jego zlecenie)
 Wersja poprzednia: 0.4, 2026-11-02 (dodano epik E-RX jako rozszerzenie E2, autoryzowane przez właściciela)
@@ -211,7 +212,7 @@ zakresem obecnego planowania.
 ### Epiki E-EV, E-MP, E-WR, E-FL, E-TR, E-PU, E-AS, E-FB: turniejowy pipeline puent
 
 Rozbudowa pipeline'u generowania puent (moduł `post`) i Areny: szeroka generacja, selekcja przez
-porównania parami i pętla z głosami właściciela. Realizują je taski T-055..T-091. Dotychczasowy
+porównania parami i pętla z głosami właściciela. Realizują je taski T-055..T-091 oraz T-111. Dotychczasowy
 pipeline (Analyzer → Writer → Critic → Doctor) zostaje jako tryb `classic` i jest domyślny do
 osobnej decyzji właściciela.
 
@@ -233,6 +234,12 @@ Decyzje właściciela obowiązujące te epiki (2026-12-17):
   dwie użyteczne puenty i jeden timeout to sukces etapu, a jedna użyteczna puenta i dwa
   timeouty kończą etap błędem. W obu przypadkach obowiązuje zakaz automatycznej zmiany
   dostawcy (brak fallbacku) — orkiestrator nie podstawia innego dostawcy po błędzie.
+- D-TP-10 (2026-12-21): przesiew przed turniejem robi ranker listowy (T-111), który porównuje
+  całą zaakceptowaną pulę w jednym wywołaniu, a nie Critic na ocenach bezwzględnych. T-080
+  jest zastąpiony i nie będzie realizowany. Critic i Doctor pozostają opcjonalnym krokiem
+  przed rankerem, sterowanym flagami. (Numer T-111, nie T-110 z pierwotnej propozycji — T-110
+  było już zajęte przez zmergowany task "ocena Critica dla wszystkich zaakceptowanych
+  kandydatów".)
 
 Epik E-EV, pomiar jakości (T-055..T-057, T-059..T-061):
 - zakres: prompty ról w plikach z wersją, telemetria każdego wywołania LLM, strażnik miesięcznego
@@ -257,9 +264,9 @@ Epik E-FL, filtr i różnorodność (T-074..T-076, T-082):
 - zakres: filtr deterministyczny, embeddingi w pamięci, klastrowanie, reprezentanci klastrów
 - kryterium: pierwsze trzy puenty wyniku pochodzą z różnych klastrów, gdy istnieją co najmniej trzy
 
-Epik E-TR, turniej sędziów (T-077..T-081, T-083):
+Epik E-TR, turniej sędziów (T-077..T-079, T-081, T-083, T-111):
 - zakres: rola sędziego porównującego pary, osobna historia meczów AI, ranking Bradley-Terry,
-  Critic jako przesiew, orkiestracja turnieju, tryb `tournament`
+  ranker listowy jako przesiew, orkiestracja turnieju, tryb `tournament`
 - kryterium: panel sędziów ma na zestawie ewaluacyjnym wyższą zgodność z głosami właściciela niż
   Critic; Elo Areny i głosy właściciela pozostają bez zmian
 

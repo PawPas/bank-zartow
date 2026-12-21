@@ -3,7 +3,7 @@ id: T-087
 epic: E-AS
 title: Szybki wynik wstępny przed turniejem
 status: todo
-depends_on: [T-067, T-080]
+depends_on: [T-067, T-111]
 manual_review: false
 ---
 
@@ -11,7 +11,7 @@ manual_review: false
 Użytkownik ma dostać pierwsze puenty od razu, a nie po kilku minutach turnieju.
 
 ## Zakres
-- Po przesiewie strumień emituje najlepsze puenty oznaczone jako wstępne.
+- Po rankerze (T-111) strumień emituje czołówkę jego listy jako puenty oznaczone jako wstępne.
 - Po zakończeniu pipeline'u strumień emituje wynik końcowy zastępujący wstępny.
 
 ## Poza zakresem

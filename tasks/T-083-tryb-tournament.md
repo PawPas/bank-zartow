@@ -12,7 +12,8 @@ Pełny tryb turniejowy ma być włączany konfiguracją i porównywalny z dotych
 
 ## Zakres
 - `app.post.pipeline.mode` dostaje wartość `tournament`: Analyzer, pokój, filtr (T-074),
-  przesiew, turniej, wynik.
+  ranker jako przesiew (T-111), turniej, wynik.
+- W trybie `tournament` ranker zwraca 16 puent (D-TP-8), a o kolejności wyniku decyduje turniej.
 - Tryb działa bez klastrów: klastrowanie (T-082) i embeddingi (T-075) są opcjonalnym
   rozszerzeniem, nie zależnością blokującą. Jeśli spike T-064 da `no-go`, turniej dalej działa
   bez reprezentantów klastrów.
