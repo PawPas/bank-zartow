@@ -37,7 +37,7 @@ class PostConfigurationTest {
         assertThat(generator).isInstanceOf(MockAlternateEndingsGenerator.class);
     }
 
-    private static final PipelineProperties ALL_ENABLED = new PipelineProperties(true, true, true, "classic", 1, 2);
+    private static final PipelineProperties ALL_ENABLED = new PipelineProperties(true, true, true, "classic", 1, 2, false, 10, 48);
 
     private static final WritersRoomProperties EMPTY_WRITERS_ROOM =
             new WritersRoomProperties(java.util.List.of(), 0, 1, null);
@@ -122,7 +122,7 @@ class PostConfigurationTest {
     @Test
     void unknownPipelineModeThrowsIllegalStateException() {
         LlmCallTelemetryService mockTelemetry = mock(LlmCallTelemetryService.class);
-        PipelineProperties unknownMode = new PipelineProperties(true, true, true, "turbo", 1, 2);
+        PipelineProperties unknownMode = new PipelineProperties(true, true, true, "turbo", 1, 2, false, 10, 48);
         assertThatThrownBy(() -> configuration.jokeOrchestrator(
                 anthropicProps(), DEFAULT_ROLE_PROPS, unknownMode, "test-api-key",
                 mockTelemetry, FULL_PRICING, mockFactory(),
@@ -329,6 +329,90 @@ class PostConfigurationTest {
                     AlternateEndingsProperties props = ctx.getBean(AlternateEndingsProperties.class);
                     assertThat(props.timeout()).isEqualTo(Duration.ofSeconds(225));
                 });
+    }
+
+    // ---- ranker config in wide mode ----
+
+    private static WritersRoomProperties minimalWritersRoomProps() {
+        return new WritersRoomProperties(
+                java.util.List.of(new WritersRoomProperties.WriterConfig(
+                        WriterRole.ComedyMechanism.ABSURD, "anthropic", "claude-opus-5-5", Duration.ofSeconds(60), 2)),
+                1, 1, Duration.ofSeconds(120));
+    }
+
+    private static RoleLlmProperties rankerEnabledRoles() {
+        return new RoleLlmProperties(Map.of(
+                "critic", new RoleLlmProperties.RoleConfig("anthropic", "claude-haiku-5-5", Duration.ofSeconds(45)),
+                "doctor", new RoleLlmProperties.RoleConfig("anthropic", "claude-haiku-5-5", Duration.ofSeconds(45)),
+                "analyzer", new RoleLlmProperties.RoleConfig("anthropic", "claude-haiku-5-5", Duration.ofSeconds(15)),
+                "ranker", new RoleLlmProperties.RoleConfig("anthropic", "claude-opus-5-5", Duration.ofSeconds(60))));
+    }
+
+    private static RoleLlmProperties rankerMissingRoles() {
+        return new RoleLlmProperties(Map.of(
+                "critic", new RoleLlmProperties.RoleConfig("anthropic", "claude-haiku-5-5", Duration.ofSeconds(45)),
+                "doctor", new RoleLlmProperties.RoleConfig("anthropic", "claude-haiku-5-5", Duration.ofSeconds(45)),
+                "analyzer", new RoleLlmProperties.RoleConfig("anthropic", "claude-haiku-5-5", Duration.ofSeconds(15))));
+    }
+
+    @Test
+    void wideMode_rankerEnabled_missingRoleConfigBlocksStart() {
+        // wide mode + rankerEnabled=true + no "ranker" role config → fail-closed
+        PipelineProperties wideRankerEnabled = new PipelineProperties(
+                false, true, false, "wide", 1, 2, true, 10, 48);
+
+        assertThatThrownBy(() -> configuration.jokeOrchestrator(
+                anthropicProps(), rankerMissingRoles(), wideRankerEnabled, "test-key",
+                mock(LlmCallTelemetryService.class), FULL_PRICING,
+                mockFactory(), minimalWritersRoomProps(),
+                mock(GenerationCandidateRepository.class),
+                mock(DeterministicCandidateFilter.class),
+                mock(GenerationCandidateService.class), PROPERTIES))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("ranker");
+    }
+
+    @Test
+    void wideMode_rankerEnabled_missingPricingBlocksStart() {
+        // wide mode + rankerEnabled=true + ranker model (opus) has no pricing → fail-closed
+        PipelineProperties wideRankerEnabled = new PipelineProperties(
+                false, true, false, "wide", 1, 2, true, 10, 48);
+        // Pricing has haiku but NOT opus (ranker uses opus)
+        LlmPricingProperties haikuOnlyPricing = new LlmPricingProperties(
+                Map.of("claude-haiku-5-5", new LlmPricingProperties.ModelPrice(0.8, 4.0)));
+
+        assertThatThrownBy(() -> configuration.jokeOrchestrator(
+                anthropicProps(), rankerEnabledRoles(), wideRankerEnabled, "test-key",
+                mock(LlmCallTelemetryService.class), haikuOnlyPricing,
+                mockFactory(), minimalWritersRoomProps(),
+                mock(GenerationCandidateRepository.class),
+                mock(DeterministicCandidateFilter.class),
+                mock(GenerationCandidateService.class), PROPERTIES))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("claude-opus-5-5");
+    }
+
+    @Test
+    void wideMode_rankerDisabled_missingRoleConfigDoesNotBlockStart() {
+        // wide mode + rankerEnabled=false + no "ranker" role config → OK (disabled role not validated)
+        PipelineProperties wideRankerDisabled = new PipelineProperties(
+                false, true, false, "wide", 1, 2, false, 10, 48);
+        LlmPricingProperties haikuOnlyPricing = new LlmPricingProperties(
+                Map.of("claude-haiku-5-5", new LlmPricingProperties.ModelPrice(0.8, 4.0)));
+
+        // Should not throw IllegalStateException about ranker
+        // (may still succeed or fail on other grounds — just must not fail on ranker config)
+        try {
+            configuration.jokeOrchestrator(
+                    anthropicProps(), rankerMissingRoles(), wideRankerDisabled, "test-key",
+                    mock(LlmCallTelemetryService.class), haikuOnlyPricing,
+                    mockFactory(), minimalWritersRoomProps(),
+                    mock(GenerationCandidateRepository.class),
+                    mock(DeterministicCandidateFilter.class),
+                    mock(GenerationCandidateService.class), PROPERTIES);
+        } catch (IllegalStateException e) {
+            assertThat(e.getMessage()).doesNotContain("ranker");
+        }
     }
 
     @Test

@@ -65,6 +65,17 @@ interface RatingState {
   errorMessage?: string;
 }
 
+function stageLabel(stageName: string): string {
+  switch (stageName) {
+    case "analyzer": return "Analiza wstępu…";
+    case "writer": return "Pisanie puent…";
+    case "critic": return "Ocena puent…";
+    case "doctor": return "Poprawianie puent…";
+    case "ranker": return "Ranking puent…";
+    default: return "Generowanie propozycji…";
+  }
+}
+
 function sseErrorToPolish(errorType: string): string {
   switch (errorType) {
     case "timeout":
@@ -182,6 +193,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
   const [showAllCandidates, setShowAllCandidates] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
+  const [currentStage, setCurrentStage] = useState<string | null>(null);
   const streamAbort = useRef<AbortController | null>(null);
   const streamEpoch = useRef(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -217,6 +229,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     setAllCandidates(null);
     setFetchingAllCandidates(false);
     setShowAllCandidates(false);
+    setCurrentStage(null);
 
     const savedGenId = sessionStorage.getItem(sessionStorageKey(jokeId));
     if (savedGenId !== null) {
@@ -265,6 +278,10 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
             } else {
               setProposals((prev) => [...prev, proposal]);
             }
+          },
+          onStage(stageName) {
+            if (!mounted.current || streamEpoch.current !== epoch) return;
+            setCurrentStage(stageName);
           },
           onSseError(errorType) {
             if (!mounted.current || streamEpoch.current !== epoch) return;
@@ -329,6 +346,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     setAllCandidates(null);
     setFetchingAllCandidates(false);
     setShowAllCandidates(false);
+    setCurrentStage(null);
   }
 
   const load = useCallback(async () => {
@@ -402,6 +420,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     setAllCandidates(null);
     setFetchingAllCandidates(false);
     setShowAllCandidates(false);
+    setCurrentStage(null);
     timerRef.current = setInterval(() => {
       setElapsedSeconds((s) => s + 1);
     }, 1000);
@@ -955,7 +974,9 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
           <div className="ai-loading-row">
             <span className="ai-spinner" aria-hidden="true" />
             <p className="ai-loading">
-              <span aria-live="polite">Generowanie propozycji…</span>
+              <span aria-live="polite">
+                {currentStage !== null ? stageLabel(currentStage) : "Generowanie propozycji…"}
+              </span>
               <span aria-hidden="true"> ({elapsedSeconds}s)</span>
             </p>
           </div>

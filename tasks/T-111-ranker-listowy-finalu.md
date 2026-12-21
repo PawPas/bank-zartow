@@ -2,7 +2,7 @@
 id: T-111
 epic: E-TR
 title: Ranker listowy puli
-status: todo
+status: done
 depends_on: [T-063, T-073]
 manual_review: true
 ---
