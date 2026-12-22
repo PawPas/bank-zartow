@@ -8,6 +8,7 @@ import {
   fetchJokeDetail,
   NotFoundError,
   rateCandidate,
+  rateGenerationCandidate,
   selectPunchline,
   startAlternateEndings,
   streamAlternateEndings,
@@ -64,6 +65,12 @@ interface RatingState {
   aiScore?: number | null;
   rankerScore?: number | null;
   rankerPosition?: number | null;
+  errorMessage?: string;
+}
+
+interface GenCandidateRatingState {
+  status: "saving" | "done" | "error";
+  userScore?: number;
   errorMessage?: string;
 }
 
@@ -200,6 +207,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
   const [currentStage, setCurrentStage] = useState<string | null>(null);
   const [rankerOutcome, setRankerOutcome] = useState<string | null>(null);
   const [sortMode, setSortMode] = useState<SortMode>("default");
+  const [genCandidateRatings, setGenCandidateRatings] = useState<Map<number, GenCandidateRatingState>>(new Map());
   const streamAbort = useRef<AbortController | null>(null);
   const streamEpoch = useRef(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -231,6 +239,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     setSavingProposalSet(new Set());
     setSavedProposalSet(new Set());
     setRatings(new Map());
+    setGenCandidateRatings(new Map());
     setCurrentGenerationId(null);
     setAllCandidates(null);
     setFetchingAllCandidates(false);
@@ -354,6 +363,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     setSavedProposalSet(new Set());
     setSavingProposalSet(new Set());
     setRatings(new Map());
+    setGenCandidateRatings(new Map());
     setCurrentGenerationId(null);
     setAllCandidates(null);
     setFetchingAllCandidates(false);
@@ -430,6 +440,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     setProposals([]);
     setSavedProposalSet(new Set());
     setRatings(new Map());
+    setGenCandidateRatings(new Map());
     setCurrentGenerationId(null);
     setAllCandidates(null);
     setFetchingAllCandidates(false);
@@ -556,6 +567,33 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     }
   }
 
+  async function handleRateGenerationCandidate(candidateId: number, score: number) {
+    const capturedEpoch = streamEpoch.current;
+    setGenCandidateRatings((prev) => new Map(prev).set(candidateId, { status: "saving" }));
+    try {
+      const result = await rateGenerationCandidate(jokeId, candidateId, score);
+      if (!mounted.current || streamEpoch.current !== capturedEpoch) return;
+      setGenCandidateRatings((prev) =>
+        new Map(prev).set(candidateId, { status: "done", userScore: result.userScore }),
+      );
+    } catch (cause) {
+      if (!mounted.current || streamEpoch.current !== capturedEpoch) return;
+      if (cause instanceof UnauthorizedError) {
+        onSessionExpired();
+        return;
+      }
+      const message =
+        cause instanceof TypeError
+          ? "Błąd sieci. Spróbuj ponownie."
+          : cause instanceof Error
+            ? cause.message
+            : "Błąd sieci. Spróbuj ponownie.";
+      setGenCandidateRatings((prev) =>
+        new Map(prev).set(candidateId, { status: "error", errorMessage: message }),
+      );
+    }
+  }
+
   async function handleShowAllCandidates() {
     if (currentGenerationId === null) return;
     if (allCandidates !== null) {
@@ -567,6 +605,14 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
       const candidates = await fetchAllCandidates(jokeId, currentGenerationId);
       if (!mounted.current) return;
       setAllCandidates(candidates);
+      // Initialize ratings from pre-existing userScore values loaded from DB
+      const initialRatings = new Map<number, GenCandidateRatingState>();
+      for (const c of candidates) {
+        if (c.userScore !== null) {
+          initialRatings.set(c.id, { status: "done", userScore: c.userScore });
+        }
+      }
+      setGenCandidateRatings(initialRatings);
       setShowAllCandidates(true);
     } catch (cause) {
       if (!mounted.current) return;
@@ -1166,36 +1212,76 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
                         return 0;
                       }
                       return 0;
-                    }).map((c, idx) => (
-                      <li key={idx} className="all-candidates-item">
-                        <span className="all-candidates-text">{c.text}</span>
-                        <div className="all-candidates-badges">
-                          <span className="all-candidates-mechanism">{mechanismLabel(c.mechanism)}</span>
-                          {c.status === "ACCEPTED" ? (
-                            <>
-                              <span className="all-candidates-accepted">Zaakceptowana</span>
-                              {c.aiScore !== null ? (
-                                <span className="all-candidates-ai-score">Ocena AI: {c.aiScore.toLocaleString('pl-PL')}/10</span>
-                              ) : (
-                                <span className="all-candidates-ai-score-missing">Brak oceny AI</span>
-                              )}
-                              {c.rankerScore !== null ? (
-                                <span className="all-candidates-ranker-score">
-                                  Ranker: {c.rankerScore}/100{c.rankerPosition !== null ? ` · miejsce ${c.rankerPosition}` : ""}
-                                </span>
-                              ) : (
-                                <span className="all-candidates-ranker-score-missing">Brak oceny rankera</span>
-                              )}
-                            </>
-                          ) : (
-                            <>
-                              <span className="all-candidates-status-rejected">Odrzucona</span>
-                              <span className="all-candidates-reason">{rejectionReasonLabel(c.rejectionReason)}</span>
-                            </>
-                          )}
-                        </div>
-                      </li>
-                    ))}
+                    }).map((c) => {
+                      const genRating = genCandidateRatings.get(c.id);
+                      return (
+                        <li key={c.id} className="all-candidates-item">
+                          <span className="all-candidates-text">{c.text}</span>
+                          <div className="all-candidates-badges">
+                            <span className="all-candidates-mechanism">{mechanismLabel(c.mechanism)}</span>
+                            {c.status === "ACCEPTED" ? (
+                              <>
+                                <span className="all-candidates-accepted">Zaakceptowana</span>
+                                {c.aiScore !== null ? (
+                                  <span className="all-candidates-ai-score">Ocena AI: {c.aiScore.toLocaleString('pl-PL')}/10</span>
+                                ) : (
+                                  <span className="all-candidates-ai-score-missing">Brak oceny AI</span>
+                                )}
+                                {c.rankerScore !== null ? (
+                                  <span className="all-candidates-ranker-score">
+                                    Ranker: {c.rankerScore}/100{c.rankerPosition !== null ? ` · miejsce ${c.rankerPosition}` : ""}
+                                  </span>
+                                ) : (
+                                  <span className="all-candidates-ranker-score-missing">Brak oceny rankera</span>
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                <span className="all-candidates-status-rejected">Odrzucona</span>
+                                <span className="all-candidates-reason">{rejectionReasonLabel(c.rejectionReason)}</span>
+                                {c.aiScore !== null && (
+                                  <span className="all-candidates-ai-score">Ocena AI: {c.aiScore.toLocaleString('pl-PL')}/10</span>
+                                )}
+                                {c.rankerScore !== null && (
+                                  <span className="all-candidates-ranker-score">
+                                    Ranker: {c.rankerScore}/100{c.rankerPosition !== null ? ` · miejsce ${c.rankerPosition}` : ""}
+                                  </span>
+                                )}
+                              </>
+                            )}
+                          </div>
+                          <div className="all-candidates-rating">
+                            {genRating?.status === "done" ? (
+                              <span className="all-candidates-rating-score">
+                                Twoja ocena {genRating.userScore}/5
+                              </span>
+                            ) : (
+                              <>
+                                {genRating?.status === "error" && genRating.errorMessage && (
+                                  <p className="all-candidates-rating-error" role="alert">
+                                    {genRating.errorMessage}
+                                  </p>
+                                )}
+                                <div role="group" aria-label="Ocena puenty">
+                                  {[1, 2, 3, 4, 5].map((n) => (
+                                    <button
+                                      key={n}
+                                      type="button"
+                                      className="all-candidates-rating-btn"
+                                      aria-label={`Oceń na ${n} z 5`}
+                                      onClick={() => void handleRateGenerationCandidate(c.id, n)}
+                                      disabled={genRating?.status === "saving"}
+                                    >
+                                      {n}
+                                    </button>
+                                  ))}
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </>
               )

@@ -179,6 +179,47 @@ class GenerationCandidateRankerScoreIT {
     }
 
     @Test
+    void rejectCandidateByCritic_getsRankerScoreWhenInPool() {
+        String genId = UUID.randomUUID().toString();
+        GenerationCandidate cAccept = candidateService.save(genId, "Puenta Accepted", "ABSURD", "mock", "m", "v1");
+        GenerationCandidate cReject = candidateService.save(genId, "Puenta Rejected", "GRA_SLOW", "mock", "m", "v1");
+
+        stubWritersRoom(2);
+        stubFilterAllAccepted();
+
+        when(mockCritic.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> {
+                    String prompt = inv.getArgument(3);
+                    StringBuilder sb = new StringBuilder("{\"reviews\":[");
+                    boolean first = true;
+                    for (String line : prompt.split("\n")) {
+                        if (line.startsWith("ID: ")) {
+                            String id = line.substring(4).trim();
+                            if (!first) sb.append(",");
+                            String decision = id.equals(String.valueOf(cReject.getId())) ? "REJECT" : "ACCEPT";
+                            int score = decision.equals("REJECT") ? 2 : 8;
+                            sb.append(reviewJson(id, score, decision));
+                            first = false;
+                        }
+                    }
+                    return Mono.just(sb.append("]}").toString());
+                });
+        when(mockRanker.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> Mono.just(buildRankerJsonFromPrompt(inv.getArgument(3))));
+
+        orchestrator.generate(REQUEST)
+                .contextWrite(ctx -> ctx.put("generationId", genId))
+                .collectList()
+                .block(Duration.ofSeconds(10));
+
+        // REJECT is in pool (tier3) → ranker scores are saved for it too
+        assertThat(candidateRepository.findById(cReject.getId()).get().getRankerScore()).isNotNull();
+        assertThat(candidateRepository.findById(cReject.getId()).get().getRankerPosition()).isNotNull();
+        // ACCEPT still has scores too
+        assertThat(candidateRepository.findById(cAccept.getId()).get().getRankerScore()).isNotNull();
+    }
+
+    @Test
     void candidateRejectedByFilterHasNullRankerScoreAndPosition() {
         String genId = UUID.randomUUID().toString();
         GenerationCandidate c1 = candidateService.save(genId, "Puenta A", "ABSURD", "mock", "m", "v1");

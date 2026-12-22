@@ -2,7 +2,7 @@
 id: T-114
 epic: E-TR
 title: Ranker widzi REJECT Critica, ocena 1-5 na pelnej liscie kandydatow
-status: todo
+status: done
 depends_on: [T-113]
 manual_review: true
 ---

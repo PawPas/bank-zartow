@@ -735,10 +735,10 @@ class WidePipelineOrchestratorRankerTest {
         assertThat(doctorFinal.ending().rankerPosition()).isEqualTo(1);
     }
 
-    // ---- T-112: REJECT candidate excluded from pool ----
+    // ---- T-114: REJECT candidate included in ranker pool ----
 
     @Test
-    void rejectCandidate_excludedFromRankerAndFinalOutput() {
+    void rejectCandidate_includedInRankerPool_bothInFinal() {
         WidePipelineOrchestrator orch = orchestratorWithRanker(true, 10, 48);
 
         List<GenerationCandidate> candidates = List.of(
@@ -759,19 +759,131 @@ class WidePipelineOrchestratorRankerTest {
                         + "\"weaknesses\":\"w\",\"suggestions\":\"s\",\"decision\":\"ACCEPT\"}"
                         + "]}"));
 
+        // REJECT is in pool now → pool size = 2 → ranker IS called; ACCEPT ranked first
+        when(rankerClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> {
+                    String userMsg = inv.getArgument(3);
+                    String pIdAccepted = null;
+                    for (String line : userMsg.split("\n")) {
+                        if (line.contains("Puenta Zaakceptowana") && line.startsWith("p")) {
+                            pIdAccepted = line.split(":")[0].trim();
+                        }
+                    }
+                    return Mono.just("{\"ranking\":[\"" + pIdAccepted + "\"]}");
+                });
+
         List<String> resultTexts = new ArrayList<>();
         StepVerifier.create(orch.generate(REQUEST)
                         .filter(e -> e instanceof GenerationEvent.EndingProposed)
                         .cast(GenerationEvent.EndingProposed.class)
                         .map(e -> e.ending().text())
                         .doOnNext(resultTexts::add))
-                .expectNextCount(1)
+                .expectNextCount(2)  // ACCEPT + REJECT both in pool, maxCount=3 but only 2 candidates
                 .verifyComplete();
 
-        // Only 1 candidate survives REJECT → ranker is skipped (single candidate)
-        assertThat(resultTexts).doesNotContain("Puenta Odrzucona");
+        // Both appear: REJECT is in pool, ranker is called (pool.size > 1)
         assertThat(resultTexts).contains("Puenta Zaakceptowana");
-        verify(rankerClient, never()).call(any(), any(), any(), any(), anyInt(), any());
+        assertThat(resultTexts).contains("Puenta Odrzucona");
+        // ACCEPT ranked first by ranker
+        assertThat(resultTexts.get(0)).isEqualTo("Puenta Zaakceptowana");
+    }
+
+    @Test
+    void rejectCandidate_winsWhenRankerPicksItFirst() {
+        WidePipelineOrchestrator orch = orchestratorWithRanker(true, 10, 48);
+
+        List<GenerationCandidate> candidates = List.of(
+                mockCandidate(1L, "Puenta Odrzucona", "ABSURD"),
+                mockCandidate(2L, "Puenta Zaakceptowana", "GRA_SLOW"));
+        stubWritersRoom(candidates, new FilterResult(
+                candidates.stream().map(c -> new FilteredCandidate(c, null)).toList()));
+
+        when(criticClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenReturn(Mono.just("{\"reviews\":["
+                        + "{\"id\":\"1\",\"scores\":{\"potencjal_komediowy\":2,\"zaskoczenie\":2,"
+                        + "\"spojnosc\":2,\"oryginalnosc\":2,\"naturalnosc\":2,\"rytm\":2},"
+                        + "\"composite\":2.0,\"justification\":\"zle\",\"strongest\":\"s\","
+                        + "\"weaknesses\":\"w\",\"suggestions\":\"s\",\"decision\":\"REJECT\"},"
+                        + "{\"id\":\"2\",\"scores\":{\"potencjal_komediowy\":8,\"zaskoczenie\":8,"
+                        + "\"spojnosc\":8,\"oryginalnosc\":8,\"naturalnosc\":8,\"rytm\":8},"
+                        + "\"composite\":8.0,\"justification\":\"ok\",\"strongest\":\"s\","
+                        + "\"weaknesses\":\"w\",\"suggestions\":\"s\",\"decision\":\"ACCEPT\"}"
+                        + "]}"));
+
+        // Ranker picks REJECT first — it wins the final despite lower composite
+        when(rankerClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> {
+                    String userMsg = inv.getArgument(3);
+                    String pIdRejected = null;
+                    for (String line : userMsg.split("\n")) {
+                        if (line.contains("Puenta Odrzucona") && line.startsWith("p")) {
+                            pIdRejected = line.split(":")[0].trim();
+                        }
+                    }
+                    return Mono.just("{\"ranking\":[\"" + pIdRejected + "\"]}");
+                });
+
+        List<String> resultTexts = new ArrayList<>();
+        StepVerifier.create(orch.generate(REQUEST)
+                        .filter(e -> e instanceof GenerationEvent.EndingProposed)
+                        .cast(GenerationEvent.EndingProposed.class)
+                        .map(e -> e.ending().text())
+                        .doOnNext(resultTexts::add))
+                .expectNextCount(2)
+                .verifyComplete();
+
+        // REJECT wins when ranker says so — by design, not a bug
+        assertThat(resultTexts.get(0)).isEqualTo("Puenta Odrzucona");
+    }
+
+    @Test
+    void poolTrimming_rejectDropsBeforeNoReview() {
+        int poolSize = 2;
+        WidePipelineOrchestrator orch = orchestratorWithRanker(true, 10, poolSize);
+
+        // 3 candidates: id=1 ACCEPT (tier0, composite 8), id=2 no-review (tier2, composite 0),
+        // id=3 REJECT (tier3, composite 4). poolSize=2 → trim 1 → REJECT (tier3) dropped first.
+        List<GenerationCandidate> candidates = List.of(
+                mockCandidate(1L, "ACCEPT-Candidate", "ABSURD"),
+                mockCandidate(2L, "NoReview-Candidate", "GRA_SLOW"),
+                mockCandidate(3L, "REJECT-Candidate", "ODWROCENIE"));
+        stubWritersRoom(candidates, new FilterResult(
+                candidates.stream().map(c -> new FilteredCandidate(c, null)).toList()));
+
+        // id=1: ACCEPT, id=3: REJECT, id=2: omitted (no-review, tier2)
+        when(criticClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenReturn(Mono.just("{\"reviews\":["
+                        + "{\"id\":\"1\",\"scores\":{\"potencjal_komediowy\":8,\"zaskoczenie\":8,\"spojnosc\":8,"
+                        + "\"oryginalnosc\":8,\"naturalnosc\":8,\"rytm\":8},"
+                        + "\"composite\":8.0,\"justification\":\"ok\",\"strongest\":\"s\","
+                        + "\"weaknesses\":\"w\",\"suggestions\":\"s\",\"decision\":\"ACCEPT\"},"
+                        + "{\"id\":\"3\",\"scores\":{\"potencjal_komediowy\":4,\"zaskoczenie\":4,\"spojnosc\":4,"
+                        + "\"oryginalnosc\":4,\"naturalnosc\":4,\"rytm\":4},"
+                        + "\"composite\":4.0,\"justification\":\"ok\",\"strongest\":\"s\","
+                        + "\"weaknesses\":\"w\",\"suggestions\":\"s\",\"decision\":\"REJECT\"}"
+                        // id=2 intentionally omitted → no-review (tier2)
+                        + "]}"));
+
+        List<String> rankerSawTexts = new ArrayList<>();
+        when(rankerClient.call(any(), any(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> {
+                    String userMsg = inv.getArgument(3);
+                    for (String line : userMsg.split("\n")) {
+                        if (line.startsWith("p") && line.contains(":")) rankerSawTexts.add(line);
+                    }
+                    return Mono.just("{\"ranking\":[]}");
+                });
+
+        StepVerifier.create(orch.generate(REQUEST)
+                        .filter(e -> e instanceof GenerationEvent.EndingProposed))
+                .expectNextCount(MAX_COUNT)
+                .verifyComplete();
+
+        // poolSize=2: ACCEPT (tier0) and no-review (tier2) survive; REJECT (tier3) dropped first
+        assertThat(rankerSawTexts).hasSize(2);
+        assertThat(rankerSawTexts.stream().anyMatch(l -> l.contains("ACCEPT-Candidate"))).isTrue();
+        assertThat(rankerSawTexts.stream().anyMatch(l -> l.contains("NoReview-Candidate"))).isTrue();
+        assertThat(rankerSawTexts.stream().anyMatch(l -> l.contains("REJECT-Candidate"))).isFalse();
     }
 
     // ---- T-112: failed Critic batch candidates included in ranker pool ----
