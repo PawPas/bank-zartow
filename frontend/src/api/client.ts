@@ -639,6 +639,7 @@ export async function logout(): Promise<void> {
 
 /** A single entry from the full candidate pool for a generation. */
 export interface GenerationCandidateItem {
+  id: number;
   text: string;
   mechanism: string;
   status: "ACCEPTED" | "REJECTED";
@@ -647,6 +648,7 @@ export interface GenerationCandidateItem {
   aiScore: number | null;
   rankerScore: number | null;
   rankerPosition: number | null;
+  userScore: number | null;
 }
 
 /**
@@ -699,4 +701,35 @@ export async function rateCandidate(
   if (response.status === 422) throw new Error("Nieprawidłowa ocena. Spróbuj ponownie.");
   if (!response.ok) throw new Error(`Rating failed with status ${response.status}`);
   return (await response.json()) as { candidateId: number; resultId: string; userScore: number; aiScore: number | null; rankerScore: number | null; rankerPosition: number | null };
+}
+
+/**
+ * Records the owner's rating (1–5) for a generation_candidate, independent of Arena (T-114).
+ * Each call overwrites the previous score (no "frozen first rating").
+ *
+ * Throws {@link UnauthorizedError} on 401, {@link NotFoundError} on 404,
+ * and a plain `Error` with a Polish message on 422 (invalid score).
+ */
+export async function rateGenerationCandidate(
+  jokeId: number,
+  candidateId: number,
+  score: number,
+): Promise<{ candidateId: number; userScore: number }> {
+  const response = await fetch(
+    `${baseUrl}/api/jokes/${jokeId}/generation-candidates/${candidateId}/rating`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        ...csrfHeaders(),
+      },
+      body: JSON.stringify({ score }),
+    },
+  );
+  if (response.status === 401) throw new UnauthorizedError();
+  if (response.status === 404) throw new NotFoundError();
+  if (response.status === 422) throw new Error("Nieprawidłowa ocena. Spróbuj ponownie.");
+  if (!response.ok) throw new Error(`Rating failed with status ${response.status}`);
+  return (await response.json()) as { candidateId: number; userScore: number };
 }

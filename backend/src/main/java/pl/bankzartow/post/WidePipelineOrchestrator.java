@@ -250,7 +250,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
         if (!criticEnabled) {
             // Route entire pool through the ranker path; all proposals are "no-review".
             return buildFinalFlux(request, List.of(), Map.of(), List.of(), List.of(),
-                    new CriticRole.CriticResponse(List.of()), proposals);
+                    new CriticRole.CriticResponse(List.of()), proposals, List.of());
         }
 
         return Flux.concat(
@@ -321,9 +321,12 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
         List<CriticRole.CriticReview> criticAccepted = cr.reviews().stream()
                 .filter(r -> "ACCEPT".equals(r.decision())).toList();
 
+        List<CriticRole.CriticReview> criticRejected = cr.reviews().stream()
+                .filter(r -> "REJECT".equals(r.decision())).toList();
+
         if (!doctorEnabled) {
             return buildFinalFlux(request, criticAccepted, byId, List.of(), List.of(),
-                    new CriticRole.CriticResponse(List.of()), noReviewProposals);
+                    new CriticRole.CriticResponse(List.of()), noReviewProposals, criticRejected);
         }
 
         List<DoctorRole.ReviseItem> toRevise = cr.reviews().stream()
@@ -337,7 +340,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
 
         if (toRevise.isEmpty()) {
             return buildFinalFlux(request, criticAccepted, byId, List.of(), List.of(),
-                    new CriticRole.CriticResponse(List.of()), noReviewProposals);
+                    new CriticRole.CriticResponse(List.of()), noReviewProposals, criticRejected);
         }
 
         return Flux.concat(
@@ -353,7 +356,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
                       })
                       .flatMapMany(doctorResults ->
                               critic2AndFinal(request, criticAccepted, byId, toRevise,
-                                      doctorResults, analysis, noReviewProposals)));
+                                      doctorResults, analysis, noReviewProposals, criticRejected)));
     }
 
     private Flux<GenerationEvent> critic2AndFinal(AlternateEndingsRequest request,
@@ -362,13 +365,14 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
                                                    List<DoctorRole.ReviseItem> toRevise,
                                                    List<DoctorRole.DoctorResult> doctorResults,
                                                    JokeAnalyzerRole.JokeAnalysis analysis,
-                                                   List<WriterRole.WriterProposal> noReviewProposals) {
+                                                   List<WriterRole.WriterProposal> noReviewProposals,
+                                                   List<CriticRole.CriticReview> criticRejected) {
         List<WriterRole.WriterProposal> syntheticCandidates =
                 buildSyntheticCandidates(toRevise, doctorResults, byId);
 
         if (syntheticCandidates.isEmpty()) {
             return buildFinalFlux(request, criticAccepted, byId, toRevise, doctorResults,
-                    new CriticRole.CriticResponse(List.of()), noReviewProposals);
+                    new CriticRole.CriticResponse(List.of()), noReviewProposals, criticRejected);
         }
 
         return Flux.concat(
@@ -385,7 +389,7 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
                       })
                       .flatMapMany(reReviewCr ->
                               buildFinalFlux(request, criticAccepted, byId, toRevise, doctorResults,
-                                      reReviewCr, noReviewProposals)));
+                                      reReviewCr, noReviewProposals, criticRejected)));
     }
 
     private Flux<GenerationEvent> buildFinalFlux(
@@ -395,20 +399,22 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
             List<DoctorRole.ReviseItem> toRevise,
             List<DoctorRole.DoctorResult> doctorResults,
             CriticRole.CriticResponse reReviewCr,
-            List<WriterRole.WriterProposal> noReviewProposals) {
+            List<WriterRole.WriterProposal> noReviewProposals,
+            List<CriticRole.CriticReview> criticRejected) {
 
         return Flux.deferContextual(ctx -> {
             String generationId = ctx.getOrDefault("generationId", "unknown");
 
             List<ScoredCandidate> allScored =
-                    buildScoredList(criticAccepted, byId, toRevise, doctorResults, reReviewCr, noReviewProposals);
+                    buildScoredList(criticAccepted, byId, toRevise, doctorResults, reReviewCr, noReviewProposals, criticRejected);
 
             if (!rankerEnabled || ranker == null || allScored.size() <= 1) {
                 return emitFinalEvents(allScored, RankerExecutionOutcome.SKIPPED, allScored.size());
             }
 
             // Tier-based pool trimming: tier 0 (ACCEPT/Doctor) stays longest,
-            // tier 1 (REVISE originals) drops next, tier 2 (no-review) drops first.
+            // tier 1 (REVISE originals) drops next, tier 2 (no-review) drops next,
+            // tier 3 (REJECT Critic) drops first.
             List<ScoredCandidate> pool = allScored.size() > rankerPoolSize
                     ? allScored.stream()
                             .sorted((a, b) -> {
@@ -611,7 +617,8 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
             List<DoctorRole.ReviseItem> toRevise,
             List<DoctorRole.DoctorResult> doctorResults,
             CriticRole.CriticResponse reReviewCr,
-            List<WriterRole.WriterProposal> noReviewProposals) {
+            List<WriterRole.WriterProposal> noReviewProposals,
+            List<CriticRole.CriticReview> criticRejected) {
 
         List<ScoredCandidate> scored = new ArrayList<>();
 
@@ -669,6 +676,17 @@ class WidePipelineOrchestrator implements AlternateEndingsGenerator {
         for (WriterRole.WriterProposal p : noReviewProposals) {
             scored.add(new ScoredCandidate(0.0, new AlternateEnding(p.text()), p.technique(), 2,
                     p.id()));
+        }
+
+        // Tier 3: REJECT candidates from Critic — lowest pool-trimming priority (dropped before
+        // no-review/tier-2 when pool is capped). They carry the composite from Critic's first pass.
+        for (CriticRole.CriticReview review : criticRejected) {
+            WriterRole.WriterProposal p = byId.get(review.id());
+            if (p != null) {
+                scored.add(new ScoredCandidate(review.composite(),
+                        new AlternateEnding(p.text(), review.composite()), p.technique(), 3,
+                        review.id()));
+            }
         }
 
         return scored;

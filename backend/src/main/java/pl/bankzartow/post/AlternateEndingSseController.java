@@ -63,6 +63,7 @@ public class AlternateEndingSseController {
     private final GenerationTelemetryRepository generationTelemetryRepository;
     private final GenerationResultService generationResultService;
     private final GenerationCandidateRepository generationCandidateRepository;
+    private final GenerationCandidateRatingRepository generationCandidateRatingRepository;
     private final PipelineProperties pipelineProperties;
     private final LlmBudgetGuardService budgetGuardService;
     private final Duration heartbeatInterval;
@@ -80,7 +81,8 @@ public class AlternateEndingSseController {
                                         PipelineProperties pipelineProperties,
                                         LlmBudgetGuardService budgetGuardService,
                                         GenerationResultService generationResultService,
-                                        GenerationCandidateRepository generationCandidateRepository) {
+                                        GenerationCandidateRepository generationCandidateRepository,
+                                        GenerationCandidateRatingRepository generationCandidateRatingRepository) {
         this.jokeService = jokeService;
         this.alternateEndingsService = alternateEndingsService;
         this.candidateWriteService = candidateWriteService;
@@ -91,6 +93,7 @@ public class AlternateEndingSseController {
         this.generationTelemetryRepository = generationTelemetryRepository;
         this.generationResultService = generationResultService;
         this.generationCandidateRepository = generationCandidateRepository;
+        this.generationCandidateRatingRepository = generationCandidateRatingRepository;
         this.pipelineProperties = pipelineProperties;
         this.budgetGuardService = budgetGuardService;
         this.heartbeatInterval = properties.heartbeatInterval();
@@ -184,9 +187,14 @@ public class AlternateEndingSseController {
         if (job.getJokeId() != id) {
             throw new GenerationJobNotFoundException(generationId);
         }
-        List<GenerationCandidateDto> dtos = generationCandidateRepository.findByGenerationIdOrderByIdAsc(generationId)
-                .stream()
+        List<GenerationCandidate> candidates = generationCandidateRepository
+                .findByGenerationIdOrderByIdAsc(generationId);
+        List<Long> candidateIds = candidates.stream().map(GenerationCandidate::getId).toList();
+        Map<Long, Integer> userScores = generationCandidateRatingRepository
+                .findUserScoresByCandidateIds(candidateIds, job.getOwnerUserId());
+        List<GenerationCandidateDto> dtos = candidates.stream()
                 .map(c -> new GenerationCandidateDto(
+                        c.getId(),
                         c.getPunchline(),
                         c.getTechnique(),
                         c.getRejectionStage() == null ? "ACCEPTED" : "REJECTED",
@@ -194,7 +202,8 @@ public class AlternateEndingSseController {
                         c.getRejectionReason(),
                         c.getAiCompositeScore(),
                         c.getRankerScore(),
-                        c.getRankerPosition()))
+                        c.getRankerPosition(),
+                        userScores.get(c.getId())))
                 .toList();
         return ResponseEntity.ok(dtos);
     }
