@@ -177,6 +177,15 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired, flushRef
   const [busyPunchline, setBusyPunchline] = useState<"adding" | number | null>(null);
   const [deletingPunchlineId, setDeletingPunchlineId] = useState<number | null>(null);
 
+  // Show the conflict banner whenever saveStatus flips to "conflict", regardless
+  // of whether the save was a manual submit or an autosave — both routes must
+  // surface the same visible comunicate, never fail silently.
+  useEffect(() => {
+    if (saveStatus === "conflict") {
+      setConflict(true);
+    }
+  }, [saveStatus]);
+
   // SSE stream state — independent of busyPunchline so proposal saves
   // don't block the punchline-add form or the main editing area.
   const [streamStatus, setStreamStatus] = useState<StreamStatus>("idle");

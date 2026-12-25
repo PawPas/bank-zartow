@@ -284,7 +284,10 @@ export function useJokeEditor(
   // (versionRef is current by the time this effect runs).
   useEffect(() => {
     if (pendingSaveTick === 0) return;
-    void saveRef.current();
+    void saveRef.current().catch(() => {
+      // Error/conflict state is already recorded by save(); nothing further
+      // to do here — this just prevents an unhandled rejection.
+    });
   }, [pendingSaveTick]);
 
   // Autosave debounce: schedule a save 1.5 s after the last draft change.
@@ -303,7 +306,10 @@ export function useJokeEditor(
         hasPendingRef.current = true;
         return;
       }
-      void saveRef.current();
+      void saveRef.current().catch(() => {
+        // Error/conflict state is already recorded by save(); nothing further
+        // to do here — this just prevents an unhandled rejection.
+      });
     }, AUTOSAVE_DEBOUNCE_MS);
 
     return () => {

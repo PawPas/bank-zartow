@@ -3203,6 +3203,26 @@ describe("JokeDetails", () => {
     expect(screen.getByRole("button", { name: "Odrzuć zmiany" })).toBeInTheDocument();
   });
 
+  it("shows the conflict banner when an AUTOSAVE (not a manual save) hits a 409", async () => {
+    vi.useFakeTimers();
+    updateEditorFieldsMock.mockRejectedValue(new VersionConflictError());
+
+    renderDetails();
+    await act(async () => { await Promise.resolve(); });
+    // Flush the initial debounce timer set by the load, so it doesn't fire
+    // a spurious save before the real edit below.
+    await act(async () => { vi.advanceTimersByTime(1500); });
+
+    const introField = screen.getByLabelText("Wstęp");
+    fireEvent.change(introField, { target: { value: "Zmiana bez klikniecia Zapisz" } });
+
+    // Let the 1.5s autosave debounce fire — no manual "Zapisz" click at all.
+    await act(async () => { vi.advanceTimersByTime(1500); });
+    await act(async () => { await Promise.resolve(); });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(CONFLICT_MESSAGE);
+  });
+
   it("Ponów button retries the save", async () => {
     updateEditorFieldsMock
       .mockRejectedValueOnce(new Error("Network error"))
