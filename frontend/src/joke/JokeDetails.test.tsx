@@ -1562,6 +1562,62 @@ describe("JokeDetails", () => {
     vi.useRealTimers();
   });
 
+  // ─── T-117: version guard and flush-before-start tests ────────────────────
+
+  it("flushes pending save before starting AI and passes the post-save version", async () => {
+    updateEditorFieldsMock.mockResolvedValue(detail({ version: 3 }));
+    captureStream();
+    renderDetails();
+    const introField = await screen.findByLabelText("Wstęp");
+
+    // Make the editor dirty
+    fireEvent.change(introField, { target: { value: "Zmieniony wstęp" } });
+
+    // Click AI start — flush must happen before startAlternateEndings
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+
+    // Wait for stream to become active (save + start both happened)
+    await waitFor(() => expect(startAlternateEndingsMock).toHaveBeenCalled());
+
+    // The flush save must have happened before AI start
+    expect(updateEditorFieldsMock).toHaveBeenCalled();
+    // startAlternateEndings must receive the version returned by the save (3)
+    expect(startAlternateEndingsMock).toHaveBeenCalledWith(7, 3);
+  });
+
+  it("start button disappears immediately on first click, preventing double submission", async () => {
+    captureStream();
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+
+    // Button must vanish synchronously (before any await) so a second click is impossible
+    expect(screen.queryByRole("button", { name: "Zaproponuj puenty" })).not.toBeInTheDocument();
+
+    // Exactly one AI start call, never two
+    await waitFor(() => expect(startAlternateEndingsMock).toHaveBeenCalledTimes(1));
+  });
+
+  it("blocks AI start and shows conflict banner when flush ends in conflict", async () => {
+    updateEditorFieldsMock.mockRejectedValue(new VersionConflictError());
+    renderDetails();
+    const introField = await screen.findByLabelText("Wstęp");
+
+    // Make the editor dirty so flush is triggered
+    fireEvent.change(introField, { target: { value: "Zmieniony wstęp" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+
+    // Conflict banner must appear (save failed with 409)
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeNull());
+
+    // AI must not have been started
+    expect(startAlternateEndingsMock).not.toHaveBeenCalled();
+    // Button must be back (stream status reset to idle)
+    expect(screen.getByRole("button", { name: "Zaproponuj puenty" })).toBeInTheDocument();
+  });
+
   // ─── Punchline delete tests ───────────────────────────────────────────────
 
   it("renders a delete button for each punchline", async () => {

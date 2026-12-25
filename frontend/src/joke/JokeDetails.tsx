@@ -18,7 +18,7 @@ import {
   type JokeDetail,
   type ProposalEvent,
 } from "../api/client.ts";
-import { useJokeEditor, introFromDetail, endingFromDetail } from "./useJokeEditor.ts";
+import { useJokeEditor, introFromDetail, endingFromDetail, type SaveStatus } from "./useJokeEditor.ts";
 
 const MAX_RECONNECT_ATTEMPTS = 3;
 const RECONNECT_BACKOFF_MS: readonly number[] = [1000, 3000, 8000];
@@ -165,6 +165,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired, flushRef
     endingDraft, setEndingDraft,
     saveStatus, save, syncVersion,
     syncContent, flushPendingSave, discardChanges,
+    versionRef: editorVersionRef, saveStatusRef: editorSaveStatusRef, checkIsDirty,
   } = editor;
 
   const [detail, setDetail] = useState<JokeDetail | null>(null);
@@ -444,8 +445,9 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired, flushRef
     streamAbort.current?.abort();
     const epoch = ++streamEpoch.current;
 
+    // Disable the button immediately — prevents double-click before any await.
+    // We use "streaming" so the button disappears; it reverts to "idle" on failure.
     clearTimer();
-    setElapsedSeconds(0);
     setStreamStatus("streaming");
     setStreamError(null);
     setProposals([]);
@@ -459,13 +461,37 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired, flushRef
     setCurrentStage(null);
     setRankerOutcome(null);
     setSortMode("default");
+    // Note: elapsed timer is started only after flush succeeds, not here.
+
+    // If the last save already ended in conflict or error, block AI start: the
+    // user must refresh first (the conflict banner is already visible).
+    if (editorSaveStatusRef.current === "conflict" || editorSaveStatusRef.current === "error") {
+      setStreamStatus("idle");
+      return;
+    }
+
+    // Flush any pending or in-flight save before calling the AI endpoint, so
+    // the generation always works on content that is actually on the server.
+    if (checkIsDirty() || editorSaveStatusRef.current === "saving") {
+      await flushPendingSave();
+      if (!mounted.current || streamEpoch.current !== epoch) return;
+      // TypeScript narrows the type before this await; re-read to defeat stale narrowing.
+      const postFlushStatus = editorSaveStatusRef.current as SaveStatus;
+      if (postFlushStatus === "conflict" || postFlushStatus === "error") {
+        setStreamStatus("idle");
+        return;
+      }
+    }
+
+    // Start the elapsed timer only now — after flush, before the network call.
+    setElapsedSeconds(0);
     timerRef.current = setInterval(() => {
       setElapsedSeconds((s) => s + 1);
     }, 1000);
 
     let generationId: string;
     try {
-      generationId = await startAlternateEndings(jokeId);
+      generationId = await startAlternateEndings(jokeId, editorVersionRef.current);
     } catch (cause) {
       if (!mounted.current || streamEpoch.current !== epoch) return;
       if (cause instanceof Error && cause.name === "AbortError") {
@@ -476,6 +502,14 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired, flushRef
       if (cause instanceof UnauthorizedError) {
         clearTimer();
         onSessionExpired();
+        return;
+      }
+      if (cause instanceof VersionConflictError) {
+        // Backend detected a concurrent edit between our flush and this call.
+        // Show the conflict banner so the user knows to refresh.
+        clearTimer();
+        setStreamStatus("idle");
+        setConflict(true);
         return;
       }
       clearTimer();

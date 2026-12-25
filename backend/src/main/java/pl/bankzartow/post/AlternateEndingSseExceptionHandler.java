@@ -36,4 +36,13 @@ class AlternateEndingSseExceptionHandler {
         problem.setTitle("Budżet wyczerpany");
         return problem;
     }
+
+    @ExceptionHandler(GenerationVersionConflictException.class)
+    ProblemDetail handleVersionConflict(GenerationVersionConflictException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT,
+                "Żart został w międzyczasie zmieniony. Odśwież dane i spróbuj ponownie.");
+        problem.setTitle("Konflikt wersji");
+        return problem;
+    }
 }

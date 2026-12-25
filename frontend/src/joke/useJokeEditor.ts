@@ -32,6 +32,16 @@ export interface UseJokeEditorResult {
   /** Revert intro/endingDraft to the last server state without a network call.
    *  Clears saveStatus to idle and cancels any pending autosave timer. */
   discardChanges: () => void;
+  /** Always holds the latest server-confirmed version. Updated synchronously
+   *  inside save() so it is correct to read after `await flushPendingSave()`,
+   *  without waiting for a React re-render. */
+  versionRef: { readonly current: number };
+  /** Always holds the current save status. Updated synchronously inside save()
+   *  and syncVersion() so it is correct to read after `await flushPendingSave()`. */
+  saveStatusRef: { current: SaveStatus };
+  /** Returns true when the current draft differs from the last server-confirmed
+   *  content. Safe to call from async contexts — reads refs, not React state. */
+  checkIsDirty: () => boolean;
 }
 
 export function introFromDetail(d: JokeDetail): string {
@@ -113,6 +123,9 @@ export function useJokeEditor(
   const [endingDraft, setEndingDraft] = useState(initialEnding);
   const [version, setVersion] = useState(initialVersion);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
+  // saveStatusRef mirrors saveStatus but is updated synchronously so callers can
+  // read the latest value from async contexts without waiting for a re-render.
+  const saveStatusRef = useRef<SaveStatus>("idle");
   // Incremented in save()'s finally when hasPendingRef is true; triggers the
   // useEffect below that fires the follow-up save AFTER React has re-rendered
   // (and versionRef has been updated from the completed save response).
@@ -152,6 +165,7 @@ export function useJokeEditor(
       clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
     }
+    saveStatusRef.current = "idle";
     setSaveStatus("idle");
   }, [jokeId]);
 
@@ -185,7 +199,9 @@ export function useJokeEditor(
   }, [jokeId, introDraft, endingDraft]);
 
   const syncVersion = useCallback((v: number) => {
+    versionRef.current = v;
     setVersion(v);
+    saveStatusRef.current = "idle";
     setSaveStatus("idle");
   }, []);
 
@@ -211,6 +227,7 @@ export function useJokeEditor(
     const sentEnding = endingDraftRef.current;
     const sentVersion = versionRef.current;
 
+    saveStatusRef.current = "saving";
     setSaveStatus("saving");
     if (savedBannerTimerRef.current !== null) {
       clearTimeout(savedBannerTimerRef.current);
@@ -231,7 +248,11 @@ export function useJokeEditor(
       // Don't overwrite a draft the user edited after we sent this save.
       setIntroDraft((current) => (current === sentIntro ? newIntro : current));
       setEndingDraft((current) => (current === sentEnding ? newEnding : current));
+      // Update versionRef synchronously so it is readable in async contexts
+      // without waiting for a React re-render (the useEffect below is a secondary update).
+      versionRef.current = updated.version;
       setVersion(updated.version);
+      saveStatusRef.current = "saved";
       setSaveStatus("saved");
 
       // Advance the "last saved" baseline and clear the persisted draft.
@@ -242,7 +263,10 @@ export function useJokeEditor(
       // Auto-dismiss "Zapisano" banner after SAVED_BANNER_MS.
       savedBannerTimerRef.current = setTimeout(() => {
         savedBannerTimerRef.current = null;
-        if (mounted.current) setSaveStatus((s) => (s === "saved" ? "idle" : s));
+        if (mounted.current) {
+          saveStatusRef.current = "idle";
+          setSaveStatus((s) => (s === "saved" ? "idle" : s));
+        }
       }, SAVED_BANNER_MS);
 
       return updated;
@@ -253,8 +277,10 @@ export function useJokeEditor(
       if (seq !== latestSentSeq.current) return null;
 
       if (cause instanceof VersionConflictError) {
+        saveStatusRef.current = "conflict";
         setSaveStatus("conflict");
       } else {
+        saveStatusRef.current = "error";
         setSaveStatus("error");
       }
       throw cause;
@@ -344,7 +370,13 @@ export function useJokeEditor(
     hasPendingRef.current = false;
     setIntroDraft(lastSavedIntroRef.current);
     setEndingDraft(lastSavedEndingRef.current);
+    saveStatusRef.current = "idle";
     setSaveStatus("idle");
+  }, []);
+
+  const checkIsDirty = useCallback(() => {
+    return introDraftRef.current !== lastSavedIntroRef.current ||
+      endingDraftRef.current !== lastSavedEndingRef.current;
   }, []);
 
   return {
@@ -359,5 +391,8 @@ export function useJokeEditor(
     syncContent,
     flushPendingSave,
     discardChanges,
+    versionRef,
+    saveStatusRef,
+    checkIsDirty,
   };
 }

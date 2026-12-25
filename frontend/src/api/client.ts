@@ -409,9 +409,13 @@ export interface SseCallbacks {
  * Starts a background generation for the given joke (or attaches to an already-RUNNING
  * one). Returns the {@code generationId} to pass to {@link streamAlternateEndings}.
  *
- * Throws {@link UnauthorizedError} on 401, {@link NotFoundError} on 404.
+ * When {@code version} is provided the backend verifies it against the current
+ * joke version. A mismatch throws {@link VersionConflictError} (409) with no job created.
+ *
+ * Throws {@link UnauthorizedError} on 401, {@link NotFoundError} on 404,
+ * {@link VersionConflictError} on 409.
  */
-export async function startAlternateEndings(jokeId: number): Promise<string> {
+export async function startAlternateEndings(jokeId: number, version?: number): Promise<string> {
   const response = await fetch(`${baseUrl}/api/jokes/${jokeId}/alternate-endings/start`, {
     method: "POST",
     credentials: "include",
@@ -419,10 +423,11 @@ export async function startAlternateEndings(jokeId: number): Promise<string> {
       "Content-Type": "application/json",
       ...csrfHeaders(),
     },
-    body: "{}",
+    body: version !== undefined ? JSON.stringify({ version }) : "{}",
   });
   if (response.status === 401) throw new UnauthorizedError();
   if (response.status === 404) throw new NotFoundError();
+  if (response.status === 409) throw new VersionConflictError();
   if (!response.ok) throw new Error(`Start generation failed with status ${response.status}`);
   const { generationId } = (await response.json()) as { generationId: string };
   return generationId;
