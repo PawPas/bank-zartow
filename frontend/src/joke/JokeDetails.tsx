@@ -29,8 +29,11 @@ function sessionStorageKey(jokeId: number): string {
 
 interface JokeDetailsProps {
   jokeId: number;
-  /** Back to the list — also after a successful delete. */
+  /** Back to the list via the back button or after a conflict resolution. */
   onBack: () => void;
+  /** Called instead of onBack when the joke was deleted; receives the deleted ID
+   *  so the caller can highlight the nearest remaining item on the list. */
+  onDeletedBack?: (deletedId: number) => void;
   /** Called when a request returns 401 so App can show the login screen. */
   onSessionExpired: () => void;
   /** If provided, the hook's flushPendingSave is registered here so App can
@@ -158,7 +161,7 @@ function formatRelative(isoString: string): string {
  * conflict message with an explicit refresh, so concurrent edits are never
  * overwritten silently.
  */
-export default function JokeDetails({ jokeId, onBack, onSessionExpired, flushRef }: JokeDetailsProps) {
+export default function JokeDetails({ jokeId, onBack, onDeletedBack, onSessionExpired, flushRef }: JokeDetailsProps) {
   const editor = useJokeEditor(jokeId, "", "", 0);
   const {
     introDraft, setIntroDraft,
@@ -725,7 +728,11 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired, flushRef
       if (!mounted.current) {
         return;
       }
-      onBack();
+      if (onDeletedBack) {
+        onDeletedBack(jokeId);
+      } else {
+        onBack();
+      }
     } catch (cause) {
       if (!mounted.current) {
         return;

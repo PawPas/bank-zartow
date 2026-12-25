@@ -10,7 +10,9 @@ import {
   fetchJokes,
   fetchSession,
   logout,
+  updateEditorFields,
   UnauthorizedError,
+  VersionConflictError,
 } from "./api/client.ts";
 
 vi.mock("./api/client.ts", () => ({
@@ -46,6 +48,7 @@ const createJokeMock = vi.mocked(createJoke);
 const fetchJokeDetailMock = vi.mocked(fetchJokeDetail);
 const deleteJokeMock = vi.mocked(deleteJoke);
 const confirmMagicLinkMock = vi.mocked(confirmMagicLink);
+const updateEditorFieldsMock = vi.mocked(updateEditorFields);
 
 /** A promise whose resolve/reject are exposed, to control response ordering. */
 function deferred<T>() {
@@ -518,5 +521,174 @@ describe("App", () => {
     // Email form still shown; no extra errors from the stale rejection.
     expect(screen.getByRole("form", { name: "Zaloguj się e-mailem" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  // ─── T-118: search history, position restoration ──────────────────────────
+
+  it("pushes to history after the debounce when the search query changes", async () => {
+    const pushStateSpy = vi.spyOn(history, "pushState");
+    fetchSessionMock.mockResolvedValue({ authenticated: true, username: "ja" });
+    fetchJokesMock.mockResolvedValue([]);
+
+    render(<App />);
+    await screen.findByRole("searchbox", { name: "Szukaj żartów" });
+
+    pushStateSpy.mockClear();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Szukaj żartów" }), {
+      target: { value: "kot" },
+    });
+
+    // Before the 400 ms debounce fires nothing should be pushed.
+    expect(pushStateSpy).not.toHaveBeenCalled();
+
+    // Wait until the debounce timer fires and history is updated.
+    await waitFor(
+      () => expect(pushStateSpy).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.stringContaining("q=kot"),
+      ),
+      { timeout: 1000 },
+    );
+  });
+
+  it("restores the previous search query on a popstate event (browser back)", async () => {
+    fetchSessionMock.mockResolvedValue({ authenticated: true, username: "ja" });
+    fetchJokesMock.mockResolvedValue([]);
+
+    render(<App />);
+    await screen.findByRole("searchbox", { name: "Szukaj żartów" });
+
+    // Simulate the browser having navigated to ?q=rzeka and then going back.
+    history.pushState({}, "", "?q=rzeka");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+
+    await waitFor(() =>
+      expect(screen.getByRole("searchbox", { name: "Szukaj żartów" })).toHaveValue("rzeka"),
+    );
+  });
+
+  it("highlights the nearest joke after deleting the opened joke", async () => {
+    fetchSessionMock.mockResolvedValue({ authenticated: true, username: "ja" });
+    fetchJokesMock
+      .mockResolvedValueOnce([
+        { id: 1, content: "Żart 1", createdAt: "2026-11-01T10:00:00Z", version: 0 },
+        { id: 2, content: "Żart 2", createdAt: "2026-11-02T10:00:00Z", version: 0 },
+        { id: 3, content: "Żart 3", createdAt: "2026-11-03T10:00:00Z", version: 0 },
+      ])
+      .mockResolvedValue([
+        { id: 1, content: "Żart 1", createdAt: "2026-11-01T10:00:00Z", version: 0 },
+        { id: 3, content: "Żart 3", createdAt: "2026-11-03T10:00:00Z", version: 0 },
+      ]);
+    fetchJokeDetailMock.mockResolvedValue({
+      id: 2,
+      content: "Żart 2",
+      createdAt: "2026-11-02T10:00:00Z",
+      updatedAt: "2026-11-02T10:00:00Z",
+      version: 1,
+      punchlineStart: null,
+      punchlines: [],
+    });
+    deleteJokeMock.mockResolvedValue();
+
+    render(<App />);
+    // Wait for the full list (and onListSnapshot) to settle.
+    await screen.findByRole("button", { name: "Żart 2" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Żart 2" }));
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Usuń" }));
+
+    // After delete JokeList remounts; Żart 3 (directly after Żart 2) is nearest.
+    await screen.findByRole("button", { name: "Żart 1" });
+    expect(screen.getByRole("button", { name: "Żart 3" })).toHaveClass("joke-item--last-opened");
+    expect(screen.getByRole("button", { name: "Żart 1" })).not.toHaveClass("joke-item--last-opened");
+  });
+
+  it("highlights the previously opened joke after going back to the list", async () => {
+    fetchSessionMock.mockResolvedValue({ authenticated: true, username: "ja" });
+    fetchJokesMock.mockResolvedValue([
+      { id: 1, content: "Żart 1", createdAt: "2026-11-01T10:00:00Z", version: 0 },
+      { id: 2, content: "Żart 2", createdAt: "2026-11-02T10:00:00Z", version: 0 },
+    ]);
+    fetchJokeDetailMock.mockResolvedValue({
+      id: 2,
+      content: "Żart 2",
+      createdAt: "2026-11-02T10:00:00Z",
+      updatedAt: "2026-11-02T10:00:00Z",
+      version: 1,
+      punchlineStart: null,
+      punchlines: [],
+    });
+
+    render(<App />);
+    await screen.findByRole("button", { name: "Żart 2" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Żart 2" }));
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Wróć" }));
+
+    await screen.findByRole("button", { name: "Żart 1" });
+    expect(screen.getByRole("button", { name: "Żart 2" })).toHaveClass("joke-item--last-opened");
+  });
+
+  it("highlights the opened joke after returning from a resolved edit conflict (mobile scenario)", async () => {
+    // Simulates: open joke in one tab, another tab saves it (bumps version),
+    // this tab tries to save → conflict banner appears, user refreshes and goes back.
+    fetchSessionMock.mockResolvedValue({ authenticated: true, username: "ja" });
+    fetchJokesMock.mockResolvedValue([
+      { id: 1, content: "Żart 1", createdAt: "2026-11-01T10:00:00Z", version: 0 },
+      { id: 2, content: "Żart 2", createdAt: "2026-11-02T10:00:00Z", version: 0 },
+    ]);
+    // First load
+    fetchJokeDetailMock.mockResolvedValueOnce({
+      id: 2,
+      content: "Żart 2",
+      createdAt: "2026-11-02T10:00:00Z",
+      updatedAt: "2026-11-02T10:00:00Z",
+      version: 1,
+      punchlineStart: null,
+      punchlines: [],
+    });
+    // Conflict on save triggered by clicking "Zapisz"
+    updateEditorFieldsMock.mockRejectedValueOnce(new VersionConflictError());
+    // Refresh ("Odśwież") returns updated data from the other tab
+    fetchJokeDetailMock.mockResolvedValueOnce({
+      id: 2,
+      content: "Żart 2 — nowa wersja",
+      createdAt: "2026-11-02T10:00:00Z",
+      updatedAt: "2026-11-02T12:00:00Z",
+      version: 2,
+      punchlineStart: null,
+      punchlines: [],
+    });
+
+    render(<App />);
+    await screen.findByRole("button", { name: "Żart 2" });
+
+    // Open joke 2
+    fireEvent.click(screen.getByRole("button", { name: "Żart 2" }));
+    await screen.findByLabelText("Wstęp");
+
+    // Trigger a manual save which hits a conflict (another tab edited the joke)
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+
+    // Conflict banner appears
+    await screen.findByRole("alert");
+
+    // User resolves conflict by refreshing
+    fireEvent.click(screen.getByRole("button", { name: "Odśwież" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument(),
+    );
+
+    // User goes back to the list
+    fireEvent.click(screen.getByRole("button", { name: "Wróć" }));
+
+    // Joke 2 (the one that had the conflict) is highlighted on return
+    await screen.findByRole("button", { name: "Żart 1" });
+    expect(screen.getByRole("button", { name: "Żart 2" })).toHaveClass("joke-item--last-opened");
   });
 });

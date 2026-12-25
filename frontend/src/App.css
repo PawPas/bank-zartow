@@ -284,6 +284,10 @@
   outline-offset: -2px;
 }
 
+.joke-item--last-opened {
+  background: var(--color-card);
+}
+
 .joke-item-body {
   flex: 1;
   min-width: 0;

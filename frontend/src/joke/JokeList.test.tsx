@@ -23,19 +23,30 @@ function joke(id: number, content: string): Joke {
 }
 
 /**
- * Renders JokeList inside a tiny stateful parent so the lifted draft behaves as it
- * does under App (controlled value that updates as the user types).
+ * Renders JokeList inside a tiny stateful parent so the lifted draft and search
+ * behave as they do under App (controlled values that update as the user types).
  */
-function renderJokeList(onSessionExpired: () => void = vi.fn()) {
+function renderJokeList(
+  onSessionExpired: () => void = vi.fn(),
+  overrides: {
+    scrollToId?: number | null;
+    onListSnapshot?: (ids: number[]) => void;
+  } = {},
+) {
   const onOpenJoke = vi.fn();
   function Harness() {
     const [draft, setDraft] = useState("");
+    const [search, setSearch] = useState("");
     return (
       <JokeList
         draft={draft}
         onDraftChange={setDraft}
         onOpenJoke={onOpenJoke}
         onSessionExpired={onSessionExpired}
+        search={search}
+        onSearchChange={setSearch}
+        scrollToId={overrides.scrollToId}
+        onListSnapshot={overrides.onListSnapshot}
       />
     );
   }
