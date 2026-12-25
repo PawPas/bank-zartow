@@ -2,7 +2,7 @@
 id: T-118
 epic: E1
 title: Stan wyszukiwania w widoku Banku, historia przeglądarki i powrót do pozycji
-status: todo
+status: done
 depends_on: []
 manual_review: true
 ---

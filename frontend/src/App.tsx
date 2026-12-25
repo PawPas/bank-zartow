@@ -68,6 +68,20 @@ export default function App() {
   // Populated by JokeDetails when it mounts; called before switching away from
   // the Bank tab so any pending autosave completes before the component unmounts.
   const jokeEditorFlushRef = useRef<() => Promise<void>>(() => Promise.resolve());
+  // Search query for the joke list — lives here so it survives JokeList unmount
+  // when the user opens a joke's details. Initialised from the URL on first render.
+  const [search, setSearch] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("q") ?? "";
+  });
+  // ID of the last joke the user viewed / returned from, so JokeList can scroll
+  // to it and highlight it after remounting.
+  const [lastOpenedJokeId, setLastOpenedJokeId] = useState<number | null>(null);
+  // Snapshot of the filtered list order the last time JokeList rendered it.
+  // Used as a ref (not state) because we never need a re-render on change.
+  const lastSeenJokeIdsRef = useRef<number[]>([]);
+  // Pending debounce timer for pushState; kept in a ref to cancel on popstate.
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const refreshSession = useCallback(async () => {
     try {
@@ -130,8 +144,61 @@ export default function App() {
     setAuth({ status: "anonymous" });
   }, []);
 
+  // Sync search with URL history. Each settled query (after 400 ms of no typing)
+  // becomes a separate pushState entry so the browser back button can undo it.
+  const handleSearchChange = useCallback((q: string) => {
+    setSearch(q);
+    if (searchDebounceRef.current !== null) {
+      clearTimeout(searchDebounceRef.current);
+    }
+    searchDebounceRef.current = setTimeout(() => {
+      searchDebounceRef.current = null;
+      const params = new URLSearchParams(window.location.search);
+      if (q) {
+        params.set("q", q);
+      } else {
+        params.delete("q");
+      }
+      const url = params.toString() ? `?${params.toString()}` : window.location.pathname;
+      history.pushState({ search: q }, "", url);
+    }, 400);
+  }, []);
+
+  // Restore search from the URL when the user navigates back/forward.
+  useEffect(() => {
+    function handlePopState() {
+      if (searchDebounceRef.current !== null) {
+        clearTimeout(searchDebounceRef.current);
+        searchDebounceRef.current = null;
+      }
+      setSearch(new URLSearchParams(window.location.search).get("q") ?? "");
+    }
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
   const handleCloseJoke = useCallback(() => {
+    setLastOpenedJokeId(openJokeId);
     setOpenJokeId(null);
+  }, [openJokeId]);
+
+  // Called by JokeDetails after a successful delete. Computes the nearest
+  // remaining item in the last-seen filtered list and highlights it on return.
+  const handleDeletedBack = useCallback((deletedId: number) => {
+    const ids = lastSeenJokeIdsRef.current;
+    const idx = ids.indexOf(deletedId);
+    let nearestId: number | null = null;
+    if (idx >= 0) {
+      nearestId = ids[idx + 1] ?? ids[idx - 1] ?? null;
+    }
+    setLastOpenedJokeId(nearestId);
+    setOpenJokeId(null);
+  }, []);
+
+  // Called by JokeList whenever its filtered list changes; we keep the latest
+  // snapshot so handleDeletedBack can compute the nearest remaining item.
+  const handleListSnapshot = useCallback((ids: number[]) => {
+    lastSeenJokeIdsRef.current = ids;
   }, []);
 
   async function handleTabChange(tab: "bank" | "arena") {
@@ -273,11 +340,16 @@ export default function App() {
           onDraftChange={setDraft}
           onOpenJoke={setOpenJokeId}
           onSessionExpired={handleSessionExpired}
+          search={search}
+          onSearchChange={handleSearchChange}
+          scrollToId={lastOpenedJokeId}
+          onListSnapshot={handleListSnapshot}
         />
       ) : (
         <JokeDetails
           jokeId={openJokeId}
           onBack={handleCloseJoke}
+          onDeletedBack={handleDeletedBack}
           onSessionExpired={handleSessionExpired}
           flushRef={jokeEditorFlushRef}
         />

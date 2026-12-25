@@ -1,6 +1,6 @@
 import { readFileSync } from "fs";
 import { join } from "path";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import JokeDetails from "./JokeDetails.tsx";
 import {
@@ -99,7 +99,9 @@ describe("JokeDetails", () => {
   });
 
   afterEach(() => {
+    cleanup();
     vi.resetAllMocks();
+    vi.clearAllTimers();
     vi.useRealTimers();
     sessionStorage.clear();
   });
@@ -964,7 +966,6 @@ describe("JokeDetails", () => {
     let captured!: { callbacks: SseCallbacks; signal: AbortSignal };
     let resolveStream!: () => void;
     let rejectStream!: (reason: unknown) => void;
-
     streamAlternateEndingsMock.mockImplementationOnce((_id, _genId, callbacks, signal) => {
       captured = { callbacks, signal };
       return new Promise<void>((res, rej) => {

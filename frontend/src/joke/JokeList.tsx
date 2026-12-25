@@ -15,6 +15,14 @@ interface JokeListProps {
   onOpenJoke: (id: number) => void;
   /** Called when a data request returns 401 so App can show the login screen. */
   onSessionExpired: () => void;
+  /** Current search query — owned by App and synced to the URL. */
+  search: string;
+  /** Called when the user changes the search input. */
+  onSearchChange: (q: string) => void;
+  /** ID of the joke to scroll to and highlight after returning from details. */
+  scrollToId?: number | null;
+  /** Called whenever the filtered list changes; delivers an ordered ID snapshot. */
+  onListSnapshot?: (ids: number[]) => void;
 }
 
 function formatDate(isoString: string): string {
@@ -34,12 +42,16 @@ export default function JokeList({
   onDraftChange,
   onOpenJoke,
   onSessionExpired,
+  search,
+  onSearchChange,
+  scrollToId,
+  onListSnapshot,
 }: JokeListProps) {
   const [jokes, setJokes] = useState<Joke[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
+  const listRef = useRef<HTMLUListElement | null>(null);
 
   // Guards the async add below: once this instance unmounts (e.g. App showed the
   // login screen on an expired session, or the user logged out and back in), a
@@ -139,6 +151,17 @@ export default function JokeList({
             j.content.toLowerCase().includes(search.trim().toLowerCase()),
           );
 
+  useEffect(() => {
+    if (filteredJokes === null) return;
+    onListSnapshot?.(filteredJokes.map((j) => j.id));
+  }, [filteredJokes, onListSnapshot]);
+
+  useEffect(() => {
+    if (scrollToId == null || !listRef.current) return;
+    const el = listRef.current.querySelector<HTMLElement>(`[data-joke-id="${scrollToId}"]`);
+    el?.scrollIntoView?.({ block: "nearest" });
+  }, [filteredJokes, scrollToId]);
+
   return (
     <section className="jokes">
       {/* Search bar */}
@@ -150,7 +173,7 @@ export default function JokeList({
           placeholder="Szukaj żartów…"
           aria-label="Szukaj żartów"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => onSearchChange(e.target.value)}
         />
       </div>
 
@@ -168,12 +191,13 @@ export default function JokeList({
             : "Nie masz jeszcze żadnych żartów."}
         </p>
       ) : (
-        <ul className="joke-items">
+        <ul className="joke-items" ref={listRef}>
           {filteredJokes.map((joke) => (
             <li key={joke.id}>
               <button
                 type="button"
-                className="joke-item"
+                className={`joke-item${joke.id === scrollToId ? " joke-item--last-opened" : ""}`}
+                data-joke-id={joke.id}
                 aria-label={joke.content}
                 onClick={() => onOpenJoke(joke.id)}
               >
