@@ -2,7 +2,7 @@
 id: T-115
 epic: E1
 title: Wydzielenie stanu edytora żartu do useJokeEditor
-status: todo
+status: done
 depends_on: [T-014]
 manual_review: true
 ---

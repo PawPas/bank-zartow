@@ -13,12 +13,12 @@ import {
   startAlternateEndings,
   streamAlternateEndings,
   UnauthorizedError,
-  updateEditorFields,
   VersionConflictError,
   type GenerationCandidateItem,
   type JokeDetail,
   type ProposalEvent,
 } from "../api/client.ts";
+import { useJokeEditor, introFromDetail, endingFromDetail } from "./useJokeEditor.ts";
 
 const MAX_RECONNECT_ATTEMPTS = 3;
 const RECONNECT_BACKOFF_MS: readonly number[] = [1000, 3000, 8000];
@@ -129,28 +129,6 @@ export function mechanismLabel(mechanism: string): string {
   }
 }
 
-/** Converts a Unicode code-point count to a UTF-16 code-unit offset. */
-function codePointsToUtf16(str: string, codePoints: number): number {
-  let count = 0;
-  let i = 0;
-  while (count < codePoints && i < str.length) {
-    const cp = str.codePointAt(i)!;
-    i += cp > 0xffff ? 2 : 1;
-    count++;
-  }
-  return i;
-}
-
-function introFromDetail(d: JokeDetail): string {
-  if (d.punchlineStart === null) return d.content;
-  return d.content.substring(0, codePointsToUtf16(d.content, d.punchlineStart));
-}
-
-function endingFromDetail(d: JokeDetail): string {
-  if (d.punchlineStart === null) return "";
-  return d.content.substring(codePointsToUtf16(d.content, d.punchlineStart));
-}
-
 function formatRelative(isoString: string): string {
   const diffMs = Date.now() - new Date(isoString).getTime();
   const s = Math.floor(diffMs / 1000);
@@ -178,15 +156,16 @@ function formatRelative(isoString: string): string {
  * overwritten silently.
  */
 export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDetailsProps) {
+  const editor = useJokeEditor(jokeId, "", "", 0);
+  const { introDraft, setIntroDraft, endingDraft, setEndingDraft, saveStatus, save, syncVersion } = editor;
+
   const [detail, setDetail] = useState<JokeDetail | null>(null);
-  const [introDraft, setIntroDraft] = useState("");
-  const [endingDraft, setEndingDraft] = useState("");
   const [punchlineDraft, setPunchlineDraft] = useState("");
   const [notFound, setNotFound] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"saving" | "deleting" | null>(null);
+  const [busy, setBusy] = useState<"deleting" | null>(null);
   const [busyPunchline, setBusyPunchline] = useState<"adding" | number | null>(null);
   const [deletingPunchlineId, setDeletingPunchlineId] = useState<number | null>(null);
 
@@ -263,8 +242,8 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
   // only if no newer read and no save/delete started after it.
   const readEpoch = useRef(0);
 
-  // Latest committed drafts, so a refresh can tell whether the user typed while
-  // it was in flight without re-creating `load` on every keystroke.
+  // Track latest draft values in refs so load() can compare without being
+  // re-created on every keystroke (setIntroDraft/setEndingDraft are stable).
   const introDraftRef = useRef("");
   const endingDraftRef = useRef("");
   useEffect(() => { introDraftRef.current = introDraft; }, [introDraft]);
@@ -390,6 +369,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
       const newEnding = endingFromDetail(loaded);
       setIntroDraft((current) => (current === introAtStart ? newIntro : current));
       setEndingDraft((current) => (current === endingAtStart ? newEnding : current));
+      syncVersion(loaded.version);
       setConflict(false);
       setActionError(null);
     } catch (cause) {
@@ -406,7 +386,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
       }
       setLoadFailed(true);
     }
-  }, [jokeId, onSessionExpired]);
+  }, [jokeId, onSessionExpired, setIntroDraft, setEndingDraft, syncVersion]);
 
   useEffect(() => {
     void load();
@@ -648,35 +628,23 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
       return;
     }
     setActionError(null);
-    setBusy("saving");
     // Any read still in flight is stale from now on.
     readEpoch.current += 1;
     // Always invalidate the stream: split boundary may have changed.
     invalidateStream();
-    const sentIntro = introDraft;
-    const sentEnding = endingDraft;
     try {
-      const updated = await updateEditorFields(jokeId, sentIntro, sentEnding, detail.version);
-      if (!mounted.current) {
+      const updated = await save();
+      if (!mounted.current || updated === null) {
         return;
       }
       setDetail(updated);
-      const newIntro = introFromDetail(updated);
-      const newEnding = endingFromDetail(updated);
-      setIntroDraft((current) => (current === sentIntro ? newIntro : current));
-      setEndingDraft((current) => (current === sentEnding ? newEnding : current));
-      // Cancel any stream that started while the PUT was in-flight; its proposals
-      // were generated from the old content and must not remain visible.
+      // Cancel any stream started while PUT was in-flight — proposals are stale.
       invalidateStream();
     } catch (cause) {
       if (!mounted.current) {
         return;
       }
       handleModifyError(cause);
-    } finally {
-      if (mounted.current) {
-        setBusy(null);
-      }
     }
   }
 
@@ -826,7 +794,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
     );
   }
 
-  const anyBusy = busy !== null || busyPunchline !== null || deletingPunchlineId !== null;
+  const anyBusy = busy !== null || busyPunchline !== null || deletingPunchlineId !== null || saveStatus === "saving";
   const selectedAlt = detail.punchlines.find((p) => p.selected) ?? null;
 
   return (
@@ -1303,7 +1271,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
       {/* Sticky save bar */}
       <div className="save-bar">
         <span className="save-status">
-          {busy === "saving" ? "Zapisywanie…" : ""}
+          {saveStatus === "saving" ? "Zapisywanie…" : ""}
         </span>
         <button
           type="submit"
