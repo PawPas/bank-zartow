@@ -668,7 +668,8 @@ describe("JokeDetails", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Wróć" }));
 
-    expect(onBack).toHaveBeenCalledOnce();
+    // handleBack is async (flushPendingSave), so onBack fires in a microtask.
+    await waitFor(() => expect(onBack).toHaveBeenCalledOnce());
   });
 
   // ─── Punchline tests ──────────────────────────────────────────────────────
@@ -3124,6 +3125,139 @@ describe("JokeDetails", () => {
 
     await waitFor(() => expect(screen.getByText("Twoja ocena 4/5")).toBeInTheDocument());
     expect(screen.queryByRole("group", { name: "Ocena puenty" })).not.toBeInTheDocument();
+  });
+
+  // ─── Autosave + navigation ────────────────────────────────────────────────
+
+  it("back button flushes unsaved draft before calling onBack (save fires before navigation)", async () => {
+    const callOrder: string[] = [];
+    updateEditorFieldsMock.mockImplementation(async () => {
+      callOrder.push("updateEditorFields");
+      return detail({ version: 3 });
+    });
+    const onBack = vi.fn().mockImplementation(() => {
+      callOrder.push("onBack");
+    });
+
+    render(<JokeDetails jokeId={7} onBack={onBack} onSessionExpired={vi.fn()} />);
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.change(screen.getByLabelText("Wstęp"), { target: { value: "Edited content" } });
+
+    // Click back without waiting for the debounce — flushPendingSave must save first.
+    fireEvent.click(screen.getByRole("button", { name: "Wróć" }));
+
+    await waitFor(() => expect(onBack).toHaveBeenCalledOnce());
+    expect(updateEditorFieldsMock).toHaveBeenCalledOnce();
+    expect(callOrder).toEqual(["updateEditorFields", "onBack"]);
+  });
+
+  it("back button calls onBack immediately when draft has not changed", async () => {
+    const onBack = vi.fn();
+
+    render(<JokeDetails jokeId={7} onBack={onBack} onSessionExpired={vi.fn()} />);
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Wróć" }));
+
+    await waitFor(() => expect(onBack).toHaveBeenCalledOnce());
+    expect(updateEditorFieldsMock).not.toHaveBeenCalled();
+  });
+
+  it("shows Zapisano banner after a successful save and hides it after 2 s", async () => {
+    vi.useFakeTimers();
+    updateEditorFieldsMock.mockResolvedValue(detail({ version: 3 }));
+
+    renderDetails();
+    // Wait for load to complete (fetchJokeDetail resolves as a microtask).
+    await act(async () => { await Promise.resolve(); });
+    // Flush the initial debounce timer set by the load.
+    await act(async () => { vi.advanceTimersByTime(1500); });
+
+    const introField = screen.getByLabelText("Wstęp");
+
+    fireEvent.change(introField, { target: { value: "Zmiana" } });
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+
+    // Flush the save (immediate mock resolve) without advancing the 2 s banner timer.
+    await act(async () => { await Promise.resolve(); });
+
+    expect(screen.getByText("Zapisano")).toBeInTheDocument();
+
+    // Advance past the banner dismiss threshold.
+    await act(async () => { vi.advanceTimersByTime(2000); });
+    expect(screen.queryByText("Zapisano")).not.toBeInTheDocument();
+  });
+
+  it("shows error state with Ponów and Odrzuć zmiany buttons when save fails", async () => {
+    updateEditorFieldsMock.mockRejectedValue(new Error("Network error"));
+
+    renderDetails();
+    const introField = await screen.findByLabelText("Wstęp");
+
+    fireEvent.change(introField, { target: { value: "Zmiana" } });
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+
+    expect(await screen.findByText("Błąd zapisu.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ponów" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Odrzuć zmiany" })).toBeInTheDocument();
+  });
+
+  it("shows the conflict banner when an AUTOSAVE (not a manual save) hits a 409", async () => {
+    vi.useFakeTimers();
+    updateEditorFieldsMock.mockRejectedValue(new VersionConflictError());
+
+    renderDetails();
+    await act(async () => { await Promise.resolve(); });
+    // Flush the initial debounce timer set by the load, so it doesn't fire
+    // a spurious save before the real edit below.
+    await act(async () => { vi.advanceTimersByTime(1500); });
+
+    const introField = screen.getByLabelText("Wstęp");
+    fireEvent.change(introField, { target: { value: "Zmiana bez klikniecia Zapisz" } });
+
+    // Let the 1.5s autosave debounce fire — no manual "Zapisz" click at all.
+    await act(async () => { vi.advanceTimersByTime(1500); });
+    await act(async () => { await Promise.resolve(); });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(CONFLICT_MESSAGE);
+  });
+
+  it("Ponów button retries the save", async () => {
+    updateEditorFieldsMock
+      .mockRejectedValueOnce(new Error("Network error"))
+      .mockResolvedValueOnce(detail({ version: 3 }));
+
+    renderDetails();
+    const introField = await screen.findByLabelText("Wstęp");
+
+    fireEvent.change(introField, { target: { value: "Zmiana" } });
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+
+    await screen.findByText("Błąd zapisu.");
+
+    fireEvent.click(screen.getByRole("button", { name: "Ponów" }));
+
+    await waitFor(() => expect(screen.getByText("Zapisano")).toBeInTheDocument());
+    expect(updateEditorFieldsMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("Odrzuć zmiany restores draft to server content and clears error", async () => {
+    updateEditorFieldsMock.mockRejectedValue(new Error("Network error"));
+
+    renderDetails();
+    const introField = await screen.findByLabelText("Wstęp");
+
+    fireEvent.change(introField, { target: { value: "Zmiana po błędzie" } });
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz" }));
+
+    await screen.findByText("Błąd zapisu.");
+
+    fireEvent.click(screen.getByRole("button", { name: "Odrzuć zmiany" }));
+
+    await waitFor(() => expect(screen.queryByText("Błąd zapisu.")).not.toBeInTheDocument());
+    expect(screen.getByLabelText("Wstęp")).toHaveValue("Pierwotna treść");
+    expect(updateEditorFieldsMock).toHaveBeenCalledTimes(1);
   });
 });
 

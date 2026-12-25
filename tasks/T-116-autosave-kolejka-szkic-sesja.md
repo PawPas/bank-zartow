@@ -2,7 +2,7 @@
 id: T-116
 epic: E1
 title: Autosave treści żartu z kolejką i szkicem w sesji
-status: todo
+status: done
 depends_on: [T-115]
 manual_review: true
 ---
