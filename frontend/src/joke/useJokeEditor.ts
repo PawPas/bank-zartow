@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   updateEditorFields,
   VersionConflictError,
@@ -174,9 +174,9 @@ export function useJokeEditor(
   const introDraftRef = useRef(introDraft);
   const endingDraftRef = useRef(endingDraft);
   const versionRef = useRef(version);
-  useEffect(() => { introDraftRef.current = introDraft; }, [introDraft]);
-  useEffect(() => { endingDraftRef.current = endingDraft; }, [endingDraft]);
-  useEffect(() => { versionRef.current = version; }, [version]);
+  useLayoutEffect(() => { introDraftRef.current = introDraft; }, [introDraft]);
+  useLayoutEffect(() => { endingDraftRef.current = endingDraft; }, [endingDraft]);
+  useLayoutEffect(() => { versionRef.current = version; }, [version]);
 
   // Restore draft from sessionStorage when version becomes known (> 0, e.g.
   // after syncVersion is called by load()).  Draft for a different version is
