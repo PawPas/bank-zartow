@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { User } from "lucide-react";
 import "./App.css";
 import { fetchSession, logout } from "./api/client.ts";
+import { clearAllEditorDrafts } from "./joke/useJokeEditor.ts";
 import ConfirmScreen from "./auth/ConfirmScreen.tsx";
 import LoginScreen from "./auth/LoginScreen.tsx";
 import ArenaDuel from "./arena/ArenaDuel.tsx";
@@ -64,6 +65,9 @@ export default function App() {
   const [openJokeId, setOpenJokeId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<"bank" | "arena">("bank");
   const [arenaView, setArenaView] = useState<"duel" | "ranking">("duel");
+  // Populated by JokeDetails when it mounts; called before switching away from
+  // the Bank tab so any pending autosave completes before the component unmounts.
+  const jokeEditorFlushRef = useRef<() => Promise<void>>(() => Promise.resolve());
 
   const refreshSession = useCallback(async () => {
     try {
@@ -130,6 +134,13 @@ export default function App() {
     setOpenJokeId(null);
   }, []);
 
+  async function handleTabChange(tab: "bank" | "arena") {
+    if (openJokeId !== null && activeTab === "bank") {
+      await jokeEditorFlushRef.current();
+    }
+    setActiveTab(tab);
+  }
+
   async function handleLogout() {
     setLogoutError(null);
     setShowMenu(false);
@@ -144,6 +155,7 @@ export default function App() {
     // Logout succeeded. Re-fetch the session: this both flips the UI to the login
     // screen and makes the backend set a fresh XSRF-TOKEN cookie (logout clears
     // it), so logging in again works without reloading the page.
+    clearAllEditorDrafts();
     setOpenJokeId(null);
     setPage("login");
     await refreshSession();
@@ -212,7 +224,7 @@ export default function App() {
         <button
           type="button"
           className={`app-tab${activeTab === "bank" ? " app-tab--active" : ""}`}
-          onClick={() => setActiveTab("bank")}
+          onClick={() => void handleTabChange("bank")}
           aria-current={activeTab === "bank" ? "page" : undefined}
         >
           Bank
@@ -220,7 +232,7 @@ export default function App() {
         <button
           type="button"
           className={`app-tab${activeTab === "arena" ? " app-tab--active" : ""}`}
-          onClick={() => setActiveTab("arena")}
+          onClick={() => void handleTabChange("arena")}
           aria-current={activeTab === "arena" ? "page" : undefined}
         >
           Arena
@@ -267,6 +279,7 @@ export default function App() {
           jokeId={openJokeId}
           onBack={handleCloseJoke}
           onSessionExpired={handleSessionExpired}
+          flushRef={jokeEditorFlushRef}
         />
       )}
     </main>

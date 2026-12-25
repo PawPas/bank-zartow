@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { ArrowLeft, Sparkles, MoreHorizontal, Trash2 } from "lucide-react";
 import {
   addPunchline,
@@ -33,6 +33,9 @@ interface JokeDetailsProps {
   onBack: () => void;
   /** Called when a request returns 401 so App can show the login screen. */
   onSessionExpired: () => void;
+  /** If provided, the hook's flushPendingSave is registered here so App can
+   *  call it before switching the active tab (which unmounts this component). */
+  flushRef?: RefObject<() => Promise<void>>;
 }
 
 /**
@@ -155,9 +158,14 @@ function formatRelative(isoString: string): string {
  * conflict message with an explicit refresh, so concurrent edits are never
  * overwritten silently.
  */
-export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDetailsProps) {
+export default function JokeDetails({ jokeId, onBack, onSessionExpired, flushRef }: JokeDetailsProps) {
   const editor = useJokeEditor(jokeId, "", "", 0);
-  const { introDraft, setIntroDraft, endingDraft, setEndingDraft, saveStatus, save, syncVersion } = editor;
+  const {
+    introDraft, setIntroDraft,
+    endingDraft, setEndingDraft,
+    saveStatus, save, syncVersion,
+    syncContent, flushPendingSave, discardChanges,
+  } = editor;
 
   const [detail, setDetail] = useState<JokeDetail | null>(null);
   const [punchlineDraft, setPunchlineDraft] = useState("");
@@ -205,6 +213,19 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
       clearTimer();
     };
   }, []);
+
+  // Register flushPendingSave with the parent so it can call it before a tab
+  // switch that would unmount this component (tab buttons live in App.tsx).
+  useEffect(() => {
+    if (flushRef) {
+      flushRef.current = flushPendingSave;
+    }
+  }, [flushRef, flushPendingSave]);
+
+  async function handleBack() {
+    await flushPendingSave();
+    onBack();
+  }
 
   // When the viewed joke changes, stale stream events and proposals belong to
   // the previous joke and must not appear on the new one.
@@ -370,6 +391,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
       setIntroDraft((current) => (current === introAtStart ? newIntro : current));
       setEndingDraft((current) => (current === endingAtStart ? newEnding : current));
       syncVersion(loaded.version);
+      syncContent(newIntro, newEnding);
       setConflict(false);
       setActionError(null);
     } catch (cause) {
@@ -386,7 +408,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
       }
       setLoadFailed(true);
     }
-  }, [jokeId, onSessionExpired, setIntroDraft, setEndingDraft, syncVersion]);
+  }, [jokeId, onSessionExpired, setIntroDraft, setEndingDraft, syncVersion, syncContent]);
 
   useEffect(() => {
     void load();
@@ -805,7 +827,7 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
           type="button"
           className="detail-back"
           aria-label="Wróć"
-          onClick={onBack}
+          onClick={() => void handleBack()}
           disabled={anyBusy}
         >
           <ArrowLeft size={22} aria-hidden="true" />
@@ -1271,7 +1293,27 @@ export default function JokeDetails({ jokeId, onBack, onSessionExpired }: JokeDe
       {/* Sticky save bar */}
       <div className="save-bar">
         <span className="save-status">
-          {saveStatus === "saving" ? "Zapisywanie…" : ""}
+          {saveStatus === "saving" && "Zapisywanie…"}
+          {saveStatus === "saved" && "Zapisano"}
+          {saveStatus === "error" && (
+            <>
+              <span>Błąd zapisu.</span>
+              <button
+                type="button"
+                className="save-retry-btn"
+                onClick={() => void save()}
+              >
+                Ponów
+              </button>
+              <button
+                type="button"
+                className="save-discard-btn"
+                onClick={discardChanges}
+              >
+                Odrzuć zmiany
+              </button>
+            </>
+          )}
         </span>
         <button
           type="submit"
