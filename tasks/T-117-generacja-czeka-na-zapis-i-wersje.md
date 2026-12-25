@@ -2,7 +2,7 @@
 id: T-117
 epic: E1
 title: Generacja AI czeka na zapis i używa utrwalonej wersji
-status: todo
+status: done
 depends_on: [T-116]
 manual_review: true
 ---

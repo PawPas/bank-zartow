@@ -17,6 +17,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -104,11 +105,25 @@ public class AlternateEndingSseController {
      * Creates a new background generation for the current joke version, or returns the
      * {@code generationId} of an already-RUNNING generation for the same joke + version.
      * Never starts a second concurrent generation for the same content.
+     *
+     * <p>When the optional {@code version} field is present, the endpoint verifies it
+     * against the current joke version <em>before</em> creating any job. A mismatch
+     * returns 409 with zero side effects — no job is created, no model is called.
+     * Omitting {@code version} (or sending {@code {}}) preserves the original behaviour
+     * for backward compatibility with older clients.
      */
     @PostMapping("/{id}/alternate-endings/start")
     public ResponseEntity<StartGenerationResponse> startGeneration(
-            @PathVariable long id, Principal principal) {
+            @PathVariable long id,
+            @RequestBody(required = false) StartAlternateEndingsRequest body,
+            Principal principal) {
         Joke joke = jokeService.get(id);
+
+        if (body != null && body.version() != null
+                && !body.version().equals(joke.getVersion())) {
+            throw new GenerationVersionConflictException(id, body.version(), joke.getVersion());
+        }
+
         AlternateEndingsRequest request = buildRequest(joke);
         String ownerUserId = principal.getName();
         String inputVersionHash = CandidateWriteService.computeContentHash(

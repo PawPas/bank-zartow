@@ -91,6 +91,33 @@ final class SseTestClient {
         return JsonPath.read(response.body(), "$.generationId");
     }
 
+    /**
+     * POSTs with an explicit {@code version} field and returns the HTTP status code.
+     * Does not throw on non-200 so callers can assert on the status directly.
+     */
+    int startGenerationExpectingStatus(long jokeId, long version) throws Exception {
+        HttpResponse<String> response = post(
+                "/api/jokes/" + jokeId + "/alternate-endings/start",
+                "{\"version\":" + version + "}");
+        return response.statusCode();
+    }
+
+    /**
+     * POSTs with an explicit {@code version} field and returns the generationId.
+     * Throws if the response is not 200.
+     */
+    String startGenerationWithVersion(long jokeId, long version) throws Exception {
+        HttpResponse<String> response = post(
+                "/api/jokes/" + jokeId + "/alternate-endings/start",
+                "{\"version\":" + version + "}");
+        if (response.statusCode() != 200) {
+            throw new IllegalStateException(
+                    "startGenerationWithVersion failed with status " + response.statusCode()
+                            + ": " + response.body());
+        }
+        return JsonPath.read(response.body(), "$.generationId");
+    }
+
     /** Opens SSE stream for an existing generation job. */
     SseStream openStream(long jokeId, String generationId) throws Exception {
         return openSseStream("/api/jokes/" + jokeId
