@@ -223,6 +223,64 @@ public class AlternateEndingSseController {
         return ResponseEntity.ok(dtos);
     }
 
+    /**
+     * Returns the candidates from the most recent completed generation for a joke.
+     * Returns an empty list (200) if the joke has no completed generation yet.
+     * Only dismissed candidates (dismissed_at IS NOT NULL) are excluded.
+     */
+    @GetMapping("/{id}/candidates/latest")
+    public ResponseEntity<List<GenerationCandidateDto>> latestCandidates(
+            @PathVariable long id,
+            Principal principal) {
+        Optional<GenerationJob> jobOpt = generationJobService
+                .findLatestCompleted(id, principal.getName());
+        if (jobOpt.isEmpty()) {
+            return ResponseEntity.ok(List.of());
+        }
+        GenerationJob job = jobOpt.get();
+        List<GenerationCandidate> candidates = generationCandidateRepository
+                .findByGenerationIdAndDismissedAtIsNullOrderByIdAsc(job.getGenerationId());
+        List<Long> candidateIds = candidates.stream().map(GenerationCandidate::getId).toList();
+        Map<Long, Integer> userScores = generationCandidateRatingRepository
+                .findUserScoresByCandidateIds(candidateIds, principal.getName());
+        List<GenerationCandidateDto> dtos = candidates.stream()
+                .map(c -> new GenerationCandidateDto(
+                        c.getId(),
+                        c.getPunchline(),
+                        c.getTechnique(),
+                        c.getRejectionStage() == null ? "ACCEPTED" : "REJECTED",
+                        c.getRejectionStage(),
+                        c.getRejectionReason(),
+                        c.getAiCompositeScore(),
+                        c.getRankerScore(),
+                        c.getRankerPosition(),
+                        userScores.get(c.getId())))
+                .toList();
+        return ResponseEntity.ok(dtos);
+    }
+
+    /**
+     * Soft-dismisses a generation candidate: sets dismissed_at = now() if not already set.
+     * Idempotent — repeated calls on an already-dismissed candidate are a no-op (200).
+     * Returns 404 if the candidate does not belong to the given joke or to the caller.
+     */
+    @PostMapping("/{id}/candidates/{candidateId}/dismiss")
+    public ResponseEntity<Void> dismissCandidate(
+            @PathVariable long id,
+            @PathVariable long candidateId,
+            Principal principal) {
+        GenerationCandidate candidate = generationCandidateRepository.findById(candidateId)
+                .orElseThrow(GenerationCandidateNotFoundException::new);
+        GenerationJob job = generationJobService.findById(candidate.getGenerationId())
+                .orElseThrow(GenerationCandidateNotFoundException::new);
+        if (job.getJokeId() != id || !job.getOwnerUserId().equals(principal.getName())) {
+            throw new GenerationCandidateNotFoundException();
+        }
+        candidate.dismiss(Instant.now());
+        generationCandidateRepository.save(candidate);
+        return ResponseEntity.ok().build();
+    }
+
     // -------------------------------------------------------------------------
     // Background generation
     // -------------------------------------------------------------------------

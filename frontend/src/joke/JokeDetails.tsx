@@ -3,12 +3,13 @@ import { ArrowLeft, Sparkles, MoreHorizontal, Trash2 } from "lucide-react";
 import {
   addJokeTag,
   addPunchline,
-  addPunchlinesBulk,
   deleteJoke,
   deletePunchline,
+  dismissCandidate,
   duplicateJoke,
   fetchAllCandidates,
   fetchJokeDetail,
+  fetchLatestCandidates,
   NotFoundError,
   rateCandidate,
   rateGenerationCandidate,
@@ -208,13 +209,12 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
   const [streamStatus, setStreamStatus] = useState<StreamStatus>("idle");
   const [streamError, setStreamError] = useState<string | null>(null);
   const [proposals, setProposals] = useState<ProposalEvent[]>([]);
-  const [bulkSaveStatus, setBulkSaveStatus] = useState<"idle" | "saving" | "done" | "error">("idle");
-  const [bulkSaveError, setBulkSaveError] = useState<string | null>(null);
   const [ratings, setRatings] = useState<Map<string, RatingState>>(new Map());
   const [currentGenerationId, setCurrentGenerationId] = useState<string | null>(null);
   const [allCandidates, setAllCandidates] = useState<GenerationCandidateItem[] | null>(null);
   const [fetchingAllCandidates, setFetchingAllCandidates] = useState(false);
   const [showAllCandidates, setShowAllCandidates] = useState(false);
+  const [latestCandidates, setLatestCandidates] = useState<GenerationCandidateItem[] | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [currentStage, setCurrentStage] = useState<string | null>(null);
@@ -224,10 +224,11 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
   const streamAbort = useRef<AbortController | null>(null);
   const streamEpoch = useRef(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Track whether latestCandidates have been fetched for the current jokeId.
+  const latestCandidatesFetchedRef = useRef(false);
   // Refs for accessing current state inside callbacks that close over stale values.
   const detailRef = useRef<JokeDetail | null>(null);
   const proposalsRef = useRef<ProposalEvent[]>([]);
-  const bulkSaveTextsRef = useRef<string[]>([]);
 
   // Guards every async callback below: once this view unmounts (back to the
   // list, logout, expired session), a late response must neither touch state
@@ -266,14 +267,14 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
     setStreamStatus("idle");
     setStreamError(null);
     setProposals([]);
-    setBulkSaveStatus("idle");
-    setBulkSaveError(null);
     setRatings(new Map());
     setGenCandidateRatings(new Map());
     setCurrentGenerationId(null);
     setAllCandidates(null);
     setFetchingAllCandidates(false);
     setShowAllCandidates(false);
+    setLatestCandidates(null);
+    latestCandidatesFetchedRef.current = false;
     setCurrentStage(null);
     setRankerOutcome(null);
     setSortMode("default");
@@ -347,12 +348,6 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
             clearTimer();
             sessionStorage.removeItem(sessionStorageKey(jokeId));
             setStreamStatus("done");
-            const toSave = proposalsRef.current.filter((p) => p.resultId !== null);
-            if (toSave.length > 0 && detailRef.current !== null) {
-              const texts = toSave.map((p) => p.text);
-              const version = detailRef.current.version;
-              void handleBulkSave(texts, version, epoch);
-            }
           },
         },
         abort.signal,
@@ -398,8 +393,6 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
     setStreamStatus("idle");
     setStreamError(null);
     setProposals([]);
-    setBulkSaveStatus("idle");
-    setBulkSaveError(null);
     setRatings(new Map());
     setGenCandidateRatings(new Map());
     setCurrentGenerationId(null);
@@ -479,8 +472,6 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
     setStreamStatus("streaming");
     setStreamError(null);
     setProposals([]);
-    setBulkSaveStatus("idle");
-    setBulkSaveError(null);
     setRatings(new Map());
     setGenCandidateRatings(new Map());
     setCurrentGenerationId(null);
@@ -571,38 +562,6 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
     clearTimer();
     sessionStorage.removeItem(sessionStorageKey(jokeId));
     setStreamStatus("idle");
-  }
-
-  async function handleBulkSave(texts: string[], version: number, epoch: number) {
-    setBulkSaveStatus("saving");
-    setBulkSaveError(null);
-    bulkSaveTextsRef.current = texts;
-    // Invalidate any in-flight GET so it doesn't roll back the version the POST is about to bump.
-    readEpoch.current += 1;
-    try {
-      const updated = await addPunchlinesBulk(jokeId, texts, version);
-      if (!mounted.current || streamEpoch.current !== epoch) return;
-      setDetail(updated);
-      setBulkSaveStatus("done");
-    } catch (cause) {
-      if (!mounted.current || streamEpoch.current !== epoch) return;
-      if (cause instanceof UnauthorizedError) {
-        onSessionExpired();
-        return;
-      }
-      setBulkSaveStatus("error");
-      if (cause instanceof VersionConflictError) {
-        setBulkSaveError("Nie udało się zapisać puent — żart zmienił się w międzyczasie. Spróbuj ponownie.");
-      } else {
-        setBulkSaveError("Błąd sieci. Nie udało się zapisać puent. Spróbuj ponownie.");
-      }
-    }
-  }
-
-  function handleRetryBulkSave() {
-    const texts = bulkSaveTextsRef.current;
-    if (texts.length === 0 || detailRef.current === null) return;
-    void handleBulkSave(texts, detailRef.current.version, streamEpoch.current);
   }
 
   async function handleRateProposal(proposal: ProposalEvent, score: number) {
@@ -703,6 +662,45 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
       if (mounted.current) {
         setFetchingAllCandidates(false);
       }
+    }
+  }
+
+  // Fetch latest candidates once per mount/jokeId, if no active stream is running.
+  useEffect(() => {
+    if (detail === null || latestCandidatesFetchedRef.current) return;
+    if (streamStatus === "streaming" || streamStatus === "reconnecting") return;
+    latestCandidatesFetchedRef.current = true;
+    void (async () => {
+      try {
+        const candidates = await fetchLatestCandidates(jokeId);
+        if (!mounted.current) return;
+        setLatestCandidates(candidates);
+        if (candidates.length > 0) {
+          const initRatings = new Map<number, GenCandidateRatingState>();
+          for (const c of candidates) {
+            if (c.userScore !== null) {
+              initRatings.set(c.id, { status: "done", userScore: c.userScore });
+            }
+          }
+          setGenCandidateRatings(initRatings);
+        }
+      } catch (cause) {
+        if (!mounted.current) return;
+        if (cause instanceof UnauthorizedError) onSessionExpired();
+        setLatestCandidates([]);
+      }
+    })();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail, streamStatus]);
+
+  async function handleDismissCandidate(candidateId: number) {
+    // Optimistic: remove from view immediately.
+    setLatestCandidates((prev) => prev === null ? null : prev.filter((c) => c.id !== candidateId));
+    try {
+      await dismissCandidate(jokeId, candidateId);
+    } catch (cause) {
+      if (!mounted.current) return;
+      if (cause instanceof UnauthorizedError) onSessionExpired();
     }
   }
 
@@ -1364,19 +1362,6 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
           </p>
         )}
 
-        {bulkSaveError !== null && (
-          <div className="bulk-save-error" role="alert">
-            <p className="ai-error">{bulkSaveError}</p>
-            <button
-              type="button"
-              className="bulk-save-retry-btn"
-              onClick={handleRetryBulkSave}
-            >
-              Spróbuj ponownie zapisać puenty
-            </button>
-          </div>
-        )}
-
         {proposals.length > 0 && (rankerOutcome === "FALLBACK_ERROR" || rankerOutcome === "FALLBACK_EMPTY") && (
           <p className="ranker-fallback-info" role="status">
             Ranker nie zadziałał — kolejność pochodzi z ocen Critica.
@@ -1437,17 +1422,93 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
                       </>
                     )}
                   </div>
-                  {proposal.resultId !== null && (
-                    bulkSaveStatus === "done" ? (
-                      <span className="proposal-saved">Zapisano ✓</span>
-                    ) : bulkSaveStatus === "saving" ? (
-                      <span className="proposal-saving">Zapisywanie…</span>
-                    ) : null
-                  )}
                 </li>
               );
             })}
           </ol>
+        )}
+
+        {streamStatus === "idle" && proposals.length === 0 && latestCandidates !== null && latestCandidates.length > 0 && (
+          <ul className="all-candidates-list">
+            {latestCandidates.map((c) => {
+              const genRating = genCandidateRatings.get(c.id);
+              return (
+                <li key={c.id} className="all-candidates-item">
+                  <span className="all-candidates-text">{c.text}</span>
+                  <div className="all-candidates-badges">
+                    <span className="all-candidates-mechanism">{mechanismLabel(c.mechanism)}</span>
+                    {c.status === "ACCEPTED" ? (
+                      <>
+                        <span className="all-candidates-accepted">Zaakceptowana</span>
+                        {c.aiScore !== null ? (
+                          <span className="all-candidates-ai-score">Ocena AI: {c.aiScore.toLocaleString('pl-PL')}/10</span>
+                        ) : (
+                          <span className="all-candidates-ai-score-missing">Brak oceny AI</span>
+                        )}
+                        {c.rankerScore !== null ? (
+                          <span className="all-candidates-ranker-score">
+                            Ranker: {c.rankerScore}/100{c.rankerPosition !== null ? ` · miejsce ${c.rankerPosition}` : ""}
+                          </span>
+                        ) : (
+                          <span className="all-candidates-ranker-score-missing">Brak oceny rankera</span>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <span className="all-candidates-status-rejected">Odrzucona</span>
+                        <span className="all-candidates-reason">{rejectionReasonLabel(c.rejectionReason)}</span>
+                        {c.aiScore !== null && (
+                          <span className="all-candidates-ai-score">Ocena AI: {c.aiScore.toLocaleString('pl-PL')}/10</span>
+                        )}
+                        {c.rankerScore !== null && (
+                          <span className="all-candidates-ranker-score">
+                            Ranker: {c.rankerScore}/100{c.rankerPosition !== null ? ` · miejsce ${c.rankerPosition}` : ""}
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </div>
+                  <div className="all-candidates-rating">
+                    {genRating?.status === "done" ? (
+                      <span className="all-candidates-rating-score">
+                        Twoja ocena {genRating.userScore}/5
+                      </span>
+                    ) : (
+                      <>
+                        {genRating?.status === "error" && genRating.errorMessage && (
+                          <p className="all-candidates-rating-error" role="alert">
+                            {genRating.errorMessage}
+                          </p>
+                        )}
+                        <div role="group" aria-label="Ocena puenty">
+                          {[1, 2, 3, 4, 5].map((n) => (
+                            <button
+                              key={n}
+                              type="button"
+                              className="all-candidates-rating-btn"
+                              aria-label={`Oceń na ${n} z 5`}
+                              onClick={() => void handleRateGenerationCandidate(c.id, n)}
+                              disabled={genRating?.status === "saving"}
+                            >
+                              {n}
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="all-candidates-dismiss-btn"
+                    aria-label="Usuń propozycję"
+                    onClick={() => void handleDismissCandidate(c.id)}
+                  >
+                    Usuń
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         )}
 
         {streamStatus === "done" && currentGenerationId !== null && (

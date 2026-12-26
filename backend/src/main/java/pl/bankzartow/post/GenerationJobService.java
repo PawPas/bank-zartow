@@ -48,6 +48,11 @@ class GenerationJobService {
         return repository.findById(generationId);
     }
 
+    Optional<GenerationJob> findLatestCompleted(Long jokeId, String ownerUserId) {
+        return repository.findFirstByJokeIdAndOwnerUserIdAndStatusOrderByStartedAtDesc(
+                jokeId, ownerUserId, GenerationJobStatus.COMPLETED);
+    }
+
     @Transactional
     void updateStage(String generationId, String stageName) {
         repository.findById(generationId).ifPresent(job -> {

@@ -6,12 +6,13 @@ import JokeDetails from "./JokeDetails.tsx";
 import {
   addJokeTag,
   addPunchline,
-  addPunchlinesBulk,
   deleteJoke,
   deletePunchline,
+  dismissCandidate,
   duplicateJoke,
   fetchAllCandidates,
   fetchJokeDetail,
+  fetchLatestCandidates,
   NotFoundError,
   rateCandidate,
   rateGenerationCandidate,
@@ -35,15 +36,16 @@ vi.mock("../api/client.ts", () => ({
   updateJokeStatus: vi.fn(),
   deleteJoke: vi.fn(),
   deletePunchline: vi.fn(),
+  dismissCandidate: vi.fn(),
   duplicateJoke: vi.fn(),
   addPunchline: vi.fn(),
-  addPunchlinesBulk: vi.fn(),
   selectPunchline: vi.fn(),
   addJokeTag: vi.fn(),
   removeJokeTag: vi.fn(),
   rateCandidate: vi.fn(),
   rateGenerationCandidate: vi.fn(),
   fetchAllCandidates: vi.fn(),
+  fetchLatestCandidates: vi.fn(),
   startAlternateEndings: vi.fn().mockResolvedValue("test-gen-id"),
   streamAlternateEndings: vi.fn(),
   UnauthorizedError: class UnauthorizedError extends Error {},
@@ -53,6 +55,8 @@ vi.mock("../api/client.ts", () => ({
 
 const startAlternateEndingsMock = vi.mocked(startAlternateEndings);
 const fetchAllCandidatesMock = vi.mocked(fetchAllCandidates);
+const fetchLatestCandidatesMock = vi.mocked(fetchLatestCandidates);
+const dismissCandidateMock = vi.mocked(dismissCandidate);
 
 const fetchJokeDetailMock = vi.mocked(fetchJokeDetail);
 const updateEditorFieldsMock = vi.mocked(updateEditorFields);
@@ -61,7 +65,6 @@ const deleteJokeMock = vi.mocked(deleteJoke);
 const deletePunchlineMock = vi.mocked(deletePunchline);
 const duplicateJokeMock = vi.mocked(duplicateJoke);
 const addPunchlineMock = vi.mocked(addPunchline);
-const addPunchlinesBulkMock = vi.mocked(addPunchlinesBulk);
 const selectPunchlineMock = vi.mocked(selectPunchline);
 const addJokeTagMock = vi.mocked(addJokeTag);
 const removeJokeTagMock = vi.mocked(removeJokeTag);
@@ -124,6 +127,8 @@ describe("JokeDetails", () => {
   beforeEach(() => {
     fetchJokeDetailMock.mockResolvedValue(detail());
     startAlternateEndingsMock.mockResolvedValue("test-gen-id");
+    fetchLatestCandidatesMock.mockResolvedValue([]);
+    dismissCandidateMock.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -404,15 +409,12 @@ describe("JokeDetails", () => {
     );
   });
 
-  it("original joke content is not modified by proposal arrival or save", async () => {
+  it("original joke content is not modified by proposal arrival or stream end", async () => {
     let capturedCallbacks!: SseCallbacks;
     streamAlternateEndingsMock.mockImplementationOnce((_id, _genId, callbacks) => {
       capturedCallbacks = callbacks;
       return new Promise<void>(() => {});
     });
-    addPunchlinesBulkMock.mockResolvedValue(
-      detail({ version: 3, content: "Pierwotna treść", punchlines: [punchline({ selected: true })] }),
-    );
     renderDetails();
     const introField = await screen.findByLabelText("Wstęp");
 
@@ -430,7 +432,6 @@ describe("JokeDetails", () => {
       capturedCallbacks.onEnd();
       await Promise.resolve();
     });
-    await waitFor(() => expect(addPunchlinesBulkMock).toHaveBeenCalled());
 
     expect(introField).toHaveValue("Pierwotna treść");
   });
@@ -1135,36 +1136,8 @@ describe("JokeDetails", () => {
     expect(screen.getByRole("button", { name: "Zaproponuj puenty" })).toBeInTheDocument();
   });
 
-  it("stream end auto-saves all proposals with resultId", async () => {
+  it("stream end does not call addPunchlinesBulk (T-121: bulk-save removed)", async () => {
     const stream = captureStream();
-    addPunchlinesBulkMock.mockResolvedValue(detail({ version: 3, punchlines: [punchline({ id: 101, content: "Propozycja 1", selected: true })] }));
-    renderDetails();
-    await screen.findByLabelText("Wstęp");
-
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
-
-    await act(async () => {
-      await Promise.resolve();
-      stream.callbacks.onProposal({ text: "Propozycja 1", candidateId: 10, resultId: "r-1" });
-      await Promise.resolve();
-    });
-
-    expect(addPunchlinesBulkMock).not.toHaveBeenCalled();
-
-    await act(async () => {
-      stream.callbacks.onEnd();
-      stream.end();
-      await Promise.resolve();
-    });
-
-    await waitFor(() =>
-      expect(addPunchlinesBulkMock).toHaveBeenCalledWith(7, ["Propozycja 1"], 2),
-    );
-  });
-
-  it("after successful auto-save proposals show 'Zapisano ✓' badge", async () => {
-    const stream = captureStream();
-    addPunchlinesBulkMock.mockResolvedValue(detail({ version: 3, punchlines: [punchline({ id: 101, content: "Propozycja 1", selected: true })] }));
     renderDetails();
     await screen.findByLabelText("Wstęp");
 
@@ -1182,8 +1155,10 @@ describe("JokeDetails", () => {
       await Promise.resolve();
     });
 
-    await waitFor(() => expect(screen.getByText("Zapisano ✓")).toBeInTheDocument());
-    expect(screen.queryByRole("button", { name: "Zapisz jako alternatywę" })).not.toBeInTheDocument();
+    // Stream ends cleanly; "Zaproponuj puenty" button reappears, no bulk-save triggered.
+    expect(screen.getByRole("button", { name: "Zaproponuj puenty" })).toBeInTheDocument();
+    // fetchLatestCandidates was called once on mount only, not again on stream end.
+    expect(fetchLatestCandidatesMock).toHaveBeenCalledOnce();
   });
 
   it("cancel button aborts the stream and stops further proposal updates", async () => {
@@ -1319,32 +1294,6 @@ describe("JokeDetails", () => {
     expect(onSessionExpired).toHaveBeenCalledOnce();
   });
 
-  it("409 when saving proposals shows the conflict message with retry button", async () => {
-    const stream = captureStream();
-    addPunchlinesBulkMock.mockRejectedValue(new VersionConflictError());
-    renderDetails();
-    await screen.findByLabelText("Wstęp");
-
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
-
-    await act(async () => {
-      await Promise.resolve();
-      stream.callbacks.onProposal({ text: "Propozycja konfliktu", candidateId: null, resultId: "r-1" });
-      await Promise.resolve();
-    });
-
-    await act(async () => {
-      stream.callbacks.onEnd();
-      stream.end();
-      await Promise.resolve();
-    });
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Nie udało się zapisać puent — żart zmienił się w międzyczasie. Spróbuj ponownie.",
-    );
-    expect(screen.getByRole("button", { name: "Spróbuj ponownie zapisać puenty" })).toBeInTheDocument();
-    expect(screen.getByText("Propozycja konfliktu")).toBeInTheDocument();
-  });
 
   it("stale proposals from a previous generation are not shown after a new stream starts", async () => {
     const firstStream = captureStream();
@@ -1392,61 +1341,49 @@ describe("JokeDetails", () => {
     errorSpy.mockRestore();
   });
 
-  it("auto bulk-save is called exactly once on stream end", async () => {
-    const stream = captureStream();
-    addPunchlinesBulkMock.mockResolvedValue(detail({ version: 3, punchlines: [punchline({ selected: true })] }));
+  it("mount fetches /candidates/latest and renders items in 'Propozycje AI'", async () => {
+    const candidateItem: GenerationCandidateItem = {
+      id: 55,
+      text: "Puenta z serwera",
+      mechanism: "ABSURD",
+      status: "ACCEPTED",
+      rejectionStage: null,
+      rejectionReason: null,
+      aiScore: null,
+      rankerScore: null,
+      rankerPosition: null,
+      userScore: null,
+    };
+    fetchLatestCandidatesMock.mockResolvedValue([candidateItem]);
     renderDetails();
-    await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
-
-    await act(async () => {
-      await Promise.resolve();
-      stream.callbacks.onProposal({ text: "Propozycja dedup", candidateId: 10, resultId: "r-1" });
-      await Promise.resolve();
-    });
-
-    await act(async () => {
-      stream.callbacks.onEnd();
-      stream.end();
-      await Promise.resolve();
-    });
-
-    await waitFor(() => expect(addPunchlinesBulkMock).toHaveBeenCalledOnce());
-    expect(addPunchlinesBulkMock).toHaveBeenCalledOnce();
+    await waitFor(() => expect(fetchLatestCandidatesMock).toHaveBeenCalledWith(7));
+    expect(await screen.findByText("Puenta z serwera")).toBeInTheDocument();
   });
 
-  it("auto bulk-save uses current joke version and updates detail", async () => {
-    const stream = captureStream();
-    addPunchlinesBulkMock.mockResolvedValue(
-      detail({ version: 5, punchlines: [punchline({ id: 201, content: "Zapisana", selected: true })] }),
-    );
+  it("'Usuń' calls dismissCandidate and removes candidate from view", async () => {
+    const candidateItem: GenerationCandidateItem = {
+      id: 55,
+      text: "Puenta do usuniecia",
+      mechanism: "ABSURD",
+      status: "ACCEPTED",
+      rejectionStage: null,
+      rejectionReason: null,
+      aiScore: null,
+      rankerScore: null,
+      rankerPosition: null,
+      userScore: null,
+    };
+    fetchLatestCandidatesMock.mockResolvedValue([candidateItem]);
     renderDetails();
-    await screen.findByLabelText("Wstęp");
 
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
+    expect(await screen.findByText("Puenta do usuniecia")).toBeInTheDocument();
 
-    await act(async () => {
-      await Promise.resolve();
-      stream.callbacks.onProposal({ text: "Zapisana", candidateId: null, resultId: "r-1" });
-      await Promise.resolve();
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Usuń propozycję" }));
 
-    await act(async () => {
-      stream.callbacks.onEnd();
-      stream.end();
-      await Promise.resolve();
-    });
-
-    await waitFor(() => expect(addPunchlinesBulkMock).toHaveBeenCalledWith(7, ["Zapisana"], 2));
-
-    addPunchlineMock.mockResolvedValue(
-      detail({ version: 6, punchlines: [punchline({ selected: true })] }),
-    );
-    const punchlineField = screen.getByRole("textbox", { name: "Nowa puenta" });
-    fireEvent.change(punchlineField, { target: { value: "Ręczna puenta" } });
-    fireEvent.click(screen.getByRole("button", { name: "Dodaj puentę" }));
-    await waitFor(() => expect(addPunchlineMock).toHaveBeenLastCalledWith(7, "Ręczna puenta", 5));
+    // Optimistic removal — disappears immediately.
+    expect(screen.queryByText("Puenta do usuniecia")).not.toBeInTheDocument();
+    await waitFor(() => expect(dismissCandidateMock).toHaveBeenCalledWith(7, 55));
   });
 
   it("editor save always invalidates the SSE stream (epoch incremented)", async () => {
@@ -2603,27 +2540,6 @@ describe("JokeDetails", () => {
     expect(screen.queryByText("Zaakceptowana")).not.toBeInTheDocument();
   });
 
-  it("auto-save sends correct proposal text to backend", async () => {
-    const stream = captureStream();
-    addPunchlinesBulkMock.mockResolvedValue(detail({ version: 3, punchlines: [punchline({ selected: true })] }));
-    renderDetails();
-    await screen.findByLabelText("Wstęp");
-
-    fireEvent.click(screen.getByRole("button", { name: "Zaproponuj puenty" }));
-    await act(async () => {
-      await Promise.resolve();
-      stream.callbacks.onProposal({ text: "Propozycja do Banku", candidateId: 10, resultId: "r-1" });
-      await Promise.resolve();
-    });
-
-    await act(async () => {
-      stream.callbacks.onEnd();
-      stream.end();
-      await Promise.resolve();
-    });
-
-    await waitFor(() => expect(addPunchlinesBulkMock).toHaveBeenCalledWith(7, ["Propozycja do Banku"], 2));
-  });
 
   // ---------------------------------------------------------------------------
   // T-109: Reconnect, visibilitychange, sessionStorage

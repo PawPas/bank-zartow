@@ -283,29 +283,39 @@ export async function addPunchline(
 }
 
 /**
- * Adds multiple alternate punchlines to a joke in a single atomic transaction.
- * Returns the updated {@link JokeDetail} with the new punchline list and bumped version.
- * An empty `contents` list is a no-op. A blank content rejects the entire batch (400).
- * `jokeVersion` is the optimistic-lock version the UI last saw.
+ * Returns the candidates from the most recent completed generation for a joke.
+ * Returns an empty array if the joke has no completed generation yet.
  */
-export async function addPunchlinesBulk(
+export async function fetchLatestCandidates(
   jokeId: number,
-  contents: string[],
-  jokeVersion: number,
-): Promise<JokeDetail> {
-  const response = await fetch(`${baseUrl}/api/jokes/${jokeId}/punchlines/bulk`, {
-    method: "POST",
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      ...csrfHeaders(),
+): Promise<GenerationCandidateItem[]> {
+  const response = await fetch(
+    `${baseUrl}/api/jokes/${jokeId}/candidates/latest`,
+    { credentials: "include" },
+  );
+  if (response.status === 401) throw new UnauthorizedError();
+  if (!response.ok) throw new Error(`Fetching latest candidates failed with status ${response.status}`);
+  return (await response.json()) as GenerationCandidateItem[];
+}
+
+/**
+ * Soft-dismisses a generation candidate (sets dismissed_at). Idempotent.
+ */
+export async function dismissCandidate(
+  jokeId: number,
+  candidateId: number,
+): Promise<void> {
+  const response = await fetch(
+    `${baseUrl}/api/jokes/${jokeId}/candidates/${candidateId}/dismiss`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: csrfHeaders(),
     },
-    body: JSON.stringify({ contents, version: jokeVersion }),
-  });
-  if (!response.ok) {
-    throwForJokeStatus(response.status);
-  }
-  return (await response.json()) as JokeDetail;
+  );
+  if (response.status === 401) throw new UnauthorizedError();
+  if (response.status === 404) throw new NotFoundError();
+  if (!response.ok) throw new Error(`Dismiss failed with status ${response.status}`);
 }
 
 /**
