@@ -13,14 +13,20 @@ import {
   updateEditorFields,
   UnauthorizedError,
   VersionConflictError,
+  type Joke,
+  type JokePage,
 } from "./api/client.ts";
+
+function pg(...items: Joke[]): JokePage {
+  return { items, page: 0, size: 50, totalElements: items.length };
+}
 
 vi.mock("./api/client.ts", () => ({
   fetchSession: vi.fn(),
   logout: vi.fn(),
   // The authenticated screen renders JokeList, which loads jokes on mount.
   // Default to an empty list so these App-level tests stay focused on auth.
-  fetchJokes: vi.fn().mockResolvedValue([]),
+  fetchJokes: vi.fn().mockResolvedValue({ items: [], page: 0, size: 50, totalElements: 0 }),
   createJoke: vi.fn(),
   fetchJokeDetail: vi.fn(),
   updateEditorFields: vi.fn(),
@@ -167,9 +173,9 @@ describe("App", () => {
     fetchSessionMock.mockResolvedValueOnce({ authenticated: true, username: "ja" });
     // A private joke from the first session must not reappear after re-auth; it is
     // dropped and re-fetched.
-    fetchJokesMock.mockResolvedValueOnce([
-      { id: 1, content: "Prywatny żart", createdAt: "2026-11-02T09:00:00Z", version: 0, status: "pomysl" },
-    ]);
+    fetchJokesMock.mockResolvedValueOnce(
+      pg({ id: 1, content: "Prywatny żart", createdAt: "2026-11-02T09:00:00Z", version: 0, status: "pomysl" }),
+    );
     // First add attempt hits an expired session.
     createJokeMock.mockRejectedValueOnce(new UnauthorizedError());
 
@@ -188,9 +194,9 @@ describe("App", () => {
 
   it("opens a joke's details from the list and comes back with the back button", async () => {
     fetchSessionMock.mockResolvedValue({ authenticated: true, username: "ja" });
-    fetchJokesMock.mockResolvedValue([
-      { id: 3, content: "Klikalny żart", createdAt: "2026-11-20T10:00:00Z", version: 0, status: "pomysl" },
-    ]);
+    fetchJokesMock.mockResolvedValue(
+      pg({ id: 3, content: "Klikalny żart", createdAt: "2026-11-20T10:00:00Z", version: 0, status: "pomysl" }),
+    );
     fetchJokeDetailMock.mockResolvedValue({
       id: 3,
       content: "Klikalny żart",
@@ -221,10 +227,8 @@ describe("App", () => {
   it("returns to a re-fetched list after deleting a joke from the details", async () => {
     fetchSessionMock.mockResolvedValue({ authenticated: true, username: "ja" });
     fetchJokesMock
-      .mockResolvedValueOnce([
-        { id: 3, content: "Do usunięcia", createdAt: "2026-11-20T10:00:00Z", version: 0, status: "pomysl" },
-      ])
-      .mockResolvedValue([]);
+      .mockResolvedValueOnce(pg({ id: 3, content: "Do usunięcia", createdAt: "2026-11-20T10:00:00Z", version: 0, status: "pomysl" }))
+      .mockResolvedValue(pg());
     fetchJokeDetailMock.mockResolvedValue({
       id: 3,
       content: "Do usunięcia",
@@ -258,7 +262,7 @@ describe("App", () => {
     fetchSessionMock
       .mockResolvedValueOnce({ authenticated: true, username: "ja" }) // mount A
       .mockResolvedValue({ authenticated: false, username: null }); // after logout
-    fetchJokesMock.mockResolvedValue([]);
+    fetchJokesMock.mockResolvedValue(pg());
     // The first (old-session) POST never resolves until we release it below.
     createJokeMock.mockReturnValueOnce(pending.promise);
     logoutMock.mockResolvedValue();
@@ -504,7 +508,7 @@ describe("App", () => {
     fetchSessionMock
       .mockResolvedValueOnce({ authenticated: true, username: "ja" }) // mount
       .mockResolvedValue({ authenticated: false, username: null }); // after logout
-    fetchJokesMock.mockResolvedValue([]);
+    fetchJokesMock.mockResolvedValue(pg());
     createJokeMock.mockReturnValueOnce(pending.promise);
     logoutMock.mockResolvedValue();
 
@@ -532,7 +536,7 @@ describe("App", () => {
   it("pushes to history after the debounce when the search query changes", async () => {
     const pushStateSpy = vi.spyOn(history, "pushState");
     fetchSessionMock.mockResolvedValue({ authenticated: true, username: "ja" });
-    fetchJokesMock.mockResolvedValue([]);
+    fetchJokesMock.mockResolvedValue(pg());
 
     render(<App />);
     await screen.findByRole("searchbox", { name: "Szukaj żartów" });
@@ -558,7 +562,7 @@ describe("App", () => {
 
   it("restores the previous search query on a popstate event (browser back)", async () => {
     fetchSessionMock.mockResolvedValue({ authenticated: true, username: "ja" });
-    fetchJokesMock.mockResolvedValue([]);
+    fetchJokesMock.mockResolvedValue(pg());
 
     render(<App />);
     await screen.findByRole("searchbox", { name: "Szukaj żartów" });
@@ -575,15 +579,15 @@ describe("App", () => {
   it("highlights the nearest joke after deleting the opened joke", async () => {
     fetchSessionMock.mockResolvedValue({ authenticated: true, username: "ja" });
     fetchJokesMock
-      .mockResolvedValueOnce([
+      .mockResolvedValueOnce(pg(
         { id: 1, content: "Żart 1", createdAt: "2026-11-01T10:00:00Z", version: 0, status: "pomysl" },
         { id: 2, content: "Żart 2", createdAt: "2026-11-02T10:00:00Z", version: 0, status: "pomysl" },
         { id: 3, content: "Żart 3", createdAt: "2026-11-03T10:00:00Z", version: 0, status: "pomysl" },
-      ])
-      .mockResolvedValue([
+      ))
+      .mockResolvedValue(pg(
         { id: 1, content: "Żart 1", createdAt: "2026-11-01T10:00:00Z", version: 0, status: "pomysl" },
         { id: 3, content: "Żart 3", createdAt: "2026-11-03T10:00:00Z", version: 0, status: "pomysl" },
-      ]);
+      ));
     fetchJokeDetailMock.mockResolvedValue({
       id: 2,
       content: "Żart 2",
@@ -614,10 +618,10 @@ describe("App", () => {
 
   it("highlights the previously opened joke after going back to the list", async () => {
     fetchSessionMock.mockResolvedValue({ authenticated: true, username: "ja" });
-    fetchJokesMock.mockResolvedValue([
+    fetchJokesMock.mockResolvedValue(pg(
       { id: 1, content: "Żart 1", createdAt: "2026-11-01T10:00:00Z", version: 0, status: "pomysl" },
       { id: 2, content: "Żart 2", createdAt: "2026-11-02T10:00:00Z", version: 0, status: "pomysl" },
-    ]);
+    ));
     fetchJokeDetailMock.mockResolvedValue({
       id: 2,
       content: "Żart 2",
@@ -646,10 +650,10 @@ describe("App", () => {
     // Simulates: open joke in one tab, another tab saves it (bumps version),
     // this tab tries to save → conflict banner appears, user refreshes and goes back.
     fetchSessionMock.mockResolvedValue({ authenticated: true, username: "ja" });
-    fetchJokesMock.mockResolvedValue([
+    fetchJokesMock.mockResolvedValue(pg(
       { id: 1, content: "Żart 1", createdAt: "2026-11-01T10:00:00Z", version: 0, status: "pomysl" },
       { id: 2, content: "Żart 2", createdAt: "2026-11-02T10:00:00Z", version: 0, status: "pomysl" },
-    ]);
+    ));
     // First load
     fetchJokeDetailMock.mockResolvedValueOnce({
       id: 2,

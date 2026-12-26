@@ -7,6 +7,7 @@ import {
   fetchJokes,
   UnauthorizedError,
   type Joke,
+  type JokePage,
 } from "../api/client.ts";
 
 vi.mock("../api/client.ts", () => ({
@@ -20,6 +21,10 @@ const createJokeMock = vi.mocked(createJoke);
 
 function joke(id: number, content: string): Joke {
   return { id, content, createdAt: "2026-11-02T10:00:00Z", version: 0, status: "pomysl" };
+}
+
+function page(items: Joke[], totalElements?: number): JokePage {
+  return { items, page: 0, size: 50, totalElements: totalElements ?? items.length };
 }
 
 /**
@@ -56,7 +61,7 @@ function renderJokeList(
 
 describe("JokeList", () => {
   beforeEach(() => {
-    fetchJokesMock.mockResolvedValue([]);
+    fetchJokesMock.mockResolvedValue(page([]));
   });
 
   afterEach(() => {
@@ -64,10 +69,10 @@ describe("JokeList", () => {
   });
 
   it("renders the jokes returned by the API client", async () => {
-    fetchJokesMock.mockResolvedValue([
+    fetchJokesMock.mockResolvedValue(page([
       joke(2, "Najnowszy żart"),
       joke(1, "Starszy żart"),
-    ]);
+    ]));
 
     renderJokeList();
 
@@ -76,7 +81,7 @@ describe("JokeList", () => {
   });
 
   it("opens a joke's details when the joke is tapped", async () => {
-    fetchJokesMock.mockResolvedValue([joke(3, "Klikalny żart")]);
+    fetchJokesMock.mockResolvedValue(page([joke(3, "Klikalny żart")]));
     const { onOpenJoke } = renderJokeList();
 
     fireEvent.click(await screen.findByRole("button", { name: "Klikalny żart" }));
@@ -85,7 +90,7 @@ describe("JokeList", () => {
   });
 
   it("shows an empty-state message when there are no jokes", async () => {
-    fetchJokesMock.mockResolvedValue([]);
+    fetchJokesMock.mockResolvedValue(page([]));
 
     renderJokeList();
 
@@ -99,31 +104,22 @@ describe("JokeList", () => {
     renderJokeList();
     await screen.findByText("Nie masz jeszcze żadnych żartów.");
 
-    // The two — and only two — tap targets are present from the very first render,
-    // with no prior interaction: no "reveal the form" step exists. Tap 1 is focusing
-    // the content field; tap 2 is pressing "Dodaj". Typing is not a tap.
     const field = screen.getByLabelText("Treść żartu");
     const addButton = screen.getByRole("button", { name: "Dodaj" });
 
-    // Tap 1: focus the field (what a phone user does by tapping it).
     fireEvent.focus(field);
-    // Typing — not counted as a tap.
     fireEvent.change(field, { target: { value: "Nowy żart" } });
-    // Tap 2: submit.
     fireEvent.click(addButton);
 
     await waitFor(() => expect(createJokeMock).toHaveBeenCalledWith("Nowy żart"));
-    // The created joke appears in the list and the field is cleared for the next one.
     expect(await screen.findByText("Nowy żart")).toBeInTheDocument();
     expect(field).toHaveValue("");
   });
 
   it("keeps a newly added joke when a slow initial fetch resolves afterwards", async () => {
-    // The initial GET is deliberately left pending so it can resolve AFTER the POST,
-    // reproducing the race where a stale snapshot would otherwise erase the new joke.
-    let resolveFetch!: (jokes: Joke[]) => void;
+    let resolveFetch!: (p: JokePage) => void;
     fetchJokesMock.mockReturnValue(
-      new Promise<Joke[]>((resolve) => {
+      new Promise<JokePage>((resolve) => {
         resolveFetch = resolve;
       }),
     );
@@ -135,16 +131,12 @@ describe("JokeList", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Dodaj" }));
 
-    // The created joke shows even though the initial GET has not resolved yet.
     expect(await screen.findByText("Nowy żart")).toBeInTheDocument();
 
-    // Now the stale snapshot (taken before the POST, so missing the new joke) arrives.
-    resolveFetch([joke(1, "Stary żart")]);
+    resolveFetch(page([joke(1, "Stary żart")]));
 
-    // The snapshot is merged in, but the newly created joke is NOT overwritten...
     expect(await screen.findByText("Stary żart")).toBeInTheDocument();
     expect(screen.getByText("Nowy żart")).toBeInTheDocument();
-    // ...and it stays on top, matching the server's newest-first order.
     const items = screen
       .getAllByRole("listitem")
       .map((li) => li.querySelector("button")?.getAttribute("aria-label") ?? "");
@@ -152,19 +144,15 @@ describe("JokeList", () => {
   });
 
   it("does not duplicate the joke when the initial GET already returned it", async () => {
-    // Reverse order of the previous test: the GET resolves first and already
-    // contains the just-saved joke (same id 5); the POST response arrives after.
-    // Without dedup on the POST path this would render two rows with id 5.
     let resolveCreate!: (created: Joke) => void;
     createJokeMock.mockReturnValue(
       new Promise<Joke>((resolve) => {
         resolveCreate = resolve;
       }),
     );
-    fetchJokesMock.mockResolvedValue([joke(5, "Nowy żart")]);
+    fetchJokesMock.mockResolvedValue(page([joke(5, "Nowy żart")]));
 
     renderJokeList();
-    // The GET has resolved: the joke is listed exactly once.
     expect(await screen.findByText("Nowy żart")).toBeInTheDocument();
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
 
@@ -173,10 +161,8 @@ describe("JokeList", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Dodaj" }));
 
-    // The POST response (same id 5) arrives after the GET already included it.
     resolveCreate(joke(5, "Nowy żart"));
 
-    // The add succeeded (draft cleared), and there is still exactly one row.
     await waitFor(() =>
       expect(screen.getByLabelText("Treść żartu")).toHaveValue(""),
     );
@@ -194,7 +180,6 @@ describe("JokeList", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Nie udało się dodać żartu. Spróbuj ponownie.");
-    // The content is preserved so the user does not lose their text on a failure.
     expect(field).toHaveValue("Nieudany żart");
   });
 
@@ -215,7 +200,6 @@ describe("JokeList", () => {
     renderJokeList(onSessionExpired);
 
     await waitFor(() => expect(onSessionExpired).toHaveBeenCalledOnce());
-    // No generic load error: App switches to the login screen instead.
     expect(
       screen.queryByText("Nie udało się wczytać żartów."),
     ).not.toBeInTheDocument();
@@ -233,9 +217,104 @@ describe("JokeList", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dodaj" }));
 
     await waitFor(() => expect(onSessionExpired).toHaveBeenCalledOnce());
-    // The draft is kept (not cleared) and no "try again" error is shown; re-auth is
-    // handled by App, after which the user can resend the same text.
     expect(field).toHaveValue("Niewysłany żart");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("calls fetchJokes with status param when status filter changes", async () => {
+    renderJokeList();
+    await screen.findByText("Nie masz jeszcze żadnych żartów.");
+
+    fetchJokesMock.mockResolvedValue(page([joke(1, "Gotowy żart")]));
+    fireEvent.change(screen.getByRole("combobox", { name: "Filtruj po statusie" }), {
+      target: { value: "gotowy" },
+    });
+
+    await waitFor(() =>
+      expect(fetchJokesMock).toHaveBeenCalledWith(
+        expect.objectContaining({ status: "gotowy", page: 0 }),
+      ),
+    );
+  });
+
+  it("resets to page 0 when status filter changes", async () => {
+    fetchJokesMock.mockResolvedValue(
+      page([joke(1, "A"), joke(2, "B"), joke(3, "C")], 60),
+    );
+    renderJokeList();
+    await screen.findByText("A");
+
+    // Navigate to page 2 (click Następna)
+    fetchJokesMock.mockResolvedValue(page([joke(51, "X")], 60));
+    fireEvent.click(screen.getByRole("button", { name: "Następna strona" }));
+    await screen.findByText("X");
+
+    // Now change the status filter — must reset to page 0
+    fetchJokesMock.mockResolvedValue(page([joke(10, "Gotowy")]));
+    fireEvent.change(screen.getByRole("combobox", { name: "Filtruj po statusie" }), {
+      target: { value: "gotowy" },
+    });
+
+    await waitFor(() =>
+      expect(fetchJokesMock).toHaveBeenCalledWith(
+        expect.objectContaining({ status: "gotowy", page: 0 }),
+      ),
+    );
+  });
+
+  it("calls fetchJokes with tag param when tag input is applied via Enter", async () => {
+    renderJokeList();
+    await screen.findByText("Nie masz jeszcze żadnych żartów.");
+
+    fetchJokesMock.mockResolvedValue(page([joke(1, "Absurdalny żart")]));
+    const tagInput = screen.getByRole("textbox", { name: "Filtruj po tagu" });
+    fireEvent.change(tagInput, { target: { value: "absurd" } });
+    fireEvent.keyDown(tagInput, { key: "Enter" });
+
+    await waitFor(() =>
+      expect(fetchJokesMock).toHaveBeenCalledWith(
+        expect.objectContaining({ tag: "absurd", page: 0 }),
+      ),
+    );
+  });
+
+  it("calls fetchJokes with correct page when navigating to next page", async () => {
+    fetchJokesMock.mockResolvedValue(
+      page([joke(1, "A"), joke(2, "B")], 60),
+    );
+    renderJokeList();
+    await screen.findByText("A");
+
+    fetchJokesMock.mockResolvedValue(page([joke(51, "B2")], 60));
+    fireEvent.click(screen.getByRole("button", { name: "Następna strona" }));
+
+    await waitFor(() =>
+      expect(fetchJokesMock).toHaveBeenCalledWith(
+        expect.objectContaining({ page: 1 }),
+      ),
+    );
+  });
+
+  it("resets to page 0 when tag filter is applied", async () => {
+    fetchJokesMock.mockResolvedValue(
+      page([joke(1, "A")], 60),
+    );
+    renderJokeList();
+    await screen.findByText("A");
+
+    fetchJokesMock.mockResolvedValue(page([joke(51, "X")], 60));
+    fireEvent.click(screen.getByRole("button", { name: "Następna strona" }));
+    await screen.findByText("X");
+
+    fetchJokesMock.mockResolvedValue(page([joke(5, "Tagged")]));
+    const tagInput = screen.getByRole("textbox", { name: "Filtruj po tagu" });
+    fireEvent.change(tagInput, { target: { value: "humor" } });
+    fireEvent.keyDown(tagInput, { key: "Enter" });
+
+    await waitFor(() =>
+      expect(fetchJokesMock).toHaveBeenCalledWith(
+        expect.objectContaining({ tag: "humor", page: 0 }),
+      ),
+    );
   });
 });

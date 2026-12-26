@@ -151,9 +151,28 @@ export async function fetchSession(): Promise<SessionInfo> {
   return (await response.json()) as SessionInfo;
 }
 
-/** Loads all jokes, newest first (the backend decides the order). */
-export async function fetchJokes(): Promise<Joke[]> {
-  const response = await fetch(`${baseUrl}/api/jokes`, {
+/** Paginated list response for {@code GET /api/jokes}. */
+export interface JokePage {
+  items: Joke[];
+  page: number;
+  size: number;
+  totalElements: number;
+}
+
+/** Loads a page of jokes with optional status and tag filters. */
+export async function fetchJokes(params?: {
+  status?: string;
+  tag?: string;
+  page?: number;
+  size?: number;
+}): Promise<JokePage> {
+  const urlParams = new URLSearchParams();
+  if (params?.status) urlParams.set("status", params.status);
+  if (params?.tag) urlParams.set("tag", params.tag);
+  if (params?.page !== undefined) urlParams.set("page", String(params.page));
+  if (params?.size !== undefined) urlParams.set("size", String(params.size));
+  const qs = urlParams.toString();
+  const response = await fetch(`${baseUrl}/api/jokes${qs ? `?${qs}` : ""}`, {
     credentials: "include",
   });
   if (response.status === 401) {
@@ -162,7 +181,7 @@ export async function fetchJokes(): Promise<Joke[]> {
   if (!response.ok) {
     throw new Error(`Fetching jokes failed with status ${response.status}`);
   }
-  return (await response.json()) as Joke[];
+  return (await response.json()) as JokePage;
 }
 
 /** Creates a joke from its content and returns the created joke. */
