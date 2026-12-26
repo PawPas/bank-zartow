@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { ArrowLeft, Sparkles, MoreHorizontal, Trash2 } from "lucide-react";
 import {
+  addJokeTag,
   addPunchline,
   deleteJoke,
   deletePunchline,
@@ -9,6 +10,7 @@ import {
   NotFoundError,
   rateCandidate,
   rateGenerationCandidate,
+  removeJokeTag,
   selectPunchline,
   startAlternateEndings,
   streamAlternateEndings,
@@ -182,6 +184,8 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onSessionEx
   const [busyPunchline, setBusyPunchline] = useState<"adding" | number | null>(null);
   const [deletingPunchlineId, setDeletingPunchlineId] = useState<number | null>(null);
   const [statusBusy, setStatusBusy] = useState(false);
+  const [tagDraft, setTagDraft] = useState("");
+  const [busyTag, setBusyTag] = useState<"adding" | string | null>(null);
 
   // Show the conflict banner whenever saveStatus flips to "conflict", regardless
   // of whether the save was a manual submit or an autosave — both routes must
@@ -767,6 +771,47 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onSessionEx
     }
   }
 
+  async function handleAddTag(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (detail === null || tagDraft.trim() === "") {
+      return;
+    }
+    setActionError(null);
+    setBusyTag("adding");
+    readEpoch.current += 1;
+    const sentDraft = tagDraft;
+    try {
+      const updated = await addJokeTag(jokeId, sentDraft, detail.version);
+      if (!mounted.current) return;
+      setDetail(updated);
+      syncVersion(updated.version);
+      setTagDraft((current) => (current === sentDraft ? "" : current));
+    } catch (cause) {
+      if (!mounted.current) return;
+      handleModifyError(cause);
+    } finally {
+      if (mounted.current) setBusyTag(null);
+    }
+  }
+
+  async function handleRemoveTag(tagName: string) {
+    if (detail === null) return;
+    setActionError(null);
+    setBusyTag(tagName);
+    readEpoch.current += 1;
+    try {
+      const updated = await removeJokeTag(jokeId, tagName, detail.version);
+      if (!mounted.current) return;
+      setDetail(updated);
+      syncVersion(updated.version);
+    } catch (cause) {
+      if (!mounted.current) return;
+      handleModifyError(cause);
+    } finally {
+      if (mounted.current) setBusyTag(null);
+    }
+  }
+
   async function handleAddPunchline(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (detail === null || punchlineDraft.trim() === "") {
@@ -991,6 +1036,57 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onSessionEx
           <option value="opublikowany">Opublikowany</option>
         </select>
       </div>
+
+      {/* Tags */}
+      <section className="tag-section" aria-label="Tagi">
+        <div className="section-header">
+          <h2 className="section-h2">Tagi</h2>
+          {detail.tags.length > 0 && (
+            <span className="section-count">{detail.tags.length}</span>
+          )}
+        </div>
+        {detail.tags.length > 0 && (
+          <ul className="tag-list">
+            {detail.tags.map((tag) => (
+              <li key={tag} className="tag-item">
+                <span className="tag-badge">{tag}</span>
+                <button
+                  type="button"
+                  className="tag-remove-btn"
+                  aria-label={`Usuń tag ${tag}`}
+                  onClick={() => void handleRemoveTag(tag)}
+                  disabled={anyBusy || busyTag !== null}
+                >
+                  {busyTag === tag ? "…" : "Usuń"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <form onSubmit={handleAddTag} aria-label="Nowy tag">
+          <div className="tag-add-row">
+            <label htmlFor="tag-new-name" className="sr-only">
+              Nowy tag
+            </label>
+            <input
+              id="tag-new-name"
+              type="text"
+              className="tag-add-input"
+              value={tagDraft}
+              onChange={(event) => setTagDraft(event.target.value)}
+              disabled={anyBusy || busyTag !== null}
+              placeholder="Nowy tag…"
+            />
+            <button
+              type="submit"
+              className="tag-add-btn"
+              disabled={anyBusy || busyTag !== null}
+            >
+              {busyTag === "adding" ? "Dodawanie…" : "Dodaj tag"}
+            </button>
+          </div>
+        </form>
+      </section>
 
       {/* Split preview */}
       {endingDraft !== "" && selectedAlt !== null && (

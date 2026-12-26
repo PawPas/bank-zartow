@@ -17,12 +17,14 @@ class PunchlineService {
 
     private final JokeRepository jokeRepository;
     private final PunchlineRepository punchlineRepository;
+    private final TagRepository tagRepository;
     private final CandidateWriteService candidateWriteService;
 
     PunchlineService(JokeRepository jokeRepository, PunchlineRepository punchlineRepository,
-                     CandidateWriteService candidateWriteService) {
+                     TagRepository tagRepository, CandidateWriteService candidateWriteService) {
         this.jokeRepository = jokeRepository;
         this.punchlineRepository = punchlineRepository;
+        this.tagRepository = tagRepository;
         this.candidateWriteService = candidateWriteService;
     }
 
@@ -62,7 +64,7 @@ class PunchlineService {
         punchlineRepository.flush();
         candidateWriteService.saveOrFindForBankEntry(ownerUserId, jokeId, extractSetup(joke), content);
         List<Punchline> punchlines = punchlineRepository.findAllByJokeIdOrderByCreatedAtAscIdAsc(jokeId);
-        return JokeDetail.from(joke, punchlines);
+        return JokeDetail.from(joke, punchlines, tagRepository.findNormalizedNamesByJokeId(jokeId));
     }
 
     private static String extractSetup(Joke joke) {
@@ -100,7 +102,7 @@ class PunchlineService {
         joke.touch(Instant.now());
         punchlineRepository.flush();
         List<Punchline> punchlines = punchlineRepository.findAllByJokeIdOrderByCreatedAtAscIdAsc(jokeId);
-        return JokeDetail.from(joke, punchlines);
+        return JokeDetail.from(joke, punchlines, tagRepository.findNormalizedNamesByJokeId(jokeId));
     }
 
     /**
@@ -143,6 +145,6 @@ class PunchlineService {
         // correct selected flags via the L1 cache and the committed DB state.
         punchlineRepository.flush();
         List<Punchline> punchlines = punchlineRepository.findAllByJokeIdOrderByCreatedAtAscIdAsc(jokeId);
-        return JokeDetail.from(joke, punchlines);
+        return JokeDetail.from(joke, punchlines, tagRepository.findNormalizedNamesByJokeId(jokeId));
     }
 }

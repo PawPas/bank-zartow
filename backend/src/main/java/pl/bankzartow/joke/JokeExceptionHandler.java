@@ -32,6 +32,14 @@ class JokeExceptionHandler {
         return problem;
     }
 
+    @ExceptionHandler(BlankTagNameException.class)
+    ProblemDetail handleBlankTagName(BlankTagNameException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST, "Nazwa tagu nie może być pusta.");
+        problem.setTitle("Nieprawidłowa nazwa tagu");
+        return problem;
+    }
+
     @ExceptionHandler(JokeNotFoundException.class)
     ProblemDetail handleNotFound(JokeNotFoundException exception) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(

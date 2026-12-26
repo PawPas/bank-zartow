@@ -200,6 +200,7 @@ describe("App", () => {
       punchlineStart: null,
       status: "pomysl",
       punchlines: [],
+      tags: [],
     });
 
     render(<App />);
@@ -233,6 +234,7 @@ describe("App", () => {
       punchlineStart: null,
       status: "pomysl",
       punchlines: [],
+      tags: [],
     });
     deleteJokeMock.mockResolvedValue();
 
@@ -591,6 +593,7 @@ describe("App", () => {
       punchlineStart: null,
       status: "pomysl",
       punchlines: [],
+      tags: [],
     });
     deleteJokeMock.mockResolvedValue();
 
@@ -624,6 +627,7 @@ describe("App", () => {
       punchlineStart: null,
       status: "pomysl",
       punchlines: [],
+      tags: [],
     });
 
     render(<App />);
@@ -656,6 +660,7 @@ describe("App", () => {
       punchlineStart: null,
       status: "pomysl",
       punchlines: [],
+      tags: [],
     });
     // Conflict on save triggered by clicking "Zapisz"
     updateEditorFieldsMock.mockRejectedValueOnce(new VersionConflictError());
@@ -669,6 +674,7 @@ describe("App", () => {
       punchlineStart: null,
       status: "pomysl",
       punchlines: [],
+      tags: [],
     });
 
     render(<App />);

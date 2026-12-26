@@ -23,4 +23,17 @@ public final class TextNormalizer {
                 .collect(Collectors.joining("\n"))
                 .strip();
     }
+
+    /**
+     * Normalizes a tag name: collapses all whitespace (including newlines) to a
+     * single space, strips leading/trailing whitespace, and lowercases. Tags are
+     * single-label identifiers so newlines are folded rather than preserved.
+     */
+    public static String normalizeTagName(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String singleLine = normalize(raw).replace('\n', ' ');
+        return HORIZONTAL_WHITESPACE.matcher(singleLine).replaceAll(" ").strip().toLowerCase();
+    }
 }

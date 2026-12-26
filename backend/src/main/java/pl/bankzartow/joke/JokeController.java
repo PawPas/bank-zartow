@@ -1,6 +1,8 @@
 package pl.bankzartow.joke;
 
 import jakarta.validation.Valid;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -21,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
  * services and converts entities to DTOs; it holds no logic (CONVENTIONS.md). All
  * {@code /api/**} paths require a session (T-006); modifying methods are
  * CSRF-protected. Modifying requests carry the optimistic-lock version — in the
- * body for {@code PUT} and punchline endpoints, in the {@code If-Match} header
+ * body for {@code PUT} and punchline/tag endpoints, in the {@code If-Match} header
  * for {@code DELETE}.
  */
 @RestController
@@ -30,10 +32,15 @@ public class JokeController {
 
     private final JokeService service;
     private final PunchlineService punchlineService;
+    private final TagService tagService;
+    private final TagRepository tagRepository;
 
-    public JokeController(JokeService service, PunchlineService punchlineService) {
+    public JokeController(JokeService service, PunchlineService punchlineService,
+                          TagService tagService, TagRepository tagRepository) {
         this.service = service;
         this.punchlineService = punchlineService;
+        this.tagService = tagService;
+        this.tagRepository = tagRepository;
     }
 
     @PostMapping
@@ -50,13 +57,15 @@ public class JokeController {
     @GetMapping("/{id}")
     public JokeDetail get(@PathVariable long id) {
         Joke joke = service.get(id);
-        return JokeDetail.from(joke, punchlineService.findByJokeId(id));
+        return JokeDetail.from(joke, punchlineService.findByJokeId(id),
+                tagRepository.findNormalizedNamesByJokeId(id));
     }
 
     @PutMapping("/{id}")
     public JokeDetail update(@PathVariable long id, @Valid @RequestBody JokeUpdateRequest request) {
         Joke joke = service.updateContent(id, request.content(), request.version());
-        return JokeDetail.from(joke, punchlineService.findByJokeId(id));
+        return JokeDetail.from(joke, punchlineService.findByJokeId(id),
+                tagRepository.findNormalizedNamesByJokeId(id));
     }
 
     @DeleteMapping("/{id}")
@@ -109,7 +118,8 @@ public class JokeController {
     public JokeDetail saveEditorFields(@PathVariable long id,
             @Valid @RequestBody JokeEditorSaveRequest request) {
         Joke joke = service.updateEditorFields(id, request.intro(), request.ending(), request.version());
-        return JokeDetail.from(joke, punchlineService.findByJokeId(id));
+        return JokeDetail.from(joke, punchlineService.findByJokeId(id),
+                tagRepository.findNormalizedNamesByJokeId(id));
     }
 
     /**
@@ -121,7 +131,8 @@ public class JokeController {
     public JokeDetail updateStatus(@PathVariable long id,
             @Valid @RequestBody JokeStatusUpdateRequest request) {
         Joke joke = service.changeStatus(id, request.status(), request.version());
-        return JokeDetail.from(joke, punchlineService.findByJokeId(id));
+        return JokeDetail.from(joke, punchlineService.findByJokeId(id),
+                tagRepository.findNormalizedNamesByJokeId(id));
     }
 
     /**
@@ -132,7 +143,8 @@ public class JokeController {
     public JokeDetail setSplit(@PathVariable long id,
             @Valid @RequestBody SetSplitRequest request) {
         Joke joke = service.setSplit(id, request.punchlineStart(), request.version());
-        return JokeDetail.from(joke, punchlineService.findByJokeId(id));
+        return JokeDetail.from(joke, punchlineService.findByJokeId(id),
+                tagRepository.findNormalizedNamesByJokeId(id));
     }
 
     /**
@@ -144,7 +156,32 @@ public class JokeController {
     public JokeDetail clearSplit(@PathVariable long id,
             @Valid @RequestBody ClearSplitRequest request) {
         Joke joke = service.clearSplit(id, request.version());
-        return JokeDetail.from(joke, punchlineService.findByJokeId(id));
+        return JokeDetail.from(joke, punchlineService.findByJokeId(id),
+                tagRepository.findNormalizedNamesByJokeId(id));
+    }
+
+    /**
+     * Adds a tag to the joke, creating it globally if it does not exist yet. The
+     * operation is idempotent: re-adding the same tag returns the current state without
+     * creating a duplicate. Returns the updated {@link JokeDetail} with the full tag list.
+     */
+    @PostMapping("/{id}/tags")
+    public JokeDetail addTag(@PathVariable long id,
+            @Valid @RequestBody AddTagRequest request) {
+        return tagService.addTag(id, request.name(), request.version());
+    }
+
+    /**
+     * Removes a tag from a joke. If the tag or its association with the joke does not
+     * exist the operation is a no-op. Returns the updated {@link JokeDetail}.
+     * The global tag entry is never removed (orphaned tags are out of scope for E1).
+     */
+    @DeleteMapping("/{id}/tags/{name}")
+    public JokeDetail removeTag(@PathVariable long id,
+            @PathVariable String name,
+            @RequestHeader("If-Match") String ifMatch) {
+        String decoded = URLDecoder.decode(name, StandardCharsets.UTF_8);
+        return tagService.removeTag(id, decoded, parseVersion(ifMatch));
     }
 
     /**

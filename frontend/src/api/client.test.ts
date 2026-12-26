@@ -140,6 +140,7 @@ const detail = {
   updatedAt: "2026-11-21T11:00:00Z",
   version: 2,
   punchlines: [],
+  tags: [],
 };
 
 describe("fetchJokeDetail", () => {

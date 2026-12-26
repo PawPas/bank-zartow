@@ -31,6 +31,9 @@ class PunchlineServiceTest {
     private PunchlineRepository punchlineRepository;
 
     @Mock
+    private TagRepository tagRepository;
+
+    @Mock
     private CandidateWriteService candidateWriteService;
 
     private static Joke persistedJoke(long version) {
@@ -48,12 +51,13 @@ class PunchlineServiceTest {
 
     @Test
     void deletePunchlineRemovesItAndReturnsUpdatedDetail() {
-        PunchlineService service = new PunchlineService(jokeRepository, punchlineRepository, candidateWriteService);
+        PunchlineService service = new PunchlineService(jokeRepository, punchlineRepository, tagRepository, candidateWriteService);
         Joke joke = persistedJoke(2L);
         Punchline punchline = persistedPunchline(10L, 1L, false);
         when(jokeRepository.findById(1L)).thenReturn(Optional.of(joke));
         when(punchlineRepository.findById(10L)).thenReturn(Optional.of(punchline));
         when(punchlineRepository.findAllByJokeIdOrderByCreatedAtAscIdAsc(1L)).thenReturn(List.of());
+        when(tagRepository.findNormalizedNamesByJokeId(1L)).thenReturn(List.of());
 
         JokeDetail result = service.deletePunchline(1L, 10L, 2L);
 
@@ -63,7 +67,7 @@ class PunchlineServiceTest {
 
     @Test
     void deletePunchlineRejectsStaleJokeVersionWithoutDeleting() {
-        PunchlineService service = new PunchlineService(jokeRepository, punchlineRepository, candidateWriteService);
+        PunchlineService service = new PunchlineService(jokeRepository, punchlineRepository, tagRepository, candidateWriteService);
         Joke joke = persistedJoke(3L);
         when(jokeRepository.findById(1L)).thenReturn(Optional.of(joke));
 
@@ -75,7 +79,7 @@ class PunchlineServiceTest {
 
     @Test
     void deletePunchlineThrowsNotFoundForMissingJoke() {
-        PunchlineService service = new PunchlineService(jokeRepository, punchlineRepository, candidateWriteService);
+        PunchlineService service = new PunchlineService(jokeRepository, punchlineRepository, tagRepository, candidateWriteService);
         when(jokeRepository.findById(42L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.deletePunchline(42L, 10L, 0L))
@@ -86,7 +90,7 @@ class PunchlineServiceTest {
 
     @Test
     void deletePunchlineThrowsNotFoundForNonExistentPunchline() {
-        PunchlineService service = new PunchlineService(jokeRepository, punchlineRepository, candidateWriteService);
+        PunchlineService service = new PunchlineService(jokeRepository, punchlineRepository, tagRepository, candidateWriteService);
         Joke joke = persistedJoke(2L);
         when(jokeRepository.findById(1L)).thenReturn(Optional.of(joke));
         when(punchlineRepository.findById(99L)).thenReturn(Optional.empty());
@@ -99,7 +103,7 @@ class PunchlineServiceTest {
 
     @Test
     void deletePunchlineThrowsNotFoundForPunchlineOfAnotherJoke() {
-        PunchlineService service = new PunchlineService(jokeRepository, punchlineRepository, candidateWriteService);
+        PunchlineService service = new PunchlineService(jokeRepository, punchlineRepository, tagRepository, candidateWriteService);
         Joke joke = persistedJoke(2L);
         // Punchline belongs to joke 99, not joke 1.
         Punchline foreign = persistedPunchline(10L, 99L, false);
@@ -114,7 +118,7 @@ class PunchlineServiceTest {
 
     @Test
     void deletingSelectedPunchlineLeavesRemainingPunchlinesUnselected() {
-        PunchlineService service = new PunchlineService(jokeRepository, punchlineRepository, candidateWriteService);
+        PunchlineService service = new PunchlineService(jokeRepository, punchlineRepository, tagRepository, candidateWriteService);
         Joke joke = persistedJoke(2L);
         Punchline selected = persistedPunchline(10L, 1L, true);
         Punchline other = persistedPunchline(11L, 1L, false);
@@ -122,6 +126,7 @@ class PunchlineServiceTest {
         when(punchlineRepository.findById(10L)).thenReturn(Optional.of(selected));
         // After deletion the selected punchline is gone; only the other remains, unselected.
         when(punchlineRepository.findAllByJokeIdOrderByCreatedAtAscIdAsc(1L)).thenReturn(List.of(other));
+        when(tagRepository.findNormalizedNamesByJokeId(1L)).thenReturn(List.of());
 
         JokeDetail result = service.deletePunchline(1L, 10L, 2L);
 
@@ -134,12 +139,13 @@ class PunchlineServiceTest {
 
     @Test
     void deletingLastPunchlineLeavesEmptyList() {
-        PunchlineService service = new PunchlineService(jokeRepository, punchlineRepository, candidateWriteService);
+        PunchlineService service = new PunchlineService(jokeRepository, punchlineRepository, tagRepository, candidateWriteService);
         Joke joke = persistedJoke(2L);
         Punchline only = persistedPunchline(10L, 1L, true);
         when(jokeRepository.findById(1L)).thenReturn(Optional.of(joke));
         when(punchlineRepository.findById(10L)).thenReturn(Optional.of(only));
         when(punchlineRepository.findAllByJokeIdOrderByCreatedAtAscIdAsc(1L)).thenReturn(List.of());
+        when(tagRepository.findNormalizedNamesByJokeId(1L)).thenReturn(List.of());
 
         JokeDetail result = service.deletePunchline(1L, 10L, 2L);
 
