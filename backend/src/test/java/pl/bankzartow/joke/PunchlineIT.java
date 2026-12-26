@@ -436,6 +436,150 @@ class PunchlineIT {
                 String.valueOf(vAfterAdd)).statusCode()).isEqualTo(401);
     }
 
+    // ─── T-122: selectPunchline updates Joke.content ─────────────────────────
+
+    @Test
+    void selectPunchlineUpdatesContentAndPunchlineStart_withExistingPunchlineStart() throws Exception {
+        JokeHttpClient http = authenticatedClient();
+        long jokeId = createJoke(http, "Wstęp stara puenta");
+        // Split: intro="Wstęp " (6 code points), ending="stara puenta"
+        Joke joke = jokeRepository.findById(jokeId).orElseThrow();
+        joke.setEditorContent("Wstęp stara puenta", 6, java.time.Instant.now());
+        jokeRepository.saveAndFlush(joke);
+
+        long v0 = getJokeVersion(http, jokeId);
+        HttpResponse<String> addResp = addPunchline(http, jokeId, "nowa puenta", v0);
+        long punchlineId = ((Number) JsonPath.read(addResp.body(), "$.punchlines[0].id")).longValue();
+        long v1 = getJokeVersion(http, jokeId);
+
+        HttpResponse<String> selectResp = selectPunchline(http, jokeId, punchlineId, v1);
+
+        assertThat(selectResp.statusCode()).isEqualTo(200);
+        assertThat((String) JsonPath.read(selectResp.body(), "$.content"))
+                .as("select rewrites content to intro + newly selected punchline")
+                .isEqualTo("Wstęp nowa puenta");
+        int newPs = ((Number) JsonPath.read(selectResp.body(), "$.punchlineStart")).intValue();
+        assertThat(newPs)
+                .as("punchlineStart is code-point length of intro 'Wstęp '")
+                .isEqualTo(6);
+    }
+
+    @Test
+    void selectPunchlineUpdatesContentAndPunchlineStart_withoutPunchlineStart() throws Exception {
+        JokeHttpClient http = authenticatedClient();
+        long jokeId = createJoke(http, "Oryginalny wstęp");
+        long v0 = getJokeVersion(http, jokeId);
+
+        HttpResponse<String> addResp = addPunchline(http, jokeId, "nowa puenta", v0);
+        long punchlineId = ((Number) JsonPath.read(addResp.body(), "$.punchlines[0].id")).longValue();
+        long v1 = getJokeVersion(http, jokeId);
+
+        HttpResponse<String> selectResp = selectPunchline(http, jokeId, punchlineId, v1);
+
+        assertThat(selectResp.statusCode()).isEqualTo(200);
+        // intro = entire original content (punchlineStart was null); ends without space → space inserted
+        assertThat((String) JsonPath.read(selectResp.body(), "$.content"))
+                .as("without punchlineStart, entire original content is intro")
+                .isEqualTo("Oryginalny wstęp nowa puenta");
+        int newPs = ((Number) JsonPath.read(selectResp.body(), "$.punchlineStart")).intValue();
+        // "Oryginalny wstęp" = 16 code points (all BMP)
+        assertThat(newPs)
+                .as("punchlineStart = code-point count of original content + space = 17")
+                .isEqualTo(17); // 16 chars of intro + 1 space
+    }
+
+    @Test
+    void selectPunchlineWithMultibyteCharsInIntro_correctCodePointBoundary() throws Exception {
+        JokeHttpClient http = authenticatedClient();
+        // "żółć 😀 " = ż(1)+ó(1)+ł(1)+ć(1)+space(1)+😀(1)+space(1) = 7 code points
+        // In UTF-16: ż+ó+ł+ć+space=5 units, 😀=2 units, space=1 unit → 8 UTF-16 units
+        long jokeId = createJoke(http, "żółć 😀 stara puenta");
+        Joke joke = jokeRepository.findById(jokeId).orElseThrow();
+        joke.setEditorContent("żółć 😀 stara puenta", 7, java.time.Instant.now());
+        jokeRepository.saveAndFlush(joke);
+
+        long v0 = getJokeVersion(http, jokeId);
+        HttpResponse<String> addResp = addPunchline(http, jokeId, "emoji puenta", v0);
+        long punchlineId = ((Number) JsonPath.read(addResp.body(), "$.punchlines[0].id")).longValue();
+        long v1 = getJokeVersion(http, jokeId);
+
+        HttpResponse<String> selectResp = selectPunchline(http, jokeId, punchlineId, v1);
+
+        assertThat(selectResp.statusCode()).isEqualTo(200);
+        // intro="żółć 😀 " ends with space → no extra space
+        assertThat((String) JsonPath.read(selectResp.body(), "$.content"))
+                .as("emoji in intro: content joined without double space")
+                .isEqualTo("żółć 😀 emoji puenta");
+        int newPs = ((Number) JsonPath.read(selectResp.body(), "$.punchlineStart")).intValue();
+        assertThat(newPs)
+                .as("punchlineStart is 7 code points, not 8 UTF-16 units")
+                .isEqualTo(7);
+    }
+
+    @Test
+    void selectingAnotherPunchlineOverwritesContentAndListRemainsComplete() throws Exception {
+        JokeHttpClient http = authenticatedClient();
+        long jokeId = createJoke(http, "Wstęp");
+        long v0 = getJokeVersion(http, jokeId);
+
+        HttpResponse<String> afterA = addPunchline(http, jokeId, "puenta A", v0);
+        long punchlineAId = ((Number) JsonPath.read(afterA.body(), "$.punchlines[0].id")).longValue();
+        long v1 = ((Number) JsonPath.read(afterA.body(), "$.version")).longValue();
+
+        HttpResponse<String> afterB = addPunchline(http, jokeId, "puenta B", v1);
+        long punchlineBId = ((Number) JsonPath.read(afterB.body(), "$.punchlines[1].id")).longValue();
+        long v2 = getJokeVersion(http, jokeId);
+
+        // A is auto-selected; select A explicitly to set content
+        HttpResponse<String> selectA = selectPunchline(http, jokeId, punchlineAId, v2);
+        assertThat((String) JsonPath.read(selectA.body(), "$.content")).contains("puenta A");
+        long v3 = getJokeVersion(http, jokeId);
+
+        // Now select B — should overwrite content again
+        HttpResponse<String> selectB = selectPunchline(http, jokeId, punchlineBId, v3);
+
+        assertThat(selectB.statusCode()).isEqualTo(200);
+        assertThat((String) JsonPath.read(selectB.body(), "$.content"))
+                .as("re-selecting overwrites content with the new punchline")
+                .contains("puenta B")
+                .doesNotContain("puenta A");
+        // All punchlines still present in the list
+        List<String> contents = JsonPath.read(selectB.body(), "$.punchlines[*].content");
+        assertThat(contents)
+                .as("punchline list stays intact after multiple selections")
+                .containsExactlyInAnyOrder("puenta A", "puenta B");
+        // B selected, A deselected
+        List<Number> ids = JsonPath.read(selectB.body(), "$.punchlines[*].id");
+        int indexA = java.util.stream.IntStream.range(0, ids.size())
+                .filter(i -> ids.get(i).longValue() == punchlineAId).findFirst().orElseThrow();
+        int indexB = java.util.stream.IntStream.range(0, ids.size())
+                .filter(i -> ids.get(i).longValue() == punchlineBId).findFirst().orElseThrow();
+        assertThat((Boolean) JsonPath.read(selectB.body(), "$.punchlines[" + indexA + "].selected")).isFalse();
+        assertThat((Boolean) JsonPath.read(selectB.body(), "$.punchlines[" + indexB + "].selected")).isTrue();
+    }
+
+    @Test
+    void staleVersionOnSelectLeavesContentUnchanged() throws Exception {
+        JokeHttpClient http = authenticatedClient();
+        long jokeId = createJoke(http, "Oryginalny content");
+        long v0 = getJokeVersion(http, jokeId);
+
+        addPunchline(http, jokeId, "punchline A", v0);
+        long v1 = getJokeVersion(http, jokeId);
+        HttpResponse<String> afterB = addPunchline(http, jokeId, "punchline B", v1);
+        long punchlineBId = ((Number) JsonPath.read(afterB.body(), "$.punchlines[1].id")).longValue();
+        long v2 = getJokeVersion(http, jokeId);
+        addPunchline(http, jokeId, "punchline C", v2); // bumps version; v2 is now stale
+
+        HttpResponse<String> staleSelect = selectPunchline(http, jokeId, punchlineBId, v2);
+
+        assertProblemDetail(staleSelect, 409);
+        HttpResponse<String> freshDetail = http.get("/api/jokes/" + jokeId);
+        assertThat((String) JsonPath.read(freshDetail.body(), "$.content"))
+                .as("409 must not modify Joke.content")
+                .isEqualTo("Oryginalny content");
+    }
+
     @Test
     void addAndSelectRequireSession() throws Exception {
         JokeHttpClient owner = authenticatedClient();
