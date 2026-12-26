@@ -26,6 +26,7 @@ function makeDetail(overrides: Partial<JokeDetail> = {}): JokeDetail {
     id: 1,
     content: "intro",
     punchlineStart: null,
+    status: "pomysl",
     version: 1,
     punchlines: [],
     createdAt: "2026-01-01T00:00:00Z",

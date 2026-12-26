@@ -8,6 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.Instant;
+import java.util.Set;
 
 /**
  * A joke in the bank. {@code content} is the complete original joke (including its
@@ -42,6 +43,12 @@ public class Joke {
     @Column(name = "punchline_start")
     private Integer punchlineStart;
 
+    @Column(nullable = false)
+    private String status;
+
+    private static final Set<String> VALID_STATUSES =
+            Set.of("pomysl", "do_poprawy", "gotowy", "opublikowany");
+
     protected Joke() {
     }
 
@@ -53,6 +60,7 @@ public class Joke {
         this.content = content;
         this.createdAt = createdAt;
         this.updatedAt = createdAt;
+        this.status = "pomysl";
     }
 
     /**
@@ -121,5 +129,20 @@ public class Joke {
 
     public Integer getPunchlineStart() {
         return punchlineStart;
+    }
+
+    public String getStatus() {
+        return status;
+    }
+
+    /**
+     * Changes the joke status. Only the four defined values are accepted;
+     * any other value throws {@link InvalidJokeStatusException}.
+     */
+    void changeStatus(String newStatus) {
+        if (!VALID_STATUSES.contains(newStatus)) {
+            throw new InvalidJokeStatusException(newStatus);
+        }
+        this.status = newStatus;
     }
 }

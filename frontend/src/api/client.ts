@@ -16,6 +16,7 @@ export interface Joke {
   content: string;
   createdAt: string;
   version: number;
+  status: string;
 }
 
 /** An alternate punchline as returned inside {@link JokeDetail}. */
@@ -36,6 +37,7 @@ export interface JokeDetail {
   version: number;
   /** Unicode code-point offset where the punchline starts, or null when no split is set. */
   punchlineStart: number | null;
+  status: string;
   punchlines: PunchlineInfo[];
 }
 
@@ -328,6 +330,34 @@ export async function deleteJoke(id: number, version: number): Promise<void> {
   if (!response.ok) {
     throwForJokeStatus(response.status);
   }
+}
+
+/**
+ * Changes the status of a joke. Returns the updated {@link JokeDetail}.
+ * Throws {@link VersionConflictError} on 409 and a plain {@code Error} with a
+ * Polish message on 400 (unknown status value).
+ */
+export async function updateJokeStatus(
+  jokeId: number,
+  status: string,
+  jokeVersion: number,
+): Promise<JokeDetail> {
+  const response = await fetch(`${baseUrl}/api/jokes/${jokeId}/status`, {
+    method: "PATCH",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...csrfHeaders(),
+    },
+    body: JSON.stringify({ status, version: jokeVersion }),
+  });
+  if (response.status === 400) {
+    throw new Error("Nieznany status żartu.");
+  }
+  if (!response.ok) {
+    throwForJokeStatus(response.status);
+  }
+  return (await response.json()) as JokeDetail;
 }
 
 /**

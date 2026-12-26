@@ -16,6 +16,7 @@ public record JokeDetail(
         Instant updatedAt,
         Long version,
         Integer punchlineStart,
+        String status,
         List<PunchlineInfo> punchlines) {
 
     static JokeDetail from(Joke joke, List<Punchline> punchlines) {
@@ -26,6 +27,7 @@ public record JokeDetail(
                 joke.getUpdatedAt(),
                 joke.getVersion(),
                 joke.getPunchlineStart(),
+                joke.getStatus(),
                 punchlines.stream().map(PunchlineInfo::from).toList());
     }
 }

@@ -153,6 +153,25 @@ public class JokeService {
     }
 
     /**
+     * Changes the status of a joke, guarded by its optimistic-lock version.
+     * The domain object validates the status value; an unknown value throws
+     * {@link InvalidJokeStatusException} before any change is persisted.
+     *
+     * @throws JokeNotFoundException if no joke with this id exists
+     * @throws JokeVersionConflictException if {@code expectedVersion} is stale
+     * @throws InvalidJokeStatusException if {@code status} is not a known value
+     */
+    @Transactional
+    public Joke changeStatus(long id, String status, long expectedVersion) {
+        Joke joke = repository.findById(id).orElseThrow(() -> new JokeNotFoundException(id));
+        if (joke.getVersion() != expectedVersion) {
+            throw new JokeVersionConflictException(id, expectedVersion, joke.getVersion());
+        }
+        joke.changeStatus(status);
+        return joke;
+    }
+
+    /**
      * Removes the split boundary. Returns the updated joke with a bumped version.
      *
      * @throws JokeNotFoundException if no joke with this id exists

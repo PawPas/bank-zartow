@@ -17,6 +17,7 @@ import {
   streamAlternateEndings,
   UnauthorizedError,
   updateEditorFields,
+  updateJokeStatus,
   VersionConflictError,
   type GenerationCandidateItem,
   type JokeDetail,
@@ -27,6 +28,7 @@ import {
 vi.mock("../api/client.ts", () => ({
   fetchJokeDetail: vi.fn(),
   updateEditorFields: vi.fn(),
+  updateJokeStatus: vi.fn(),
   deleteJoke: vi.fn(),
   deletePunchline: vi.fn(),
   addPunchline: vi.fn(),
@@ -46,6 +48,7 @@ const fetchAllCandidatesMock = vi.mocked(fetchAllCandidates);
 
 const fetchJokeDetailMock = vi.mocked(fetchJokeDetail);
 const updateEditorFieldsMock = vi.mocked(updateEditorFields);
+const updateJokeStatusMock = vi.mocked(updateJokeStatus);
 const deleteJokeMock = vi.mocked(deleteJoke);
 const deletePunchlineMock = vi.mocked(deletePunchline);
 const addPunchlineMock = vi.mocked(addPunchline);
@@ -76,6 +79,7 @@ function detail(overrides: Partial<JokeDetail> = {}): JokeDetail {
     updatedAt: "2026-11-21T11:00:00Z",
     version: 2,
     punchlineStart: null,
+    status: "pomysl",
     punchlines: [],
     ...overrides,
   };
@@ -3315,6 +3319,41 @@ describe("JokeDetails", () => {
     await waitFor(() => expect(screen.queryByText("Błąd zapisu.")).not.toBeInTheDocument());
     expect(screen.getByLabelText("Wstęp")).toHaveValue("Pierwotna treść");
     expect(updateEditorFieldsMock).toHaveBeenCalledTimes(1);
+  });
+
+  // ─── Status selector tests ─────────────────────────────────────────────────
+
+  it("renders a status selector with the current status selected", async () => {
+    fetchJokeDetailMock.mockResolvedValue(detail({ status: "gotowy" }));
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    expect(screen.getByLabelText("Status")).toHaveValue("gotowy");
+  });
+
+  it("changing status calls updateJokeStatus with correct arguments and refreshes the view", async () => {
+    updateJokeStatusMock.mockResolvedValue(detail({ status: "gotowy", version: 3 }));
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "gotowy" } });
+
+    await waitFor(() =>
+      expect(updateJokeStatusMock).toHaveBeenCalledWith(7, "gotowy", 2),
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("Status")).toHaveValue("gotowy"),
+    );
+  });
+
+  it("status change 409 shows the conflict message", async () => {
+    updateJokeStatusMock.mockRejectedValue(new VersionConflictError());
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "gotowy" } });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(CONFLICT_MESSAGE);
   });
 });
 

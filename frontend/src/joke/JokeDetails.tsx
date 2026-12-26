@@ -13,6 +13,7 @@ import {
   startAlternateEndings,
   streamAlternateEndings,
   UnauthorizedError,
+  updateJokeStatus,
   VersionConflictError,
   type GenerationCandidateItem,
   type JokeDetail,
@@ -180,6 +181,7 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onSessionEx
   const [busy, setBusy] = useState<"deleting" | null>(null);
   const [busyPunchline, setBusyPunchline] = useState<"adding" | number | null>(null);
   const [deletingPunchlineId, setDeletingPunchlineId] = useState<number | null>(null);
+  const [statusBusy, setStatusBusy] = useState(false);
 
   // Show the conflict banner whenever saveStatus flips to "conflict", regardless
   // of whether the save was a manual submit or an autosave — both routes must
@@ -745,6 +747,26 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onSessionEx
     }
   }
 
+  async function handleStatusChange(newStatus: string) {
+    if (detail === null || statusBusy) return;
+    setStatusBusy(true);
+    setActionError(null);
+    readEpoch.current += 1;
+    try {
+      const updated = await updateJokeStatus(jokeId, newStatus, detail.version);
+      if (!mounted.current) return;
+      setDetail(updated);
+      syncVersion(updated.version);
+    } catch (cause) {
+      if (!mounted.current) return;
+      handleModifyError(cause);
+    } finally {
+      if (mounted.current) {
+        setStatusBusy(false);
+      }
+    }
+  }
+
   async function handleAddPunchline(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (detail === null || punchlineDraft.trim() === "") {
@@ -953,6 +975,22 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onSessionEx
           Utworzono {formatRelative(detail.createdAt)} · edytowano {formatRelative(detail.updatedAt)}
         </p>
       </form>
+
+      {/* Status selector */}
+      <div className="status-row">
+        <label htmlFor="joke-status" className="field-label">Status</label>
+        <select
+          id="joke-status"
+          value={detail.status}
+          onChange={(event) => void handleStatusChange(event.target.value)}
+          disabled={anyBusy || statusBusy}
+        >
+          <option value="pomysl">Pomysł</option>
+          <option value="do_poprawy">Do poprawy</option>
+          <option value="gotowy">Gotowy</option>
+          <option value="opublikowany">Opublikowany</option>
+        </select>
+      </div>
 
       {/* Split preview */}
       {endingDraft !== "" && selectedAlt !== null && (

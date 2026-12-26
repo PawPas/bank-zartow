@@ -90,4 +90,12 @@ class JokeExceptionHandler {
         problem.setTitle("Nieprawidłowy podział");
         return problem;
     }
+
+    @ExceptionHandler(InvalidJokeStatusException.class)
+    ProblemDetail handleInvalidStatus(InvalidJokeStatusException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
+                "Nieznany status żartu.");
+        problem.setTitle("Nieprawidłowy status");
+        return problem;
+    }
 }
