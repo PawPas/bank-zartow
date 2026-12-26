@@ -674,6 +674,90 @@
   outline-offset: 2px;
 }
 
+/* ─── Status selector ──────────────────────────────────────────────── */
+.status-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: var(--gap-section) var(--pad-x) 0;
+}
+
+.status-row select {
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-field);
+  min-height: var(--height-btn-min);
+  max-width: 220px;
+}
+
+/* ─── Tags ─────────────────────────────────────────────────────────── */
+.tag-section {
+  margin: var(--gap-section) 0 0;
+  padding: 0 var(--pad-x);
+}
+
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.tag-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--color-card);
+  border-radius: 20px;
+  padding: 4px 6px 4px 12px;
+}
+
+.tag-badge {
+  font-size: 14px;
+}
+
+.tag-remove-btn {
+  font-size: 12px;
+  color: var(--color-text-meta);
+  background: transparent;
+  border: none;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.tag-remove-btn:hover:not(:disabled) {
+  color: var(--color-destructive);
+}
+
+.tag-add-row {
+  display: flex;
+  gap: 8px;
+}
+
+.tag-add-input {
+  flex: 1;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-field);
+  min-height: var(--height-btn-min);
+}
+
+.tag-add-btn {
+  padding: 10px 16px;
+  font-size: 15px;
+  font-weight: 600;
+  min-height: var(--height-btn-min);
+  white-space: nowrap;
+}
+
 /* ─── Split preview ───────────────────────────────────────────────── */
 .split-preview {
   margin: 16px var(--pad-x) 0;
