@@ -168,7 +168,7 @@ describe("App", () => {
     // A private joke from the first session must not reappear after re-auth; it is
     // dropped and re-fetched.
     fetchJokesMock.mockResolvedValueOnce([
-      { id: 1, content: "Prywatny żart", createdAt: "2026-11-02T09:00:00Z", version: 0 },
+      { id: 1, content: "Prywatny żart", createdAt: "2026-11-02T09:00:00Z", version: 0, status: "pomysl" },
     ]);
     // First add attempt hits an expired session.
     createJokeMock.mockRejectedValueOnce(new UnauthorizedError());
@@ -189,7 +189,7 @@ describe("App", () => {
   it("opens a joke's details from the list and comes back with the back button", async () => {
     fetchSessionMock.mockResolvedValue({ authenticated: true, username: "ja" });
     fetchJokesMock.mockResolvedValue([
-      { id: 3, content: "Klikalny żart", createdAt: "2026-11-20T10:00:00Z", version: 0 },
+      { id: 3, content: "Klikalny żart", createdAt: "2026-11-20T10:00:00Z", version: 0, status: "pomysl" },
     ]);
     fetchJokeDetailMock.mockResolvedValue({
       id: 3,
@@ -198,6 +198,7 @@ describe("App", () => {
       updatedAt: "2026-11-20T10:00:00Z",
       version: 0,
       punchlineStart: null,
+      status: "pomysl",
       punchlines: [],
     });
 
@@ -220,7 +221,7 @@ describe("App", () => {
     fetchSessionMock.mockResolvedValue({ authenticated: true, username: "ja" });
     fetchJokesMock
       .mockResolvedValueOnce([
-        { id: 3, content: "Do usunięcia", createdAt: "2026-11-20T10:00:00Z", version: 0 },
+        { id: 3, content: "Do usunięcia", createdAt: "2026-11-20T10:00:00Z", version: 0, status: "pomysl" },
       ])
       .mockResolvedValue([]);
     fetchJokeDetailMock.mockResolvedValue({
@@ -230,6 +231,7 @@ describe("App", () => {
       updatedAt: "2026-11-20T10:00:00Z",
       version: 0,
       punchlineStart: null,
+      status: "pomysl",
       punchlines: [],
     });
     deleteJokeMock.mockResolvedValue();
@@ -250,7 +252,7 @@ describe("App", () => {
   it("ignores a late old-POST success after logout (does not add stale joke)", async () => {
     // After logout the JokeList (instance A) is unmounted. Any late resolution of
     // a pending POST from instance A must not modify the new screen's state.
-    const pending = deferred<{ id: number; content: string; createdAt: string; version: number }>();
+    const pending = deferred<{ id: number; content: string; createdAt: string; version: number; status: string }>();
     fetchSessionMock
       .mockResolvedValueOnce({ authenticated: true, username: "ja" }) // mount A
       .mockResolvedValue({ authenticated: false, username: null }); // after logout
@@ -269,7 +271,7 @@ describe("App", () => {
 
     // The old POST finally succeeds — it must be ignored by the unmounted instance.
     await act(async () => {
-      pending.resolve({ id: 9, content: "Spóźniony żart", createdAt: "2026-11-02T10:00:00Z", version: 0 });
+      pending.resolve({ id: 9, content: "Spóźniony żart", createdAt: "2026-11-02T10:00:00Z", version: 0, status: "pomysl" });
       await Promise.resolve();
     });
 
@@ -572,13 +574,13 @@ describe("App", () => {
     fetchSessionMock.mockResolvedValue({ authenticated: true, username: "ja" });
     fetchJokesMock
       .mockResolvedValueOnce([
-        { id: 1, content: "Żart 1", createdAt: "2026-11-01T10:00:00Z", version: 0 },
-        { id: 2, content: "Żart 2", createdAt: "2026-11-02T10:00:00Z", version: 0 },
-        { id: 3, content: "Żart 3", createdAt: "2026-11-03T10:00:00Z", version: 0 },
+        { id: 1, content: "Żart 1", createdAt: "2026-11-01T10:00:00Z", version: 0, status: "pomysl" },
+        { id: 2, content: "Żart 2", createdAt: "2026-11-02T10:00:00Z", version: 0, status: "pomysl" },
+        { id: 3, content: "Żart 3", createdAt: "2026-11-03T10:00:00Z", version: 0, status: "pomysl" },
       ])
       .mockResolvedValue([
-        { id: 1, content: "Żart 1", createdAt: "2026-11-01T10:00:00Z", version: 0 },
-        { id: 3, content: "Żart 3", createdAt: "2026-11-03T10:00:00Z", version: 0 },
+        { id: 1, content: "Żart 1", createdAt: "2026-11-01T10:00:00Z", version: 0, status: "pomysl" },
+        { id: 3, content: "Żart 3", createdAt: "2026-11-03T10:00:00Z", version: 0, status: "pomysl" },
       ]);
     fetchJokeDetailMock.mockResolvedValue({
       id: 2,
@@ -587,6 +589,7 @@ describe("App", () => {
       updatedAt: "2026-11-02T10:00:00Z",
       version: 1,
       punchlineStart: null,
+      status: "pomysl",
       punchlines: [],
     });
     deleteJokeMock.mockResolvedValue();
@@ -609,8 +612,8 @@ describe("App", () => {
   it("highlights the previously opened joke after going back to the list", async () => {
     fetchSessionMock.mockResolvedValue({ authenticated: true, username: "ja" });
     fetchJokesMock.mockResolvedValue([
-      { id: 1, content: "Żart 1", createdAt: "2026-11-01T10:00:00Z", version: 0 },
-      { id: 2, content: "Żart 2", createdAt: "2026-11-02T10:00:00Z", version: 0 },
+      { id: 1, content: "Żart 1", createdAt: "2026-11-01T10:00:00Z", version: 0, status: "pomysl" },
+      { id: 2, content: "Żart 2", createdAt: "2026-11-02T10:00:00Z", version: 0, status: "pomysl" },
     ]);
     fetchJokeDetailMock.mockResolvedValue({
       id: 2,
@@ -619,6 +622,7 @@ describe("App", () => {
       updatedAt: "2026-11-02T10:00:00Z",
       version: 1,
       punchlineStart: null,
+      status: "pomysl",
       punchlines: [],
     });
 
@@ -639,8 +643,8 @@ describe("App", () => {
     // this tab tries to save → conflict banner appears, user refreshes and goes back.
     fetchSessionMock.mockResolvedValue({ authenticated: true, username: "ja" });
     fetchJokesMock.mockResolvedValue([
-      { id: 1, content: "Żart 1", createdAt: "2026-11-01T10:00:00Z", version: 0 },
-      { id: 2, content: "Żart 2", createdAt: "2026-11-02T10:00:00Z", version: 0 },
+      { id: 1, content: "Żart 1", createdAt: "2026-11-01T10:00:00Z", version: 0, status: "pomysl" },
+      { id: 2, content: "Żart 2", createdAt: "2026-11-02T10:00:00Z", version: 0, status: "pomysl" },
     ]);
     // First load
     fetchJokeDetailMock.mockResolvedValueOnce({
@@ -650,6 +654,7 @@ describe("App", () => {
       updatedAt: "2026-11-02T10:00:00Z",
       version: 1,
       punchlineStart: null,
+      status: "pomysl",
       punchlines: [],
     });
     // Conflict on save triggered by clicking "Zapisz"
@@ -662,6 +667,7 @@ describe("App", () => {
       updatedAt: "2026-11-02T12:00:00Z",
       version: 2,
       punchlineStart: null,
+      status: "pomysl",
       punchlines: [],
     });
 

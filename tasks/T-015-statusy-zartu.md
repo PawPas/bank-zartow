@@ -2,7 +2,7 @@
 id: T-015
 epic: E1
 title: Statusy żartu z dowolnymi przejściami
-status: todo
+status: done
 depends_on: [T-014]
 manual_review: true
 ---

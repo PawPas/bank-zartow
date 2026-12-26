@@ -19,7 +19,7 @@ const fetchJokesMock = vi.mocked(fetchJokes);
 const createJokeMock = vi.mocked(createJoke);
 
 function joke(id: number, content: string): Joke {
-  return { id, content, createdAt: "2026-11-02T10:00:00Z", version: 0 };
+  return { id, content, createdAt: "2026-11-02T10:00:00Z", version: 0, status: "pomysl" };
 }
 
 /**

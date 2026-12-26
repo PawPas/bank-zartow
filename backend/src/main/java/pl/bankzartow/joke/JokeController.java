@@ -113,6 +113,18 @@ public class JokeController {
     }
 
     /**
+     * Changes the status of a joke. Returns the full {@link JokeDetail} with the
+     * new status and bumped version. Unknown status values result in 400; a stale
+     * version results in 409.
+     */
+    @PatchMapping("/{id}/status")
+    public JokeDetail updateStatus(@PathVariable long id,
+            @Valid @RequestBody JokeStatusUpdateRequest request) {
+        Joke joke = service.changeStatus(id, request.status(), request.version());
+        return JokeDetail.from(joke, punchlineService.findByJokeId(id));
+    }
+
+    /**
      * Sets or updates the split boundary (Unicode code-point offset). Returns the full
      * {@link JokeDetail} with the updated {@code punchlineStart} and bumped version.
      */

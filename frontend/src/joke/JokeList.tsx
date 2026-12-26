@@ -33,6 +33,16 @@ function formatDate(isoString: string): string {
   });
 }
 
+function statusLabel(status: string): string {
+  switch (status) {
+    case "pomysl": return "Pomysł";
+    case "do_poprawy": return "Do poprawy";
+    case "gotowy": return "Gotowy";
+    case "opublikowany": return "Opublikowany";
+    default: return status;
+  }
+}
+
 /**
  * The joke bank's core screen: a list of jokes newest-first and an always-visible
  * quick-add form at the bottom. Mobile-first (360 px) and all text is in Polish.
@@ -203,7 +213,10 @@ export default function JokeList({
               >
                 <span className="joke-item-body">
                   <span className="joke-item-title">{joke.content}</span>
-                  <span className="joke-item-meta">{formatDate(joke.createdAt)}</span>
+                  <span className="joke-item-meta">
+                    {formatDate(joke.createdAt)}
+                    <span className="joke-item-status">{statusLabel(joke.status)}</span>
+                  </span>
                 </span>
                 <ChevronRight
                   size={18}
