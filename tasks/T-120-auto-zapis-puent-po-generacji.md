@@ -2,7 +2,7 @@
 id: T-120
 epic: E1
 title: Automatyczny zapis puent po zakończeniu generacji AI
-status: todo
+status: done
 depends_on: [T-018, T-117]
 manual_review: true
 ---

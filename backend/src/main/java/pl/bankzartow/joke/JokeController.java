@@ -108,6 +108,20 @@ public class JokeController {
     }
 
     /**
+     * Adds multiple alternate punchlines to a joke in a single atomic transaction.
+     * The version is checked once; a mismatch returns 409 with no rows written.
+     * A blank content in the batch rejects all with 400. An empty list is a no-op.
+     * Returns 201 with the updated {@link JokeDetail}.
+     */
+    @PostMapping("/{id}/punchlines/bulk")
+    @ResponseStatus(HttpStatus.CREATED)
+    public JokeDetail addPunchlinesBulk(@PathVariable long id,
+            @Valid @RequestBody BulkAddPunchlinesRequest request, Principal principal) {
+        return punchlineService.addPunchlinesBulk(id, request.contents(), request.version(),
+                principal.getName());
+    }
+
+    /**
      * Deletes an alternate punchline from a joke. If the deleted punchline was
      * selected, no other punchline is auto-selected; the user picks the next one
      * explicitly. Returns 200 with the updated {@link JokeDetail} (not 204) for

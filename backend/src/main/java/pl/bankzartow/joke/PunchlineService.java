@@ -67,6 +67,63 @@ class PunchlineService {
         return JokeDetail.from(joke, punchlines, tagRepository.findNormalizedNamesByJokeId(jokeId));
     }
 
+    /**
+     * Adds multiple alternate punchlines to a joke in a single atomic transaction.
+     * The version is checked once up front; a stale version rejects the entire batch
+     * with 409 and no rows are written. All contents are normalised and validated
+     * before any INSERT — a blank content in the batch rejects all with 400.
+     *
+     * <p>The first punchline in the batch becomes selected automatically only when
+     * the joke had no punchlines at all before this call; subsequent items in the
+     * batch, and all items when existing punchlines are present, are not selected.
+     *
+     * <p>An empty {@code rawContents} list is a no-op: returns the current
+     * {@link JokeDetail} unchanged (no version bump, no writes).
+     *
+     * @throws JokeNotFoundException if no joke with this id exists
+     * @throws JokeVersionConflictException if jokeVersion is stale
+     * @throws BlankPunchlineContentException if any content is blank after normalization
+     */
+    @Transactional
+    JokeDetail addPunchlinesBulk(long jokeId, List<String> rawContents, long jokeVersion,
+                                 String ownerUserId) {
+        Joke joke = jokeRepository.findById(jokeId).orElseThrow(() -> new JokeNotFoundException(jokeId));
+
+        if (rawContents.isEmpty()) {
+            List<Punchline> punchlines = punchlineRepository.findAllByJokeIdOrderByCreatedAtAscIdAsc(jokeId);
+            return JokeDetail.from(joke, punchlines, tagRepository.findNormalizedNamesByJokeId(jokeId));
+        }
+
+        if (joke.getVersion() != jokeVersion) {
+            throw new JokeVersionConflictException(jokeId, jokeVersion, joke.getVersion());
+        }
+
+        List<String> contents = rawContents.stream()
+                .map(TextNormalizer::normalize)
+                .toList();
+
+        if (contents.stream().anyMatch(String::isEmpty)) {
+            throw new BlankPunchlineContentException();
+        }
+
+        long existingCount = punchlineRepository.countByJokeId(jokeId);
+        for (int i = 0; i < contents.size(); i++) {
+            boolean isFirst = (i == 0) && (existingCount == 0);
+            punchlineRepository.save(new Punchline(jokeId, contents.get(i), isFirst, Instant.now()));
+        }
+
+        joke.touch(Instant.now());
+        punchlineRepository.flush();
+
+        String setup = extractSetup(joke);
+        for (String content : contents) {
+            candidateWriteService.saveOrFindForBankEntry(ownerUserId, jokeId, setup, content);
+        }
+
+        List<Punchline> punchlines = punchlineRepository.findAllByJokeIdOrderByCreatedAtAscIdAsc(jokeId);
+        return JokeDetail.from(joke, punchlines, tagRepository.findNormalizedNamesByJokeId(jokeId));
+    }
+
     private static String extractSetup(Joke joke) {
         Integer splitStart = joke.getPunchlineStart();
         if (splitStart == null) {
