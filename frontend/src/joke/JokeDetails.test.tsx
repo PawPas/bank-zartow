@@ -8,6 +8,7 @@ import {
   addPunchline,
   deleteJoke,
   deletePunchline,
+  duplicateJoke,
   fetchAllCandidates,
   fetchJokeDetail,
   NotFoundError,
@@ -33,6 +34,7 @@ vi.mock("../api/client.ts", () => ({
   updateJokeStatus: vi.fn(),
   deleteJoke: vi.fn(),
   deletePunchline: vi.fn(),
+  duplicateJoke: vi.fn(),
   addPunchline: vi.fn(),
   selectPunchline: vi.fn(),
   addJokeTag: vi.fn(),
@@ -55,6 +57,7 @@ const updateEditorFieldsMock = vi.mocked(updateEditorFields);
 const updateJokeStatusMock = vi.mocked(updateJokeStatus);
 const deleteJokeMock = vi.mocked(deleteJoke);
 const deletePunchlineMock = vi.mocked(deletePunchline);
+const duplicateJokeMock = vi.mocked(duplicateJoke);
 const addPunchlineMock = vi.mocked(addPunchline);
 const selectPunchlineMock = vi.mocked(selectPunchline);
 const addJokeTagMock = vi.mocked(addJokeTag);
@@ -93,12 +96,23 @@ function detail(overrides: Partial<JokeDetail> = {}): JokeDetail {
 }
 
 function renderDetails(
-  props: { onBack?: () => void; onSessionExpired?: () => void } = {},
+  props: {
+    onBack?: () => void;
+    onSessionExpired?: () => void;
+    onDeletedBack?: (id: number) => void;
+    onOpenJoke?: (id: number) => void;
+  } = {},
 ) {
   const onBack = props.onBack ?? vi.fn();
   const onSessionExpired = props.onSessionExpired ?? vi.fn();
   const view = render(
-    <JokeDetails jokeId={7} onBack={onBack} onSessionExpired={onSessionExpired} />,
+    <JokeDetails
+      jokeId={7}
+      onBack={onBack}
+      onDeletedBack={props.onDeletedBack}
+      onOpenJoke={props.onOpenJoke}
+      onSessionExpired={onSessionExpired}
+    />,
   );
   return { onBack, onSessionExpired, view };
 }
@@ -556,6 +570,8 @@ describe("JokeDetails", () => {
     const { onBack } = renderDetails();
     await screen.findByLabelText("Wstęp");
 
+    fireEvent.click(screen.getByRole("button", { name: "Opcje" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Usuń" }));
     fireEvent.click(screen.getByRole("button", { name: "Usuń" }));
 
     await waitFor(() => expect(deleteJokeMock).toHaveBeenCalledWith(7, 2));
@@ -567,6 +583,8 @@ describe("JokeDetails", () => {
     const { onBack } = renderDetails();
     await screen.findByLabelText("Wstęp");
 
+    fireEvent.click(screen.getByRole("button", { name: "Opcje" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Usuń" }));
     fireEvent.click(screen.getByRole("button", { name: "Usuń" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(CONFLICT_MESSAGE);
@@ -626,6 +644,8 @@ describe("JokeDetails", () => {
     const { onBack, view } = renderDetails();
     await screen.findByLabelText("Wstęp");
 
+    fireEvent.click(screen.getByRole("button", { name: "Opcje" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Usuń" }));
     fireEvent.click(screen.getByRole("button", { name: "Usuń" }));
     view.unmount();
 
@@ -635,6 +655,74 @@ describe("JokeDetails", () => {
     });
 
     expect(onBack).not.toHaveBeenCalled();
+  });
+
+  it("copies content to clipboard when no alternative punchline is selected", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    fetchJokeDetailMock.mockResolvedValue(detail({ content: "Pierwotna treść", punchlineStart: null }));
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Opcje" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Kopiuj tekst" }));
+
+    expect(writeText).toHaveBeenCalledWith("Pierwotna treść");
+  });
+
+  it("joins intro draft with selected alternative punchline when copying", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        content: "WstepPuenta",
+        punchlineStart: 5,
+        punchlines: [punchline({ id: 100, content: "Alternatywna puenta", selected: true })],
+      }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Opcje" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Kopiuj tekst" }));
+
+    expect(writeText).toHaveBeenCalledWith("Wstep Alternatywna puenta");
+  });
+
+  it("calls duplicateJoke with the joke id and navigates to the new joke on success", async () => {
+    const onOpenJoke = vi.fn();
+    duplicateJokeMock.mockResolvedValue(detail({ id: 42 }));
+    renderDetails({ onOpenJoke });
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Opcje" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Duplikuj" }));
+
+    await waitFor(() => expect(duplicateJokeMock).toHaveBeenCalledWith(7));
+    expect(onOpenJoke).toHaveBeenCalledWith(42);
+  });
+
+  it("opens delete confirmation dialog when delete menu item is clicked", async () => {
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Opcje" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Usuń" }));
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText("Na pewno usunąć ten żart?")).toBeInTheDocument();
+  });
+
+  it("cancel closes delete dialog without calling deleteJoke", async () => {
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Opcje" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Usuń" }));
+    fireEvent.click(screen.getByRole("button", { name: "Anuluj" }));
+
+    expect(deleteJokeMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("ignores a late load response after unmounting", async () => {

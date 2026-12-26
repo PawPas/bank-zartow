@@ -389,6 +389,21 @@ export async function removeJokeTag(
   return (await response.json()) as JokeDetail;
 }
 
+/** Creates a copy of a joke (same content and tags, fresh id, status pomysl, no punchlines). */
+export async function duplicateJoke(jokeId: number): Promise<JokeDetail> {
+  const response = await fetch(`${baseUrl}/api/jokes/${jokeId}/duplicate`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      ...csrfHeaders(),
+    },
+  });
+  if (!response.ok) {
+    throwForJokeStatus(response.status);
+  }
+  return (await response.json()) as JokeDetail;
+}
+
 /** Deletes a joke, sending its expected version in the If-Match header. */
 export async function deleteJoke(id: number, version: number): Promise<void> {
   const response = await fetch(`${baseUrl}/api/jokes/${id}`, {

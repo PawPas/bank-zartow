@@ -85,6 +85,17 @@ public class JokeController {
     }
 
     /**
+     * Creates a copy of the joke with the same content and tags, status {@code pomysl},
+     * a fresh id and timestamps, and no punchlines or Arena history. Returns 201 with
+     * the full {@link JokeDetail} of the new joke.
+     */
+    @PostMapping("/{id}/duplicate")
+    @ResponseStatus(HttpStatus.CREATED)
+    public JokeDetail duplicate(@PathVariable long id) {
+        return service.duplicateJoke(id);
+    }
+
+    /**
      * Adds an alternate punchline to a joke. The first punchline added becomes
      * selected automatically. Returns the updated {@link JokeDetail} including
      * the new punchline list and the bumped joke version.

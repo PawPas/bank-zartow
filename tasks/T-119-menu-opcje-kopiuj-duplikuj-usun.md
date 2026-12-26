@@ -2,7 +2,7 @@
 id: T-119
 epic: E1
 title: Menu „Opcje" — kopiowanie, duplikowanie i usuwanie z potwierdzeniem
-status: todo
+status: done
 depends_on: [T-117, T-017]
 manual_review: true
 ---
