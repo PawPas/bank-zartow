@@ -2,7 +2,7 @@
 id: T-122
 epic: E1
 title: Wybór puenty nadpisuje główną treść żartu
-status: todo
+status: done
 depends_on: [T-018, T-121]
 manual_review: true
 ---

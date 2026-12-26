@@ -139,7 +139,35 @@ class PunchlineService {
         punchlineRepository.flush();
 
         target.setSelected(true);
-        joke.touch(Instant.now());
+
+        // Compute new content = intro (from current split) + newly selected punchline.
+        // Mirrors frontend joinIntroAndPunchline: insert one space when neither side
+        // already carries trailing/leading whitespace to avoid run-on joins.
+        String currentContent = joke.getContent();
+        Integer ps = joke.getPunchlineStart();
+        String intro;
+        if (ps == null) {
+            intro = currentContent;
+        } else {
+            int utf16Offset = currentContent.offsetByCodePoints(0, ps);
+            intro = currentContent.substring(0, utf16Offset);
+        }
+        String punchlineContent = target.getContent();
+        String newContent;
+        if (intro.isEmpty() || punchlineContent.isEmpty()) {
+            newContent = intro + punchlineContent;
+        } else {
+            boolean needsSpace = !Character.isWhitespace(intro.charAt(intro.length() - 1))
+                    && !Character.isWhitespace(punchlineContent.charAt(0));
+            newContent = needsSpace ? intro + " " + punchlineContent : intro + punchlineContent;
+        }
+        // punchlineStart = code-point offset where punchlineContent starts in newContent.
+        // Computed by subtracting the UTF-16 length of punchlineContent from the total,
+        // then counting code points up to that position — handles supplementary chars correctly.
+        int punchlineUtf16Start = newContent.length() - punchlineContent.length();
+        int newPunchlineStart = newContent.codePointCount(0, punchlineUtf16Start);
+        Instant now = Instant.now();
+        joke.setEditorContent(newContent, newPunchlineStart, now);
         // Flush all dirty entities (B.selected=true, joke UPDATE) so that
         // joke.getVersion() reflects the bumped value and the SELECT below sees the
         // correct selected flags via the L1 cache and the committed DB state.

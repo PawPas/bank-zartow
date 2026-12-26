@@ -191,6 +191,7 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [busyPunchline, setBusyPunchline] = useState<"adding" | number | null>(null);
   const [deletingPunchlineId, setDeletingPunchlineId] = useState<number | null>(null);
+  const [busyCandidate, setBusyCandidate] = useState<number | null>(null);
   const [statusBusy, setStatusBusy] = useState(false);
   const [tagDraft, setTagDraft] = useState("");
   const [busyTag, setBusyTag] = useState<"adding" | string | null>(null);
@@ -909,6 +910,12 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
         return;
       }
       setDetail(updated);
+      const newIntro = introFromDetail(updated);
+      const newEnding = endingFromDetail(updated);
+      setIntroDraft(newIntro);
+      setEndingDraft(newEnding);
+      syncVersion(updated.version);
+      syncContent(newIntro, newEnding);
     } catch (cause) {
       if (!mounted.current) {
         return;
@@ -946,6 +953,37 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
       if (mounted.current) {
         setDeletingPunchlineId(null);
       }
+    }
+  }
+
+  async function handlePromoteCandidate(candidateId: number, candidateText: string) {
+    if (detail === null) return;
+    setActionError(null);
+    setBusyCandidate(candidateId);
+    readEpoch.current += 1;
+    const existingIds = new Set(detail.punchlines.map((p) => p.id));
+    try {
+      const addedDetail = await addPunchline(jokeId, candidateText, detail.version);
+      if (!mounted.current) return;
+      const newPunchline = addedDetail.punchlines.find((p) => !existingIds.has(p.id));
+      if (!newPunchline) {
+        setActionError("Nie udało się dodać puenty. Spróbuj ponownie.");
+        return;
+      }
+      const selectedDetail = await selectPunchline(jokeId, newPunchline.id, addedDetail.version);
+      if (!mounted.current) return;
+      setDetail(selectedDetail);
+      const newIntro = introFromDetail(selectedDetail);
+      const newEnding = endingFromDetail(selectedDetail);
+      setIntroDraft(newIntro);
+      setEndingDraft(newEnding);
+      syncVersion(selectedDetail.version);
+      syncContent(newIntro, newEnding);
+    } catch (cause) {
+      if (!mounted.current) return;
+      handleModifyError(cause);
+    } finally {
+      if (mounted.current) setBusyCandidate(null);
     }
   }
 
@@ -1504,6 +1542,14 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
                     onClick={() => void handleDismissCandidate(c.id)}
                   >
                     Usuń
+                  </button>
+                  <button
+                    type="button"
+                    className="all-candidates-promote-btn"
+                    onClick={() => void handlePromoteCandidate(c.id, c.text)}
+                    disabled={busyCandidate !== null}
+                  >
+                    {busyCandidate === c.id ? "Ustawianie…" : "Ustaw jako główną puentę"}
                   </button>
                 </li>
               );

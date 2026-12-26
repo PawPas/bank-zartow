@@ -3429,6 +3429,127 @@ describe("JokeDetails", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(CONFLICT_MESSAGE);
   });
+
+  // ─── T-122: selectPunchline / promoteCandidate editor refresh ─────────────
+
+  it("selecting an alternative punchline updates the editor intro and ending fields", async () => {
+    // Backend now returns updated content=intro+newPunchline and punchlineStart after select.
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        version: 2,
+        content: "Oryginalny wstęp stara puenta",
+        punchlineStart: 17, // "Oryginalny wstęp " = 17 cp (all BMP)
+        punchlines: [
+          punchline({ id: 101, content: "stara puenta", selected: true }),
+          punchline({ id: 102, content: "nowa puenta", selected: false }),
+        ],
+      }),
+    );
+    selectPunchlineMock.mockResolvedValue(
+      detail({
+        version: 3,
+        content: "Oryginalny wstęp nowa puenta",
+        punchlineStart: 17,
+        punchlines: [
+          punchline({ id: 101, content: "stara puenta", selected: false }),
+          punchline({ id: 102, content: "nowa puenta", selected: true }),
+        ],
+      }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Ustaw jako wybraną" }));
+
+    await waitFor(() => expect(selectPunchlineMock).toHaveBeenCalledWith(7, 102, 2));
+    await waitFor(() => {
+      // "Oryginalny wstęp nowa puenta"[0..17) = "Oryginalny wstęp "
+      expect(screen.getByLabelText("Wstęp")).toHaveValue("Oryginalny wstęp ");
+      // "Oryginalny wstęp nowa puenta"[17..] = "nowa puenta"
+      expect(screen.getByLabelText("Puenta (opcjonalnie)")).toHaveValue("nowa puenta");
+    });
+  });
+
+  it("409 on selectPunchline shows conflict message and editor fields stay unchanged", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        version: 2,
+        content: "Oryginalny wstęp",
+        punchlineStart: null,
+        punchlines: [
+          punchline({ id: 101, content: "stara puenta", selected: true }),
+          punchline({ id: 102, content: "nowa puenta", selected: false }),
+        ],
+      }),
+    );
+    selectPunchlineMock.mockRejectedValue(new VersionConflictError());
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Ustaw jako wybraną" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(CONFLICT_MESSAGE);
+    expect(screen.getByLabelText("Wstęp")).toHaveValue("Oryginalny wstęp");
+    expect(screen.getByLabelText("Puenta (opcjonalnie)")).toHaveValue("");
+  });
+
+  it("'Ustaw jako główną puentę' calls addPunchline then selectPunchline and refreshes editor", async () => {
+    const candidateItem: GenerationCandidateItem = {
+      id: 55, text: "kandydat AI", mechanism: "ABSURD", status: "ACCEPTED",
+      rejectionStage: null, rejectionReason: null, aiScore: null,
+      rankerScore: null, rankerPosition: null, userScore: null,
+    };
+    fetchLatestCandidatesMock.mockResolvedValue([candidateItem]);
+    addPunchlineMock.mockResolvedValue(
+      detail({
+        version: 3,
+        punchlines: [punchline({ id: 201, content: "kandydat AI", selected: false })],
+      }),
+    );
+    // "Pierwotna treść kandydat AI": "Pierwotna treść " = 16 cp, punchlineStart=16
+    selectPunchlineMock.mockResolvedValue(
+      detail({
+        version: 4,
+        content: "Pierwotna treść kandydat AI",
+        punchlineStart: 16,
+        punchlines: [punchline({ id: 201, content: "kandydat AI", selected: true })],
+      }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+    expect(await screen.findByText("kandydat AI")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ustaw jako główną puentę" }));
+
+    await waitFor(() => expect(addPunchlineMock).toHaveBeenCalledWith(7, "kandydat AI", 2));
+    await waitFor(() => expect(selectPunchlineMock).toHaveBeenCalledWith(7, 201, 3));
+    await waitFor(() => {
+      // "Pierwotna treść kandydat AI"[0..16) = "Pierwotna treść " (ś and ć are BMP = 1 char each)
+      expect(screen.getByLabelText("Wstęp")).toHaveValue("Pierwotna treść ");
+      expect(screen.getByLabelText("Puenta (opcjonalnie)")).toHaveValue("kandydat AI");
+    });
+    // latestCandidates section not cleared after success — the promote button is still there
+    expect(screen.getByRole("button", { name: "Ustaw jako główną puentę" })).toBeInTheDocument();
+  });
+
+  it("409 on 'Ustaw jako główną puentę' shows conflict message and does not clear proposals list", async () => {
+    const candidateItem: GenerationCandidateItem = {
+      id: 55, text: "kandydat AI", mechanism: "ABSURD", status: "ACCEPTED",
+      rejectionStage: null, rejectionReason: null, aiScore: null,
+      rankerScore: null, rankerPosition: null, userScore: null,
+    };
+    fetchLatestCandidatesMock.mockResolvedValue([candidateItem]);
+    addPunchlineMock.mockRejectedValue(new VersionConflictError());
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+    expect(await screen.findByText("kandydat AI")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ustaw jako główną puentę" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(CONFLICT_MESSAGE);
+    // Proposal list must remain visible after the error
+    expect(screen.getByText("kandydat AI")).toBeInTheDocument();
+  });
 });
 
 import { mechanismLabel } from "./JokeDetails.tsx";
