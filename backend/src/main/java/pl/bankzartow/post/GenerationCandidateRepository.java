@@ -13,4 +13,6 @@ interface GenerationCandidateRepository extends JpaRepository<GenerationCandidat
     int deleteByCreatedAtBefore(Instant threshold);
 
     List<GenerationCandidate> findByGenerationIdOrderByIdAsc(String generationId);
+
+    List<GenerationCandidate> findByGenerationIdAndDismissedAtIsNullOrderByIdAsc(String generationId);
 }

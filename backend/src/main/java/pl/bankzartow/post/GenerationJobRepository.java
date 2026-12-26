@@ -12,6 +12,9 @@ interface GenerationJobRepository extends JpaRepository<GenerationJob, String> {
     Optional<GenerationJob> findFirstByJokeIdAndOwnerUserIdAndInputVersionHashAndStatus(
             Long jokeId, String ownerUserId, String inputVersionHash, GenerationJobStatus status);
 
+    Optional<GenerationJob> findFirstByJokeIdAndOwnerUserIdAndStatusOrderByStartedAtDesc(
+            Long jokeId, String ownerUserId, GenerationJobStatus status);
+
     @Modifying
     @Query("UPDATE GenerationJob j SET j.status = :failed, j.errorType = :errorType, j.finishedAt = :finishedAt WHERE j.status = :running")
     int markAllRunningAsFailed(@Param("failed") GenerationJobStatus failed,

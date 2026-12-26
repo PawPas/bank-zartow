@@ -29,6 +29,14 @@ class AlternateEndingSseExceptionHandler {
         return problem;
     }
 
+    @ExceptionHandler(GenerationCandidateNotFoundException.class)
+    ProblemDetail handleCandidateNotFound(GenerationCandidateNotFoundException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.NOT_FOUND, "Kandydat nie istnieje lub nie należy do Ciebie.");
+        problem.setTitle("Nie znaleziono kandydata");
+        return problem;
+    }
+
     @ExceptionHandler(BudgetExceededException.class)
     ProblemDetail handleBudgetExceeded(BudgetExceededException exception) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(

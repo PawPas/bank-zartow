@@ -2,7 +2,7 @@
 id: T-121
 epic: E1
 title: Propozycje AI trwale widoczne w osobnej sekcji, odłączone od puent alternatywnych
-status: todo
+status: done
 depends_on: [T-120]
 manual_review: true
 ---
