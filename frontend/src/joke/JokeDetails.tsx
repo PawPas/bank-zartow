@@ -732,7 +732,7 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
     if (detail === null) return;
     const selectedAlt = detail.punchlines.find((p) => p.selected) ?? null;
     const text =
-      selectedAlt !== null
+      endingDraft !== "" && selectedAlt !== null
         ? joinIntroAndPunchline(introDraft, selectedAlt.content)
         : introDraft + endingDraft;
     void navigator.clipboard.writeText(text);

@@ -689,6 +689,25 @@ describe("JokeDetails", () => {
     expect(writeText).toHaveBeenCalledWith("Wstep Alternatywna puenta");
   });
 
+  it("copies plain draft without substitution when endingDraft is empty even if an alternative is selected", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        content: "Cały tekst bez podziału",
+        punchlineStart: null,
+        punchlines: [punchline({ id: 101, content: "Alternatywa", selected: true })],
+      }),
+    );
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Opcje" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Kopiuj tekst" }));
+
+    expect(writeText).toHaveBeenCalledWith("Cały tekst bez podziału");
+  });
+
   it("calls duplicateJoke with the joke id and navigates to the new joke on success", async () => {
     const onOpenJoke = vi.fn();
     duplicateJokeMock.mockResolvedValue(detail({ id: 42 }));
