@@ -2394,6 +2394,10 @@ describe("JokeDetails", () => {
     expect(screen.getByText("duplikat motywu")).toBeInTheDocument();
     expect(screen.getByText("Puenta A")).toBeInTheDocument();
     expect(screen.getByText("Puenta B")).toBeInTheDocument();
+
+    // Every candidate in the full pool — accepted AND rejected — offers a
+    // promote-to-main button, so users can override the Critic's verdict.
+    expect(screen.getAllByRole("button", { name: "Ustaw jako główną puentę" })).toHaveLength(5);
   });
 
   it("tekst, kategoria i status są osobnymi elementami DOM — brak zlepków", async () => {

@@ -1695,6 +1695,14 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
                               </>
                             )}
                           </div>
+                          <button
+                            type="button"
+                            className="all-candidates-promote-btn"
+                            onClick={() => void handlePromoteCandidate(c.id, c.text)}
+                            disabled={busyCandidate !== null}
+                          >
+                            {busyCandidate === c.id ? "Ustawianie…" : "Ustaw jako główną puentę"}
+                          </button>
                         </li>
                       );
                     })}
