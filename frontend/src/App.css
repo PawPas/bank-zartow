@@ -253,6 +253,40 @@
   box-shadow: 0 0 0 2px var(--color-text);
 }
 
+/* ─── List filters (T-017) ─────────────────────────────────────────── */
+.joke-filters {
+  display: flex;
+  gap: 8px;
+  margin: 0 var(--pad-x) 8px;
+}
+
+.filter-status,
+.filter-tag {
+  font: inherit;
+  font-size: 15px;
+  height: var(--height-btn-min);
+  padding: 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-field);
+  color: var(--color-text);
+}
+
+.filter-status {
+  flex-shrink: 0;
+}
+
+.filter-tag {
+  flex: 1;
+  min-width: 0;
+}
+
+.filter-tag:focus,
+.filter-status:focus {
+  box-shadow: 0 0 0 2px var(--color-text);
+  outline: none;
+}
+
 /* ─── Joke rows ───────────────────────────────────────────────────── */
 .joke-items {
   list-style: none;
@@ -310,6 +344,17 @@
 .joke-item-meta {
   font-size: 13px;
   color: var(--color-text-meta);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.joke-item-status {
+  padding: 2px 8px;
+  border-radius: 20px;
+  background: var(--color-card);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .joke-item-chevron {
