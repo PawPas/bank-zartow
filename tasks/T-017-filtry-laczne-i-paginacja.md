@@ -2,7 +2,7 @@
 id: T-017
 epic: E1
 title: Łączne filtry statusu i tagu oraz paginacja listy
-status: todo
+status: done
 depends_on: [T-015, T-016]
 manual_review: true
 ---

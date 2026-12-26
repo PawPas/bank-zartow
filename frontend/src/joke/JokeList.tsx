@@ -25,6 +25,14 @@ interface JokeListProps {
   onListSnapshot?: (ids: number[]) => void;
 }
 
+const STATUS_OPTIONS = [
+  { value: "", label: "Wszystkie" },
+  { value: "pomysl", label: "Pomysł" },
+  { value: "do_poprawy", label: "Do poprawy" },
+  { value: "gotowy", label: "Gotowy" },
+  { value: "opublikowany", label: "Opublikowany" },
+];
+
 function formatDate(isoString: string): string {
   return new Date(isoString).toLocaleDateString("pl-PL", {
     day: "numeric",
@@ -44,8 +52,14 @@ function statusLabel(status: string): string {
 }
 
 /**
- * The joke bank's core screen: a list of jokes newest-first and an always-visible
- * quick-add form at the bottom. Mobile-first (360 px) and all text is in Polish.
+ * The joke bank's core screen: a list of jokes newest-first with status/tag
+ * filters and pagination, plus an always-visible quick-add form at the bottom.
+ * Mobile-first (360 px) and all text is in Polish.
+ *
+ * Filter state (status, tag, page) is local to this component — T-017 does not
+ * require URL history for filters, unlike search (T-118). Text search remains
+ * client-side on the currently loaded page; this is a documented scope
+ * constraint (T-017 explicitly excludes full-text search from backend).
  */
 export default function JokeList({
   draft,
@@ -63,11 +77,16 @@ export default function JokeList({
   const [addError, setAddError] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement | null>(null);
 
-  // Guards the async add below: once this instance unmounts (e.g. App showed the
-  // login screen on an expired session, or the user logged out and back in), a
-  // late POST response must not touch App state. onSessionExpired and onDraftChange
-  // are stable across sessions, so without this a stale response from a previous
-  // session would re-show login or wipe the new draft.
+  // Filter and pagination state — local, no URL sync required by T-017.
+  const [filterStatus, setFilterStatus] = useState("");
+  const [filterTag, setFilterTag] = useState("");
+  const [filterTagInput, setFilterTagInput] = useState("");
+  const [currentPage, setCurrentPage] = useState(0);
+  const [totalElements, setTotalElements] = useState<number | null>(null);
+
+  const PAGE_SIZE = 50;
+
+  // Guards stale async callbacks after unmount (see JokeList mount-guard pattern).
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -78,22 +97,27 @@ export default function JokeList({
 
   useEffect(() => {
     let active = true;
-    fetchJokes()
+    setLoadFailed(false);
+    fetchJokes({
+      status: filterStatus || undefined,
+      tag: filterTag || undefined,
+      page: currentPage,
+      size: PAGE_SIZE,
+    })
       .then((loaded) => {
         if (!active) {
           return;
         }
-        // Merge instead of replace: a slow initial GET can resolve AFTER a joke was
-        // already created locally. Keep any locally-added jokes the snapshot predates
-        // (they are newer, so they stay on top), then the server list. Dedup by id so
-        // a joke already in the snapshot is not shown twice.
+        setTotalElements(loaded.totalElements);
         setJokes((current) => {
-          if (current === null) {
-            return loaded;
+          if (current === null || currentPage > 0) {
+            return loaded.items;
           }
-          const loadedIds = new Set(loaded.map((joke) => joke.id));
+          // Page 0: keep locally-added jokes that the server snapshot predates
+          // (race condition: slow GET resolves after a quick POST).
+          const loadedIds = new Set(loaded.items.map((joke) => joke.id));
           const localOnly = current.filter((joke) => !loadedIds.has(joke.id));
-          return [...localOnly, ...loaded];
+          return [...localOnly, ...loaded.items];
         });
       })
       .catch((cause) => {
@@ -109,7 +133,7 @@ export default function JokeList({
     return () => {
       active = false;
     };
-  }, [onSessionExpired]);
+  }, [filterStatus, filterTag, currentPage, onSessionExpired]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -123,9 +147,6 @@ export default function JokeList({
       if (!mounted.current) {
         return;
       }
-      // Prepend so the newest joke stays on top, matching the backend order. Dedup
-      // by id: if a concurrent GET already brought this joke in, don't add a second
-      // row with the same id.
       setJokes((current) => {
         const existing = current ?? [];
         if (existing.some((joke) => joke.id === created.id)) {
@@ -139,8 +160,6 @@ export default function JokeList({
         return;
       }
       if (cause instanceof UnauthorizedError) {
-        // Session expired: hand off to App to show the login screen. Keep the typed
-        // draft (App preserves it across re-auth) and show no inline error here.
         onSessionExpired();
         return;
       }
@@ -152,6 +171,31 @@ export default function JokeList({
     }
   }
 
+  function handleStatusChange(value: string) {
+    setFilterStatus(value);
+    setCurrentPage(0);
+    setJokes(null);
+    setTotalElements(null);
+  }
+
+  function handleTagApply() {
+    const normalized = filterTagInput.trim();
+    if (normalized === filterTag) return;
+    setFilterTag(normalized);
+    setCurrentPage(0);
+    setJokes(null);
+    setTotalElements(null);
+  }
+
+  function handleTagKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      handleTagApply();
+    }
+  }
+
+  // Client-side text search filtered on the currently loaded page (T-017 scope:
+  // full-text search excluded; search works only within the loaded page).
   const filteredJokes =
     jokes === null
       ? null
@@ -172,6 +216,9 @@ export default function JokeList({
     el?.scrollIntoView?.({ block: "nearest" });
   }, [filteredJokes, scrollToId]);
 
+  const totalPages =
+    totalElements !== null ? Math.ceil(totalElements / PAGE_SIZE) : null;
+
   return (
     <section className="jokes">
       {/* Search bar */}
@@ -184,6 +231,30 @@ export default function JokeList({
           aria-label="Szukaj żartów"
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
+        />
+      </div>
+
+      {/* Filters */}
+      <div className="joke-filters">
+        <select
+          className="filter-status"
+          aria-label="Filtruj po statusie"
+          value={filterStatus}
+          onChange={(e) => handleStatusChange(e.target.value)}
+        >
+          {STATUS_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>{opt.label}</option>
+          ))}
+        </select>
+        <input
+          type="text"
+          className="filter-tag"
+          placeholder="Tag…"
+          aria-label="Filtruj po tagu"
+          value={filterTagInput}
+          onChange={(e) => setFilterTagInput(e.target.value)}
+          onBlur={handleTagApply}
+          onKeyDown={handleTagKeyDown}
         />
       </div>
 
@@ -227,6 +298,33 @@ export default function JokeList({
             </li>
           ))}
         </ul>
+      )}
+
+      {/* Pagination */}
+      {totalPages !== null && totalPages > 1 && (
+        <div className="joke-pagination">
+          <button
+            type="button"
+            className="pagination-btn"
+            disabled={currentPage === 0}
+            onClick={() => { setCurrentPage(currentPage - 1); setJokes(null); }}
+            aria-label="Poprzednia strona"
+          >
+            Poprzednia
+          </button>
+          <span className="pagination-info">
+            {currentPage + 1} / {totalPages}
+          </span>
+          <button
+            type="button"
+            className="pagination-btn"
+            disabled={currentPage + 1 >= totalPages}
+            onClick={() => { setCurrentPage(currentPage + 1); setJokes(null); }}
+            aria-label="Następna strona"
+          >
+            Następna
+          </button>
+        </div>
       )}
 
       {/* Sticky bottom: add form */}

@@ -2,6 +2,9 @@ package pl.bankzartow.joke;
 
 import java.time.Instant;
 import java.util.List;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.bankzartow.arena.CandidateWriteService;
@@ -39,9 +42,23 @@ public class JokeService {
         return joke;
     }
 
+    /**
+     * Filtered and paginated list of jokes, newest first. Both {@code status} and
+     * {@code tagName} are optional (blank / null = no filter). The tag name is
+     * normalised before querying. The page size is capped at 100.
+     */
     @Transactional(readOnly = true)
-    public List<Joke> listNewestFirst() {
-        return repository.findAllByOrderByCreatedAtDescIdDesc();
+    public Page<Joke> listJokes(String status, String tagName, int page, int size) {
+        String statusFilter = (status != null && !status.isBlank()) ? status : null;
+        String tagFilter = (tagName != null && !tagName.isBlank())
+                ? TextNormalizer.normalizeTagName(tagName)
+                : null;
+        if (tagFilter != null && tagFilter.isEmpty()) {
+            tagFilter = null;
+        }
+        int capped = Math.min(size, 100);
+        Sort sort = Sort.by(Sort.Direction.DESC, "createdAt", "id");
+        return repository.findFiltered(statusFilter, tagFilter, PageRequest.of(page, capped, sort));
     }
 
     /**

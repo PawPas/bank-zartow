@@ -128,7 +128,7 @@ class JokeIT {
         HttpResponse<String> response = http.get("/api/jokes");
 
         assertThat(response.statusCode()).isEqualTo(200);
-        List<String> contents = JsonPath.read(response.body(), "$[*].content");
+        List<String> contents = JsonPath.read(response.body(), "$.items[*].content");
         assertThat(contents)
                 .as("the most recently created joke comes first")
                 .containsExactly("Najnowszy", "Najstarszy");

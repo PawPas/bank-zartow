@@ -90,7 +90,7 @@ class JokeStatusIT {
         HttpResponse<String> response = http.get("/api/jokes");
 
         assertThat(response.statusCode()).isEqualTo(200);
-        assertThat((String) JsonPath.read(response.body(), "$[0].status")).isEqualTo("pomysl");
+        assertThat((String) JsonPath.read(response.body(), "$.items[0].status")).isEqualTo("pomysl");
     }
 
     @Test
