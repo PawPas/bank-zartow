@@ -246,6 +246,8 @@ describe("App", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Do usunięcia" }));
     await screen.findByLabelText("Wstęp");
 
+    fireEvent.click(screen.getByRole("button", { name: "Opcje" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Usuń" }));
     fireEvent.click(screen.getByRole("button", { name: "Usuń" }));
 
     // Deletion goes through the API client and the app returns to the list,
@@ -608,6 +610,8 @@ describe("App", () => {
     fireEvent.click(screen.getByRole("button", { name: "Żart 2" }));
     await screen.findByLabelText("Wstęp");
 
+    fireEvent.click(screen.getByRole("button", { name: "Opcje" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Usuń" }));
     fireEvent.click(screen.getByRole("button", { name: "Usuń" }));
 
     // After delete JokeList remounts; Żart 3 (directly after Żart 2) is nearest.

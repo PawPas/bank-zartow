@@ -350,6 +350,7 @@ export default function App() {
           jokeId={openJokeId}
           onBack={handleCloseJoke}
           onDeletedBack={handleDeletedBack}
+          onOpenJoke={setOpenJokeId}
           onSessionExpired={handleSessionExpired}
           flushRef={jokeEditorFlushRef}
         />

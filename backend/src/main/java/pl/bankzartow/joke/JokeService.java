@@ -19,10 +19,15 @@ public class JokeService {
 
     private final JokeRepository repository;
     private final CandidateWriteService candidateWriteService;
+    private final JokeTagRepository jokeTagRepository;
+    private final TagRepository tagRepository;
 
-    public JokeService(JokeRepository repository, CandidateWriteService candidateWriteService) {
+    public JokeService(JokeRepository repository, CandidateWriteService candidateWriteService,
+                       JokeTagRepository jokeTagRepository, TagRepository tagRepository) {
         this.repository = repository;
         this.candidateWriteService = candidateWriteService;
+        this.jokeTagRepository = jokeTagRepository;
+        this.tagRepository = tagRepository;
     }
 
     /**
@@ -186,6 +191,27 @@ public class JokeService {
         }
         joke.changeStatus(status);
         return joke;
+    }
+
+    /**
+     * Creates a copy of the given joke with the same content and tags, status
+     * {@code pomysl}, a fresh id and timestamps, and no punchlines or Arena history.
+     * The copy is atomic: a single transaction writes the new Joke row and all
+     * JokeTag rows for the duplicate.
+     *
+     * @throws JokeNotFoundException if no joke with this sourceId exists
+     */
+    @Transactional
+    public JokeDetail duplicateJoke(long sourceId) {
+        Joke source = repository.findById(sourceId)
+                .orElseThrow(() -> new JokeNotFoundException(sourceId));
+        Joke duplicate = repository.save(new Joke(source.getContent(), Instant.now()));
+        List<JokeTag> sourceTags = jokeTagRepository.findAllByJokeId(sourceId);
+        for (JokeTag t : sourceTags) {
+            jokeTagRepository.save(new JokeTag(duplicate.getId(), t.getTagId()));
+        }
+        List<String> tags = tagRepository.findNormalizedNamesByJokeId(duplicate.getId());
+        return JokeDetail.from(duplicate, List.of(), tags);
     }
 
     /**

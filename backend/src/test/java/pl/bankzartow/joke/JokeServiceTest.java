@@ -30,9 +30,15 @@ class JokeServiceTest {
     @Mock
     private CandidateWriteService candidateWriteService;
 
+    @Mock
+    private JokeTagRepository jokeTagRepository;
+
+    @Mock
+    private TagRepository tagRepository;
+
     @Test
     void rejectsJokeWithoutContent() {
-        JokeService service = new JokeService(repository, candidateWriteService);
+        JokeService service = new JokeService(repository, candidateWriteService, jokeTagRepository, tagRepository);
 
         assertThatThrownBy(() -> service.create("   ", "owner@test.com"))
                 .isInstanceOf(BlankJokeContentException.class);
@@ -42,7 +48,7 @@ class JokeServiceTest {
 
     @Test
     void rejectsNullContent() {
-        JokeService service = new JokeService(repository, candidateWriteService);
+        JokeService service = new JokeService(repository, candidateWriteService, jokeTagRepository, tagRepository);
 
         assertThatThrownBy(() -> service.create(null, "owner@test.com"))
                 .isInstanceOf(BlankJokeContentException.class);
@@ -52,7 +58,7 @@ class JokeServiceTest {
 
     @Test
     void rejectsContentThatNormalizesToEmpty() {
-        JokeService service = new JokeService(repository, candidateWriteService);
+        JokeService service = new JokeService(repository, candidateWriteService, jokeTagRepository, tagRepository);
 
         // Non-breaking spaces are NOT blank to String#isBlank (so a plain @NotBlank
         // would let them through), but the normalizer collapses them to nothing, so
@@ -69,7 +75,7 @@ class JokeServiceTest {
 
     @Test
     void normalizesContentBeforeSaving() {
-        JokeService service = new JokeService(repository, candidateWriteService);
+        JokeService service = new JokeService(repository, candidateWriteService, jokeTagRepository, tagRepository);
         when(repository.save(any(Joke.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         service.create("  Czemu  kura   przeszla?  \n\n  Bo mogla.  ", "owner@test.com");
@@ -90,7 +96,7 @@ class JokeServiceTest {
 
     @Test
     void getThrowsNotFoundForMissingJoke() {
-        JokeService service = new JokeService(repository, candidateWriteService);
+        JokeService service = new JokeService(repository, candidateWriteService, jokeTagRepository, tagRepository);
         when(repository.findById(42L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.get(42L))
@@ -99,7 +105,7 @@ class JokeServiceTest {
 
     @Test
     void editThrowsNotFoundForMissingJoke() {
-        JokeService service = new JokeService(repository, candidateWriteService);
+        JokeService service = new JokeService(repository, candidateWriteService, jokeTagRepository, tagRepository);
         when(repository.findById(42L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.updateContent(42L, "Nowa tresc", 0L))
@@ -108,7 +114,7 @@ class JokeServiceTest {
 
     @Test
     void editRejectsStaleVersionWithoutChangingContent() {
-        JokeService service = new JokeService(repository, candidateWriteService);
+        JokeService service = new JokeService(repository, candidateWriteService, jokeTagRepository, tagRepository);
         Joke joke = persistedJoke("Oryginal", 2L);
         when(repository.findById(1L)).thenReturn(Optional.of(joke));
 
@@ -122,7 +128,7 @@ class JokeServiceTest {
 
     @Test
     void editRejectsContentThatNormalizesToEmptyWithoutChangingContent() {
-        JokeService service = new JokeService(repository, candidateWriteService);
+        JokeService service = new JokeService(repository, candidateWriteService, jokeTagRepository, tagRepository);
         Joke joke = persistedJoke("Oryginal", 0L);
         when(repository.findById(1L)).thenReturn(Optional.of(joke));
 
@@ -134,7 +140,7 @@ class JokeServiceTest {
 
     @Test
     void editNormalizesContentAndChangesOnlyContentAndUpdatedAt() {
-        JokeService service = new JokeService(repository, candidateWriteService);
+        JokeService service = new JokeService(repository, candidateWriteService, jokeTagRepository, tagRepository);
         Joke joke = persistedJoke("Oryginal", 0L);
         Instant createdAt = joke.getCreatedAt();
         when(repository.findById(1L)).thenReturn(Optional.of(joke));
@@ -153,7 +159,7 @@ class JokeServiceTest {
 
     @Test
     void deleteThrowsNotFoundForMissingJoke() {
-        JokeService service = new JokeService(repository, candidateWriteService);
+        JokeService service = new JokeService(repository, candidateWriteService, jokeTagRepository, tagRepository);
         when(repository.findById(42L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.delete(42L, 0L))
@@ -164,7 +170,7 @@ class JokeServiceTest {
 
     @Test
     void deleteRejectsStaleVersionAndDeletesNothing() {
-        JokeService service = new JokeService(repository, candidateWriteService);
+        JokeService service = new JokeService(repository, candidateWriteService, jokeTagRepository, tagRepository);
         Joke joke = persistedJoke("Trwaly", 3L);
         when(repository.findById(1L)).thenReturn(Optional.of(joke));
 
@@ -176,7 +182,7 @@ class JokeServiceTest {
 
     @Test
     void deleteRemovesJokeWithCurrentVersion() {
-        JokeService service = new JokeService(repository, candidateWriteService);
+        JokeService service = new JokeService(repository, candidateWriteService, jokeTagRepository, tagRepository);
         Joke joke = persistedJoke("Do usuniecia", 1L);
         when(repository.findById(1L)).thenReturn(Optional.of(joke));
 

@@ -5,6 +5,7 @@ import {
   addPunchline,
   deleteJoke,
   deletePunchline,
+  duplicateJoke,
   fetchAllCandidates,
   fetchJokeDetail,
   NotFoundError,
@@ -37,6 +38,9 @@ interface JokeDetailsProps {
   /** Called instead of onBack when the joke was deleted; receives the deleted ID
    *  so the caller can highlight the nearest remaining item on the list. */
   onDeletedBack?: (deletedId: number) => void;
+  /** Called after a successful duplicate with the new joke's id so the caller
+   *  can navigate directly to the copy. Falls back to onBack if not provided. */
+  onOpenJoke?: (jokeId: number) => void;
   /** Called when a request returns 401 so App can show the login screen. */
   onSessionExpired: () => void;
   /** If provided, the hook's flushPendingSave is registered here so App can
@@ -164,7 +168,7 @@ function formatRelative(isoString: string): string {
  * conflict message with an explicit refresh, so concurrent edits are never
  * overwritten silently.
  */
-export default function JokeDetails({ jokeId, onBack, onDeletedBack, onSessionExpired, flushRef }: JokeDetailsProps) {
+export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke, onSessionExpired, flushRef }: JokeDetailsProps) {
   const editor = useJokeEditor(jokeId, "", "", 0);
   const {
     introDraft, setIntroDraft,
@@ -180,7 +184,9 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onSessionEx
   const [loadFailed, setLoadFailed] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"deleting" | null>(null);
+  const [busy, setBusy] = useState<"deleting" | "duplicating" | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [busyPunchline, setBusyPunchline] = useState<"adding" | number | null>(null);
   const [deletingPunchlineId, setDeletingPunchlineId] = useState<number | null>(null);
   const [statusBusy, setStatusBusy] = useState(false);
@@ -722,6 +728,38 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onSessionEx
     }
   }
 
+  function handleCopyText() {
+    if (detail === null) return;
+    const selectedAlt = detail.punchlines.find((p) => p.selected) ?? null;
+    const text =
+      endingDraft !== "" && selectedAlt !== null
+        ? joinIntroAndPunchline(introDraft, selectedAlt.content)
+        : introDraft + endingDraft;
+    void navigator.clipboard.writeText(text);
+    setMenuOpen(false);
+  }
+
+  async function handleDuplicate() {
+    if (detail === null) return;
+    setActionError(null);
+    setMenuOpen(false);
+    setBusy("duplicating");
+    try {
+      const newDetail = await duplicateJoke(jokeId);
+      if (!mounted.current) return;
+      if (onOpenJoke) {
+        onOpenJoke(newDetail.id);
+      } else {
+        onBack();
+      }
+    } catch (cause) {
+      if (!mounted.current) return;
+      handleModifyError(cause);
+    } finally {
+      if (mounted.current) setBusy(null);
+    }
+  }
+
   async function handleDelete() {
     if (detail === null) {
       return;
@@ -950,14 +988,83 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onSessionEx
           <ArrowLeft size={22} aria-hidden="true" />
         </button>
         <h2 className="detail-title">Żart</h2>
-        <button
-          type="button"
-          className="detail-menu-btn"
-          aria-label="Opcje"
-        >
-          <MoreHorizontal size={22} aria-hidden="true" />
-        </button>
+        <div className="detail-menu-container">
+          <button
+            type="button"
+            className="detail-menu-btn"
+            aria-label="Opcje"
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+            onClick={() => setMenuOpen((v) => !v)}
+            disabled={anyBusy}
+          >
+            <MoreHorizontal size={22} aria-hidden="true" />
+          </button>
+          {menuOpen && (
+            <>
+              <div className="detail-menu-backdrop" onClick={() => setMenuOpen(false)} />
+              <div role="menu" className="detail-menu-dropdown">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="detail-menu-item"
+                  onClick={handleCopyText}
+                >
+                  Kopiuj tekst
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="detail-menu-item"
+                  onClick={() => void handleDuplicate()}
+                >
+                  Duplikuj
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="detail-menu-item detail-menu-item--danger"
+                  onClick={() => { setMenuOpen(false); setShowDeleteConfirm(true); }}
+                >
+                  Usuń
+                </button>
+              </div>
+            </>
+          )}
+        </div>
       </header>
+
+      {/* Delete confirmation dialog */}
+      {showDeleteConfirm && (
+        <div className="delete-confirm-overlay">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Potwierdzenie usunięcia"
+            className="delete-confirm-dialog"
+          >
+            <p className="delete-confirm-text">Na pewno usunąć ten żart?</p>
+            <div className="delete-confirm-actions">
+              <button
+                type="button"
+                className="delete-confirm-btn delete-confirm-btn--danger"
+                onClick={() => { setShowDeleteConfirm(false); void handleDelete(); }}
+                disabled={busy === "deleting"}
+              >
+                {busy === "deleting" ? "Usuwanie…" : "Usuń"}
+              </button>
+              <button
+                type="button"
+                className="delete-confirm-btn"
+                onClick={() => setShowDeleteConfirm(false)}
+                disabled={busy === "deleting"}
+              >
+                Anuluj
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Conflict banner */}
       {conflict && (
@@ -1463,16 +1570,6 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onSessionEx
           </div>
         )}
       </section>
-
-      {/* Delete link */}
-      <button
-        type="button"
-        className="joke-delete-link"
-        onClick={() => void handleDelete()}
-        disabled={anyBusy}
-      >
-        {busy === "deleting" ? "Usuwanie…" : "Usuń"}
-      </button>
 
       {/* Sticky save bar */}
       <div className="save-bar">
