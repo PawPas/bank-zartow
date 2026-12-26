@@ -39,6 +39,8 @@ export interface JokeDetail {
   punchlineStart: number | null;
   status: string;
   punchlines: PunchlineInfo[];
+  /** Normalised tag names attached to this joke, sorted alphabetically. */
+  tags: string[];
 }
 
 // In production the frontend is served by Spring Boot from the same origin, so
@@ -302,6 +304,57 @@ export async function deletePunchline(
 ): Promise<JokeDetail> {
   const response = await fetch(
     `${baseUrl}/api/jokes/${jokeId}/punchlines/${punchlineId}`,
+    {
+      method: "DELETE",
+      credentials: "include",
+      headers: {
+        "If-Match": String(jokeVersion),
+        ...csrfHeaders(),
+      },
+    },
+  );
+  if (!response.ok) {
+    throwForJokeStatus(response.status);
+  }
+  return (await response.json()) as JokeDetail;
+}
+
+/**
+ * Adds a tag to a joke, creating it globally if it does not exist yet. The
+ * operation is idempotent: re-adding the same tag returns the current state.
+ * Returns the updated {@link JokeDetail} with the full sorted tag list.
+ */
+export async function addJokeTag(
+  jokeId: number,
+  name: string,
+  jokeVersion: number,
+): Promise<JokeDetail> {
+  const response = await fetch(`${baseUrl}/api/jokes/${jokeId}/tags`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...csrfHeaders(),
+    },
+    body: JSON.stringify({ name, version: jokeVersion }),
+  });
+  if (!response.ok) {
+    throwForJokeStatus(response.status);
+  }
+  return (await response.json()) as JokeDetail;
+}
+
+/**
+ * Removes a tag from a joke. The operation is idempotent: removing a tag not
+ * associated with the joke is a no-op. Returns the updated {@link JokeDetail}.
+ */
+export async function removeJokeTag(
+  jokeId: number,
+  name: string,
+  jokeVersion: number,
+): Promise<JokeDetail> {
+  const response = await fetch(
+    `${baseUrl}/api/jokes/${jokeId}/tags/${encodeURIComponent(name)}`,
     {
       method: "DELETE",
       credentials: "include",

@@ -2,7 +2,7 @@
 id: T-016
 epic: E1
 title: Tagi żartu — normalizacja, unikalność i UI
-status: todo
+status: done
 depends_on: [T-014]
 manual_review: true
 ---

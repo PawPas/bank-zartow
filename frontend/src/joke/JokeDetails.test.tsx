@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import JokeDetails from "./JokeDetails.tsx";
 import {
+  addJokeTag,
   addPunchline,
   deleteJoke,
   deletePunchline,
@@ -12,6 +13,7 @@ import {
   NotFoundError,
   rateCandidate,
   rateGenerationCandidate,
+  removeJokeTag,
   selectPunchline,
   startAlternateEndings,
   streamAlternateEndings,
@@ -33,6 +35,8 @@ vi.mock("../api/client.ts", () => ({
   deletePunchline: vi.fn(),
   addPunchline: vi.fn(),
   selectPunchline: vi.fn(),
+  addJokeTag: vi.fn(),
+  removeJokeTag: vi.fn(),
   rateCandidate: vi.fn(),
   rateGenerationCandidate: vi.fn(),
   fetchAllCandidates: vi.fn(),
@@ -53,6 +57,8 @@ const deleteJokeMock = vi.mocked(deleteJoke);
 const deletePunchlineMock = vi.mocked(deletePunchline);
 const addPunchlineMock = vi.mocked(addPunchline);
 const selectPunchlineMock = vi.mocked(selectPunchline);
+const addJokeTagMock = vi.mocked(addJokeTag);
+const removeJokeTagMock = vi.mocked(removeJokeTag);
 const rateCandidateMock = vi.mocked(rateCandidate);
 const rateGenerationCandidateMock = vi.mocked(rateGenerationCandidate);
 const streamAlternateEndingsMock = vi.mocked(streamAlternateEndings);
@@ -81,6 +87,7 @@ function detail(overrides: Partial<JokeDetail> = {}): JokeDetail {
     punchlineStart: null,
     status: "pomysl",
     punchlines: [],
+    tags: [],
     ...overrides,
   };
 }
@@ -3383,5 +3390,54 @@ describe("mechanismLabel", () => {
     const result = mechanismLabel("NIEZNANY");
     expect(result).toBe("Nieznany");
     expect(result).not.toMatch(/[A-Z_]{2,}/);
+  });
+});
+
+describe("Tags", () => {
+  beforeEach(() => {
+    fetchJokeDetailMock.mockResolvedValue(detail());
+    startAlternateEndingsMock.mockResolvedValue("test-gen-id");
+    streamAlternateEndingsMock.mockImplementation(() => new Promise(() => {}));
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.resetAllMocks();
+  });
+
+  it("renders existing tags as badges from the loaded detail", async () => {
+    fetchJokeDetailMock.mockResolvedValue(detail({ tags: ["absurd", "gra słów"] }));
+    render(<JokeDetails jokeId={7} onBack={vi.fn()} onSessionExpired={vi.fn()} />);
+
+    expect(await screen.findByText("absurd")).toBeInTheDocument();
+    expect(screen.getByText("gra słów")).toBeInTheDocument();
+  });
+
+  it("adding a tag calls addJokeTag with the raw input and shows the normalised name from server", async () => {
+    addJokeTagMock.mockResolvedValue(detail({ tags: ["absurd"], version: 3 }));
+    render(<JokeDetails jokeId={7} onBack={vi.fn()} onSessionExpired={vi.fn()} />);
+
+    await screen.findByPlaceholderText("Nowy tag…");
+    fireEvent.change(screen.getByPlaceholderText("Nowy tag…"), { target: { value: "  Absurd  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Dodaj tag" }));
+
+    await waitFor(() =>
+      expect(addJokeTagMock).toHaveBeenCalledWith(7, "  Absurd  ", 2),
+    );
+    expect(await screen.findByText("absurd")).toBeInTheDocument();
+  });
+
+  it("removing a tag calls removeJokeTag with the normalised name and version", async () => {
+    fetchJokeDetailMock.mockResolvedValue(detail({ tags: ["absurd"], version: 2 }));
+    removeJokeTagMock.mockResolvedValue(detail({ tags: [], version: 3 }));
+    render(<JokeDetails jokeId={7} onBack={vi.fn()} onSessionExpired={vi.fn()} />);
+
+    await screen.findByText("absurd");
+    fireEvent.click(screen.getByRole("button", { name: "Usuń tag absurd" }));
+
+    await waitFor(() =>
+      expect(removeJokeTagMock).toHaveBeenCalledWith(7, "absurd", 2),
+    );
+    expect(screen.queryByText("absurd")).not.toBeInTheDocument();
   });
 });
