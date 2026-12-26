@@ -3,6 +3,7 @@ import { ArrowLeft, Sparkles, MoreHorizontal, Trash2 } from "lucide-react";
 import {
   addJokeTag,
   addPunchline,
+  addPunchlinesBulk,
   deleteJoke,
   deletePunchline,
   duplicateJoke,
@@ -207,8 +208,8 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
   const [streamStatus, setStreamStatus] = useState<StreamStatus>("idle");
   const [streamError, setStreamError] = useState<string | null>(null);
   const [proposals, setProposals] = useState<ProposalEvent[]>([]);
-  const [savingProposalSet, setSavingProposalSet] = useState<ReadonlySet<number>>(new Set());
-  const [savedProposalSet, setSavedProposalSet] = useState<ReadonlySet<number>>(new Set());
+  const [bulkSaveStatus, setBulkSaveStatus] = useState<"idle" | "saving" | "done" | "error">("idle");
+  const [bulkSaveError, setBulkSaveError] = useState<string | null>(null);
   const [ratings, setRatings] = useState<Map<string, RatingState>>(new Map());
   const [currentGenerationId, setCurrentGenerationId] = useState<string | null>(null);
   const [allCandidates, setAllCandidates] = useState<GenerationCandidateItem[] | null>(null);
@@ -223,6 +224,10 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
   const streamAbort = useRef<AbortController | null>(null);
   const streamEpoch = useRef(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Refs for accessing current state inside callbacks that close over stale values.
+  const detailRef = useRef<JokeDetail | null>(null);
+  const proposalsRef = useRef<ProposalEvent[]>([]);
+  const bulkSaveTextsRef = useRef<string[]>([]);
 
   // Guards every async callback below: once this view unmounts (back to the
   // list, logout, expired session), a late response must neither touch state
@@ -261,8 +266,8 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
     setStreamStatus("idle");
     setStreamError(null);
     setProposals([]);
-    setSavingProposalSet(new Set());
-    setSavedProposalSet(new Set());
+    setBulkSaveStatus("idle");
+    setBulkSaveError(null);
     setRatings(new Map());
     setGenCandidateRatings(new Map());
     setCurrentGenerationId(null);
@@ -294,6 +299,8 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
   const endingDraftRef = useRef("");
   useEffect(() => { introDraftRef.current = introDraft; }, [introDraft]);
   useEffect(() => { endingDraftRef.current = endingDraft; }, [endingDraft]);
+  useEffect(() => { detailRef.current = detail; }, [detail]);
+  useEffect(() => { proposalsRef.current = proposals; }, [proposals]);
 
   function clearTimer() {
     if (timerRef.current !== null) {
@@ -340,6 +347,12 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
             clearTimer();
             sessionStorage.removeItem(sessionStorageKey(jokeId));
             setStreamStatus("done");
+            const toSave = proposalsRef.current.filter((p) => p.resultId !== null);
+            if (toSave.length > 0 && detailRef.current !== null) {
+              const texts = toSave.map((p) => p.text);
+              const version = detailRef.current.version;
+              void handleBulkSave(texts, version, epoch);
+            }
           },
         },
         abort.signal,
@@ -385,8 +398,8 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
     setStreamStatus("idle");
     setStreamError(null);
     setProposals([]);
-    setSavedProposalSet(new Set());
-    setSavingProposalSet(new Set());
+    setBulkSaveStatus("idle");
+    setBulkSaveError(null);
     setRatings(new Map());
     setGenCandidateRatings(new Map());
     setCurrentGenerationId(null);
@@ -466,7 +479,8 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
     setStreamStatus("streaming");
     setStreamError(null);
     setProposals([]);
-    setSavedProposalSet(new Set());
+    setBulkSaveStatus("idle");
+    setBulkSaveError(null);
     setRatings(new Map());
     setGenCandidateRatings(new Map());
     setCurrentGenerationId(null);
@@ -559,30 +573,36 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
     setStreamStatus("idle");
   }
 
-  async function handleSaveProposal(idx: number) {
-    if (detail === null || savingProposalSet.has(idx)) return;
-    setActionError(null);
-    setSavingProposalSet((prev) => new Set([...prev, idx]));
-    // Invalidate any in-flight GET so it doesn't roll back the version the
-    // POST is about to bump.
+  async function handleBulkSave(texts: string[], version: number, epoch: number) {
+    setBulkSaveStatus("saving");
+    setBulkSaveError(null);
+    bulkSaveTextsRef.current = texts;
+    // Invalidate any in-flight GET so it doesn't roll back the version the POST is about to bump.
     readEpoch.current += 1;
     try {
-      const updated = await addPunchline(jokeId, proposals[idx].text, detail.version);
-      if (!mounted.current) return;
+      const updated = await addPunchlinesBulk(jokeId, texts, version);
+      if (!mounted.current || streamEpoch.current !== epoch) return;
       setDetail(updated);
-      setSavedProposalSet((prev) => new Set([...prev, idx]));
+      setBulkSaveStatus("done");
     } catch (cause) {
-      if (!mounted.current) return;
-      handleModifyError(cause);
-    } finally {
-      if (mounted.current) {
-        setSavingProposalSet((prev) => {
-          const next = new Set(prev);
-          next.delete(idx);
-          return next;
-        });
+      if (!mounted.current || streamEpoch.current !== epoch) return;
+      if (cause instanceof UnauthorizedError) {
+        onSessionExpired();
+        return;
+      }
+      setBulkSaveStatus("error");
+      if (cause instanceof VersionConflictError) {
+        setBulkSaveError("Nie udało się zapisać puent — żart zmienił się w międzyczasie. Spróbuj ponownie.");
+      } else {
+        setBulkSaveError("Błąd sieci. Nie udało się zapisać puent. Spróbuj ponownie.");
       }
     }
+  }
+
+  function handleRetryBulkSave() {
+    const texts = bulkSaveTextsRef.current;
+    if (texts.length === 0 || detailRef.current === null) return;
+    void handleBulkSave(texts, detailRef.current.version, streamEpoch.current);
   }
 
   async function handleRateProposal(proposal: ProposalEvent, score: number) {
@@ -1344,6 +1364,19 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
           </p>
         )}
 
+        {bulkSaveError !== null && (
+          <div className="bulk-save-error" role="alert">
+            <p className="ai-error">{bulkSaveError}</p>
+            <button
+              type="button"
+              className="bulk-save-retry-btn"
+              onClick={handleRetryBulkSave}
+            >
+              Spróbuj ponownie zapisać puenty
+            </button>
+          </div>
+        )}
+
         {proposals.length > 0 && (rankerOutcome === "FALLBACK_ERROR" || rankerOutcome === "FALLBACK_EMPTY") && (
           <p className="ranker-fallback-info" role="status">
             Ranker nie zadziałał — kolejność pochodzi z ocen Critica.
@@ -1404,17 +1437,12 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
                       </>
                     )}
                   </div>
-                  {savedProposalSet.has(idx) ? (
-                    <span className="proposal-saved">Zapisano</span>
-                  ) : (
-                    <button
-                      type="button"
-                      className="proposal-save-btn"
-                      onClick={() => void handleSaveProposal(idx)}
-                      disabled={savingProposalSet.has(idx)}
-                    >
-                      {savingProposalSet.has(idx) ? "Zapisywanie…" : "Zapisz jako alternatywę"}
-                    </button>
+                  {proposal.resultId !== null && (
+                    bulkSaveStatus === "done" ? (
+                      <span className="proposal-saved">Zapisano ✓</span>
+                    ) : bulkSaveStatus === "saving" ? (
+                      <span className="proposal-saving">Zapisywanie…</span>
+                    ) : null
                   )}
                 </li>
               );

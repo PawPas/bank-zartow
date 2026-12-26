@@ -283,6 +283,32 @@ export async function addPunchline(
 }
 
 /**
+ * Adds multiple alternate punchlines to a joke in a single atomic transaction.
+ * Returns the updated {@link JokeDetail} with the new punchline list and bumped version.
+ * An empty `contents` list is a no-op. A blank content rejects the entire batch (400).
+ * `jokeVersion` is the optimistic-lock version the UI last saw.
+ */
+export async function addPunchlinesBulk(
+  jokeId: number,
+  contents: string[],
+  jokeVersion: number,
+): Promise<JokeDetail> {
+  const response = await fetch(`${baseUrl}/api/jokes/${jokeId}/punchlines/bulk`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...csrfHeaders(),
+    },
+    body: JSON.stringify({ contents, version: jokeVersion }),
+  });
+  if (!response.ok) {
+    throwForJokeStatus(response.status);
+  }
+  return (await response.json()) as JokeDetail;
+}
+
+/**
  * Sets the given punchline as selected for its joke, deselecting the previous one.
  * Returns the updated {@link JokeDetail} with the new selection and bumped version.
  * `jokeVersion` is the optimistic-lock version of the joke the UI last saw.

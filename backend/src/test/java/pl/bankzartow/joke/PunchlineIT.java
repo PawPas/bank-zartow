@@ -455,4 +455,127 @@ class PunchlineIT {
         assertThat(anonymous.postJson("/api/jokes/" + jokeId + "/punchlines/" + punchlineId + "/select",
                 "{\"version\":" + v1 + "}").statusCode()).isEqualTo(401);
     }
+
+    // ─── Bulk add punchlines (T-120) ─────────────────────────────────────────
+
+    private HttpResponse<String> bulkAddPunchlines(JokeHttpClient http, long jokeId,
+            List<String> contents, long version) throws Exception {
+        StringBuilder sb = new StringBuilder("{\"contents\":[");
+        for (int i = 0; i < contents.size(); i++) {
+            if (i > 0) sb.append(",");
+            sb.append("\"").append(contents.get(i).replace("\"", "\\\"")).append("\"");
+        }
+        sb.append("],\"version\":").append(version).append("}");
+        return http.postJson("/api/jokes/" + jokeId + "/punchlines/bulk", sb.toString());
+    }
+
+    @Test
+    void bulkAddCreatesAllPunchlinesInOneTransaction() throws Exception {
+        JokeHttpClient http = authenticatedClient();
+        long jokeId = createJoke(http, "Zart bulk");
+        long v0 = getJokeVersion(http, jokeId);
+
+        HttpResponse<String> resp = bulkAddPunchlines(http, jokeId,
+                List.of("Puenta A", "Puenta B", "Puenta C"), v0);
+
+        assertThat(resp.statusCode()).isEqualTo(201);
+        List<Object> punchlines = JsonPath.read(resp.body(), "$.punchlines");
+        assertThat(punchlines).hasSize(3);
+        assertThat(punchlineRepository.countByJokeId(jokeId)).isEqualTo(3);
+    }
+
+    @Test
+    void bulkAddFirstPunchlineIsSelectedWhenJokeHadNone() throws Exception {
+        JokeHttpClient http = authenticatedClient();
+        long jokeId = createJoke(http, "Zart bez puent");
+        long v0 = getJokeVersion(http, jokeId);
+
+        HttpResponse<String> resp = bulkAddPunchlines(http, jokeId,
+                List.of("Pierwsza", "Druga"), v0);
+
+        assertThat(resp.statusCode()).isEqualTo(201);
+        assertThat((Boolean) JsonPath.read(resp.body(), "$.punchlines[0].selected"))
+                .as("first in batch is selected when joke had no punchlines")
+                .isTrue();
+        assertThat((Boolean) JsonPath.read(resp.body(), "$.punchlines[1].selected"))
+                .as("second in batch is not selected")
+                .isFalse();
+    }
+
+    @Test
+    void bulkAddDoesNotChangeSelectionWhenJokeAlreadyHadPunchlines() throws Exception {
+        JokeHttpClient http = authenticatedClient();
+        long jokeId = createJoke(http, "Zart z istniejaca puenta");
+        long v0 = getJokeVersion(http, jokeId);
+        addPunchline(http, jokeId, "Istniejaca", v0);
+        long v1 = getJokeVersion(http, jokeId);
+
+        HttpResponse<String> resp = bulkAddPunchlines(http, jokeId,
+                List.of("Nowa A", "Nowa B"), v1);
+
+        assertThat(resp.statusCode()).isEqualTo(201);
+        List<Object> punchlines = JsonPath.read(resp.body(), "$.punchlines");
+        assertThat(punchlines).hasSize(3);
+        // first (existing) is selected; bulk additions are not
+        assertThat((Boolean) JsonPath.read(resp.body(), "$.punchlines[0].selected"))
+                .as("original punchline remains selected")
+                .isTrue();
+        assertThat((Boolean) JsonPath.read(resp.body(), "$.punchlines[1].selected")).isFalse();
+        assertThat((Boolean) JsonPath.read(resp.body(), "$.punchlines[2].selected")).isFalse();
+    }
+
+    @Test
+    void bulkAddStaleVersionGets409AndNoRowsSaved() throws Exception {
+        JokeHttpClient http = authenticatedClient();
+        long jokeId = createJoke(http, "Zart");
+        long v0 = getJokeVersion(http, jokeId);
+        // consume v0
+        addPunchline(http, jokeId, "Istniejaca", v0);
+
+        long countBefore = punchlineRepository.countByJokeId(jokeId);
+
+        // send v0 which is now stale
+        HttpResponse<String> resp = bulkAddPunchlines(http, jokeId,
+                List.of("Nowa A", "Nowa B"), v0);
+
+        assertProblemDetail(resp, 409);
+        assertThat(punchlineRepository.countByJokeId(jokeId))
+                .as("stale bulk add must not write any rows")
+                .isEqualTo(countBefore);
+    }
+
+    @Test
+    void bulkAddBlankContentInBatchRejectsAllAndSavesNone() throws Exception {
+        JokeHttpClient http = authenticatedClient();
+        long jokeId = createJoke(http, "Zart");
+        long v0 = getJokeVersion(http, jokeId);
+
+        long countBefore = punchlineRepository.countByJokeId(jokeId);
+
+        // second content is blank after normalization
+        HttpResponse<String> resp = bulkAddPunchlines(http, jokeId,
+                List.of("Dobra puenta", "   ", "Kolejna dobra"), v0);
+
+        assertProblemDetail(resp, 400);
+        assertThat(punchlineRepository.countByJokeId(jokeId))
+                .as("blank content in batch must reject the whole batch — no rows saved")
+                .isEqualTo(countBefore);
+    }
+
+    @Test
+    void bulkAddEmptyListIsNoOpAndReturns201() throws Exception {
+        JokeHttpClient http = authenticatedClient();
+        long jokeId = createJoke(http, "Zart");
+        long v0 = getJokeVersion(http, jokeId);
+        addPunchline(http, jokeId, "Istniejaca", v0);
+        long v1 = getJokeVersion(http, jokeId);
+        long countBefore = punchlineRepository.countByJokeId(jokeId);
+
+        HttpResponse<String> resp = bulkAddPunchlines(http, jokeId, List.of(), v1);
+
+        assertThat(resp.statusCode()).isEqualTo(201);
+        assertThat(punchlineRepository.countByJokeId(jokeId))
+                .as("empty bulk add must not change punchline count")
+                .isEqualTo(countBefore);
+    }
 }
