@@ -1,7 +1,8 @@
 # SCOPE: Bank żartów (pilot)
 
 Status: **do zatwierdzenia** (bramka 1)
-Wersja: 0.8, 2026-12-21 (dodano decyzję D-TP-10 i task T-111: przesiew przed turniejem robi ranker listowy zamiast Critica, T-080 zastąpiony; T-111 zamiast pierwotnie proponowanego T-110 — ten numer był już zajęty przez zmergowany task "ocena Critica dla wszystkich zaakceptowanych kandydatów"; decyzja właściciela 2026-12-21, zapis wykonany mechanicznie na jego zlecenie)
+Wersja: 0.9, 2026-12-27 (decyzja D-W-1: świadomy wybór puenty zastępuje zakończenie w treści żartu po zapisaniu poprzedniej wersji; zmiany w Epiku 1 i E-RX; decyzja właściciela 2026-12-27, zapis wykonany mechanicznie na jego zlecenie)
+Wersja poprzednia: 0.8, 2026-12-21 (dodano decyzję D-TP-10 i task T-111: przesiew przed turniejem robi ranker listowy zamiast Critica, T-080 zastąpiony; T-111 zamiast pierwotnie proponowanego T-110 — ten numer był już zajęty przez zmergowany task "ocena Critica dla wszystkich zaakceptowanych kandydatów"; decyzja właściciela 2026-12-21, zapis wykonany mechanicznie na jego zlecenie)
 Wersja poprzednia: 0.7, 2026-12-17 (dodano epiki E-EV, E-MP, E-WR, E-FL, E-TR, E-PU, E-AS, E-FB (turniejowy pipeline puent), zmieniono kryterium anulowania w E-RX i rozstrzygnięto D3; decyzje D-TP-1..8 podjęte przez właściciela 2026-12-17, zapis wykonany mechanicznie na jego zlecenie)
 Wersja poprzednia: 0.6, 2026-12-13 (dodano epik E-AR wg briefu właściciela `docs/bank-zartow-brief-v1.1-single-user.txt`, zweryfikowanego wobec kodu przez niezależną analizę Opusa; decyzje D-AR-1..6 podjęte przez właściciela 2026-12-13, zapis wykonany mechanicznie na jego zlecenie)
 Wersja poprzednia: 0.5, 2026-11-28 (dodano epik E-ML wg zaakceptowanej propozycji `docs/MAGIC-LINK-SCOPE-PROPOSAL.md`; decyzja właściciela D-ML1 z 2026-11-28, zapis wykonany mechanicznie na jego zlecenie)
@@ -67,11 +68,11 @@ Kryteria akceptacji:
 - filtry po tagu i statusie działają łącznie
 - dane przetrwają restart aplikacji
 - gdy podział jest ustawiony, widok szczegółów żartu pokazuje podgląd wstępu z
-  wybraną alternatywną puentą; `joke.content` nie jest modyfikowany; brak podziału
+  wybraną alternatywną puentą; sam podgląd nie modyfikuje `joke.content`; brak podziału
   nie blokuje żadnej dotychczasowej funkcji
 
 Doprecyzowanie (zatwierdzone przez właściciela 2026-11-02; nie zmienia powyższych kryteriów, tylko je uszczegóławia):
-- Treść żartu to kompletny oryginał. Puenty alternatywne są opcjonalne i nigdy nie nadpisują oryginału.
+- Treść żartu to jego bieżąca wersja. Puenty alternatywne są opcjonalne. Świadomy wybór puenty zastępuje zakończenie w treści, a poprzednia wersja jest wcześniej zapisywana w historii i można ją przywrócić. Propozycje AI nigdy nie zmieniają treści bez decyzji użytkownika (D-W-1, 2026-12-27).
 - „Dokładnie jedna wybrana” obowiązuje po dodaniu (pierwsza dodana alternatywa zostaje wybrana automatycznie) i po zwykłym wyborze; usunięcie wybranej jest jedynym wyjątkiem — patrz niżej. Żart bez alternatyw ma zero puent (brak wybranej), a oryginał pozostaje nienaruszony.
 - Usunięcie wybranej puenty, gdy istnieją inne, po prostu czyści wybór — bez wymogu wskazania zastępczej; zero wybranych jest dopuszczalnym stanem, dopóki istnieją alternatywy (zmiana zatwierdzona przez właściciela 2026-12-12, zastępuje poprzedni wymóg jawnej zastępczej/odrzucenia). Usunięcie ostatniej alternatywy pozostawia zero alternatyw.
 - Statusy to cztery wartości (`pomysl`, `do_poprawy`, `gotowy`, `opublikowany`) z dowolnymi przejściami; „opublikowany” można ustawić również ręcznie.
@@ -121,13 +122,13 @@ Zakres:
 Poza zakresem:
 - migracja całego serwera na WebFlux oraz dostęp do bazy przez R2DBC (utrwalanie pozostaje na JPA)
 - automatyczne przełączanie na płatną ścieżkę lub innego dostawcę przy błędzie albo wyczerpaniu limitu
-- nadpisywanie oryginalnej lub wybranej puenty; propozycje zapisuje wyłącznie użytkownik ręcznie
+- automatyczne nadpisywanie oryginalnej lub wybranej puenty; do Banku propozycje zapisuje wyłącznie użytkownik (D-W-1)
 - zakładanie bez potwierdzenia, że dana subskrypcja, SDK lub hostowany dostęp dostawcy są dopuszczalne; rozstrzyga to spike, domyślnie fail-closed
 
 Kryteria akceptacji:
 - propozycje docierają do widoku szczegółów żartu (JokeDetails) stopniowo przez SSE, a nie dopiero po zakończeniu generowania
 - rozłączenie klienta anuluje generowanie; timeout i błąd są zgłaszane, nie przemilczane
-- oryginalna i wybrana puenta pozostają nienaruszone; zapis propozycji następuje tylko na decyzję użytkownika
+- generowanie nie zmienia oryginalnej ani wybranej puenty; zapis propozycji w Banku i zmiana puenty następują tylko na decyzję użytkownika, po zapisaniu poprzedniej wersji (D-W-1)
 - testy obejmują anulowanie, timeout, limity i błędy, a ścieżka testowa jest niezależna od realnego dostawcy (mock/zaślepka)
 - realny adapter dostawcy powstaje dopiero po rekomendacji `go` ze spike'u i osobnym zatwierdzeniu właściciela; brak automatycznego fallbacku na płatne API
 
