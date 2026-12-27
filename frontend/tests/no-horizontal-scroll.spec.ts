@@ -73,3 +73,59 @@ for (const width of [320, 375, 430]) {
     expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
   });
 }
+
+/**
+ * T-125: version history list must not overflow horizontally either, even
+ * with a long, unbroken reason/content string and no spaces to wrap on.
+ */
+function buildVersionHistoryItems(count: number): string {
+  return Array.from(
+    { length: count },
+    (_, i) => `
+      <li class="version-history-item">
+        <div class="version-history-item-meta">
+          <span class="version-history-item-date">23 gru 2026, 10:0${i}</span>
+          <span class="version-history-item-reason">PrzedWyboremPuentyBezSpacjiDlugiPowod${i}</span>
+        </div>
+        <p class="version-history-item-content">BardzoDlugaPuentaBezZadnychSpacjiKtoraMoglabyCosZlamacNaMalymEkranieTelefonu${i}</p>
+        <button type="button" class="version-history-restore-btn">Przywróć</button>
+      </li>`,
+  ).join("\n");
+}
+
+for (const width of [320, 375, 430]) {
+  test(`version history scrollWidth <= clientWidth at ${width}px with 12 entries`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+
+    await page.setContent(`<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+  <div class="app">
+    <section class="version-history" aria-label="Historia wersji">
+      <div class="version-history-body">
+        <ul class="version-history-list">
+          ${buildVersionHistoryItems(12)}
+        </ul>
+      </div>
+    </section>
+  </div>
+</body>
+</html>`);
+
+    await page.addStyleTag({ content: tokensCss });
+    await page.addStyleTag({ content: indexCss });
+    await page.addStyleTag({ content: appCss });
+
+    const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+
+    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+  });
+}
