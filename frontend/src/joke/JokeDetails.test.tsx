@@ -12,11 +12,13 @@ import {
   duplicateJoke,
   fetchAllCandidates,
   fetchJokeDetail,
+  fetchJokeVersions,
   fetchLatestCandidates,
   NotFoundError,
   rateCandidate,
   rateGenerationCandidate,
   removeJokeTag,
+  restoreJokeVersion,
   selectPunchline,
   startAlternateEndings,
   streamAlternateEndings,
@@ -46,6 +48,8 @@ vi.mock("../api/client.ts", () => ({
   rateGenerationCandidate: vi.fn(),
   fetchAllCandidates: vi.fn(),
   fetchLatestCandidates: vi.fn(),
+  fetchJokeVersions: vi.fn(),
+  restoreJokeVersion: vi.fn(),
   startAlternateEndings: vi.fn().mockResolvedValue("test-gen-id"),
   streamAlternateEndings: vi.fn(),
   UnauthorizedError: class UnauthorizedError extends Error {},
@@ -56,6 +60,8 @@ vi.mock("../api/client.ts", () => ({
 const startAlternateEndingsMock = vi.mocked(startAlternateEndings);
 const fetchAllCandidatesMock = vi.mocked(fetchAllCandidates);
 const fetchLatestCandidatesMock = vi.mocked(fetchLatestCandidates);
+const fetchJokeVersionsMock = vi.mocked(fetchJokeVersions);
+const restoreJokeVersionMock = vi.mocked(restoreJokeVersion);
 const dismissCandidateMock = vi.mocked(dismissCandidate);
 
 const fetchJokeDetailMock = vi.mocked(fetchJokeDetail);
@@ -128,6 +134,8 @@ describe("JokeDetails", () => {
     fetchJokeDetailMock.mockResolvedValue(detail());
     startAlternateEndingsMock.mockResolvedValue("test-gen-id");
     fetchLatestCandidatesMock.mockResolvedValue([]);
+    fetchJokeVersionsMock.mockResolvedValue({ items: [], page: 0, size: 1, totalElements: 0 });
+    restoreJokeVersionMock.mockResolvedValue(detail());
     dismissCandidateMock.mockResolvedValue(undefined);
   });
 
@@ -3609,6 +3617,214 @@ describe("JokeDetails", () => {
 
     // selectPunchline must not have been called
     expect(selectPunchlineMock).not.toHaveBeenCalled();
+  });
+
+  // ─── T-125: undo banner and version history ───────────────────────────────
+
+  it("undo banner appears after selecting a punchline (version history entry returned)", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        version: 2,
+        punchlines: [
+          punchline({ id: 101, content: "Puenta A", selected: true }),
+          punchline({ id: 102, content: "Puenta B", selected: false }),
+        ],
+      }),
+    );
+    selectPunchlineMock.mockResolvedValue(
+      detail({ version: 3, punchlines: [punchline({ id: 102, content: "Puenta B", selected: true })] }),
+    );
+    fetchJokeVersionsMock.mockResolvedValue({
+      items: [{ id: 55, createdAt: "2026-12-27T10:00:00Z", reason: "BEFORE_SELECT", content: "Oryginalna treść", punchlineStart: null }],
+      page: 0, size: 1, totalElements: 1,
+    });
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Ustaw jako wybraną" }));
+
+    expect(await screen.findByText("Zmieniono puentę.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cofnij" })).toBeInTheDocument();
+  });
+
+  it("undo banner does NOT appear when version history returns no items", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        version: 2,
+        punchlines: [
+          punchline({ id: 101, content: "Puenta A", selected: true }),
+          punchline({ id: 102, content: "Puenta B", selected: false }),
+        ],
+      }),
+    );
+    selectPunchlineMock.mockResolvedValue(
+      detail({ version: 3, punchlines: [punchline({ id: 102, content: "Puenta B", selected: true })] }),
+    );
+    fetchJokeVersionsMock.mockResolvedValue({ items: [], page: 0, size: 1, totalElements: 0 });
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Ustaw jako wybraną" }));
+
+    await waitFor(() => expect(selectPunchlineMock).toHaveBeenCalled());
+    // Give time for the subsequent fetchJokeVersions to settle
+    await waitFor(() => expect(fetchJokeVersionsMock).toHaveBeenCalled());
+    expect(screen.queryByText("Zmieniono puentę.")).not.toBeInTheDocument();
+  });
+
+  it("clicking Cofnij calls restoreJokeVersion with version from select response and clears the banner", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        version: 2,
+        punchlines: [
+          punchline({ id: 101, content: "Puenta A", selected: true }),
+          punchline({ id: 102, content: "Puenta B", selected: false }),
+        ],
+      }),
+    );
+    selectPunchlineMock.mockResolvedValue(
+      detail({ version: 3, punchlines: [punchline({ id: 102, content: "Puenta B", selected: true })] }),
+    );
+    fetchJokeVersionsMock.mockResolvedValue({
+      items: [{ id: 55, createdAt: "2026-12-27T10:00:00Z", reason: "BEFORE_SELECT", content: "Oryginalna treść", punchlineStart: null }],
+      page: 0, size: 1, totalElements: 1,
+    });
+    restoreJokeVersionMock.mockResolvedValue(detail({ version: 4, content: "Oryginalna treść" }));
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Ustaw jako wybraną" }));
+    await screen.findByText("Zmieniono puentę.");
+
+    fireEvent.click(screen.getByRole("button", { name: "Cofnij" }));
+
+    await waitFor(() => expect(restoreJokeVersionMock).toHaveBeenCalledWith(7, 55, 3));
+    await waitFor(() => expect(screen.queryByText("Zmieniono puentę.")).not.toBeInTheDocument());
+  });
+
+  it("undo banner is cleared at the start of the next selectPunchline action", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        version: 2,
+        punchlines: [
+          punchline({ id: 101, content: "Puenta A", selected: true }),
+          punchline({ id: 102, content: "Puenta B", selected: false }),
+        ],
+      }),
+    );
+    selectPunchlineMock.mockResolvedValue(
+      detail({
+        version: 3,
+        punchlines: [
+          punchline({ id: 101, content: "Puenta A", selected: false }),
+          punchline({ id: 102, content: "Puenta B", selected: true }),
+        ],
+      }),
+    );
+    fetchJokeVersionsMock.mockResolvedValue({
+      items: [{ id: 55, createdAt: "2026-12-27T10:00:00Z", reason: "BEFORE_SELECT", content: "Oryginalna treść", punchlineStart: null }],
+      page: 0, size: 1, totalElements: 1,
+    });
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    // First select — undo banner appears
+    fireEvent.click(screen.getByRole("button", { name: "Ustaw jako wybraną" }));
+    expect(await screen.findByText("Zmieniono puentę.")).toBeInTheDocument();
+
+    // Second select — make it pending
+    let resolveSecondSelect!: (v: JokeDetail) => void;
+    selectPunchlineMock.mockReturnValueOnce(
+      new Promise((resolve) => { resolveSecondSelect = resolve; }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Ustaw jako wybraną" }));
+
+    // Banner is cleared synchronously at the start of the second action
+    await waitFor(() => expect(screen.queryByText("Zmieniono puentę.")).not.toBeInTheDocument());
+
+    // Let second select resolve cleanly
+    await act(async () => {
+      resolveSecondSelect(detail({ version: 4 }));
+      await Promise.resolve();
+    });
+  });
+
+  it("undo banner appears after promoting a candidate", async () => {
+    const candidateItem: GenerationCandidateItem = {
+      id: 55, text: "kandydat AI", mechanism: "ABSURD", status: "ACCEPTED",
+      rejectionStage: null, rejectionReason: null, aiScore: null,
+      rankerScore: null, rankerPosition: null, userScore: null,
+    };
+    fetchLatestCandidatesMock.mockResolvedValue([candidateItem]);
+    addPunchlineMock.mockResolvedValue(
+      detail({ version: 3, punchlines: [punchline({ id: 201, content: "kandydat AI", selected: false })] }),
+    );
+    selectPunchlineMock.mockResolvedValue(
+      detail({ version: 4, content: "Pierwotna treść kandydat AI", punchlineStart: 16, punchlines: [punchline({ id: 201, content: "kandydat AI", selected: true })] }),
+    );
+    fetchJokeVersionsMock.mockResolvedValue({
+      items: [{ id: 77, createdAt: "2026-12-27T10:00:00Z", reason: "BEFORE_SELECT", content: "Pierwotna treść", punchlineStart: null }],
+      page: 0, size: 1, totalElements: 1,
+    });
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+    expect(await screen.findByText("kandydat AI")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ustaw jako główną puentę" }));
+
+    expect(await screen.findByText("Zmieniono puentę.")).toBeInTheDocument();
+  });
+
+  it("409 from restoreJokeVersion shows conflict banner and does not corrupt editor state", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        version: 2,
+        content: "Oryginalna treść",
+        punchlineStart: null,
+        punchlines: [
+          punchline({ id: 101, content: "Puenta A", selected: true }),
+          punchline({ id: 102, content: "Puenta B", selected: false }),
+        ],
+      }),
+    );
+    // selectPunchline returns the same content (no layout change) for simplicity
+    selectPunchlineMock.mockResolvedValue(
+      detail({
+        version: 3,
+        content: "Oryginalna treść",
+        punchlineStart: null,
+        punchlines: [
+          punchline({ id: 101, content: "Puenta A", selected: false }),
+          punchline({ id: 102, content: "Puenta B", selected: true }),
+        ],
+      }),
+    );
+    fetchJokeVersionsMock.mockResolvedValue({
+      items: [{ id: 55, createdAt: "2026-12-27T10:00:00Z", reason: "BEFORE_SELECT", content: "Oryginalna treść", punchlineStart: null }],
+      page: 0, size: 1, totalElements: 1,
+    });
+    restoreJokeVersionMock.mockRejectedValue(new VersionConflictError());
+    renderDetails();
+    const introField = await screen.findByLabelText("Wstęp");
+    expect(introField).toHaveValue("Oryginalna treść");
+
+    // Select punchline — no dirty state so no flush needed
+    fireEvent.click(screen.getByRole("button", { name: "Ustaw jako wybraną" }));
+    await screen.findByText("Zmieniono puentę.");
+
+    // Click Cofnij — restore will 409
+    fireEvent.click(screen.getByRole("button", { name: "Cofnij" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(CONFLICT_MESSAGE);
+    // Editor content is not corrupted by the failed restore
+    expect(screen.getByLabelText("Wstęp")).toHaveValue("Oryginalna treść");
+  });
+
+  it("JokeVersionHistory section is rendered in the view", async () => {
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    expect(screen.getByRole("button", { name: "Historia wersji" })).toBeInTheDocument();
   });
 });
 

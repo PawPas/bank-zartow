@@ -2,7 +2,7 @@
 id: T-125
 epic: E1
 title: "Historia wersji w widoku żartu"
-status: todo
+status: done
 depends_on: [T-124]
 manual_review: true
 ---
