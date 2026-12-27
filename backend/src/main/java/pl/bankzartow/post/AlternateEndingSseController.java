@@ -313,6 +313,10 @@ public class AlternateEndingSseController {
                 .subscribe(
                         event -> {
                             if (event instanceof GenerationEvent.EndingProposed ep) {
+                                // Guard: joke was deleted mid-generation; job no longer exists.
+                                if (generationJobService.findById(generationId).isEmpty()) {
+                                    return;
+                                }
                                 Long candidateId = null;
                                 try {
                                     var candidate = candidateWriteService.saveOrFind(

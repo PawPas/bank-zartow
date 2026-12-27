@@ -29,6 +29,11 @@ public interface JokeCandidateRepository extends JpaRepository<JokeCandidate, Lo
     Optional<JokeCandidate> lockByOwnerAndContentHash(@Param("owner") String ownerUserId,
                                                      @Param("hash") String contentHash);
 
+    /** Lock all candidates from a deleted source joke, including PROMOTED, in id order. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM JokeCandidate c WHERE c.sourceJokeId = :jokeId ORDER BY c.id")
+    List<JokeCandidate> lockBySourceJokeId(@Param("jokeId") Long jokeId);
+
     /** Lock in the same order as votes before deciding whether history exists. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
@@ -68,7 +73,7 @@ public interface JokeCandidateRepository extends JpaRepository<JokeCandidate, Lo
      * Scrubs display text and both text-bearing keys while preserving candidate identity.
      * Uses an explicit JPQL UPDATE to bypass the updatable=false mapping on those columns.
      */
-    @Modifying(clearAutomatically = true)
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             UPDATE JokeCandidate c
             SET c.setup = :placeholder,
