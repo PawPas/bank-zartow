@@ -2,7 +2,7 @@
 id: T-123
 epic: E1
 title: "Zapis wersji żartu przed wyborem puenty"
-status: todo
+status: done
 depends_on: [T-122]
 manual_review: true
 ---
@@ -24,13 +24,13 @@ D-W-1 (2026-12-27): wybór puenty może zmieniać treść żartu, jeśli poprzed
 Odczyt i przywracanie (T-124), UI (T-125), wersje z autosave (T-128).
 
 ## Kryteria akceptacji
-- [ ] wybór puenty B w żarcie z zakończeniem A zapisuje dokładnie jedną wersję z pełną treścią A i jej `punchline_start`
-- [ ] promowanie propozycji AI (dodanie i wybór) również zapisuje jedną wersję
-- [ ] ponowny wybór tej samej puenty nie tworzy wersji, jeśli treść się nie zmienia
-- [ ] konflikt `409` nie zostawia ani wersji, ani zmiany treści
-- [ ] niezapisany szkic jest zapisywany przed wyborem i nie przepada
-- [ ] usunięcie żartu usuwa jego wersje
-- [ ] migracja przechodzi na bazie z istniejącymi żartami i nie zmienia ich treści
+- [x] wybór puenty B w żarcie z zakończeniem A zapisuje dokładnie jedną wersję z pełną treścią A i jej `punchline_start`
+- [x] promowanie propozycji AI (dodanie i wybór) również zapisuje jedną wersję
+- [x] ponowny wybór tej samej puenty nie tworzy wersji, jeśli treść się nie zmienia
+- [x] konflikt `409` nie zostawia ani wersji, ani zmiany treści
+- [x] niezapisany szkic jest zapisywany przed wyborem i nie przepada
+- [x] usunięcie żartu usuwa jego wersje
+- [x] migracja przechodzi na bazie z istniejącymi żartami i nie zmienia ich treści
 
 ## Testy
 IT: żart z podziałem i bez, emoji i polskie znaki, konflikt, wycofanie transakcji, kaskada, migracja z V22. Vitest: wybór przy niezapisanym szkicu oraz przy błędzie zapisu.

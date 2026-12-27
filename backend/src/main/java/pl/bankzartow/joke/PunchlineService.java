@@ -2,6 +2,7 @@ package pl.bankzartow.joke;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.bankzartow.arena.CandidateWriteService;
@@ -19,13 +20,16 @@ class PunchlineService {
     private final PunchlineRepository punchlineRepository;
     private final TagRepository tagRepository;
     private final CandidateWriteService candidateWriteService;
+    private final JokeVersionService jokeVersionService;
 
     PunchlineService(JokeRepository jokeRepository, PunchlineRepository punchlineRepository,
-                     TagRepository tagRepository, CandidateWriteService candidateWriteService) {
+                     TagRepository tagRepository, CandidateWriteService candidateWriteService,
+                     JokeVersionService jokeVersionService) {
         this.jokeRepository = jokeRepository;
         this.punchlineRepository = punchlineRepository;
         this.tagRepository = tagRepository;
         this.candidateWriteService = candidateWriteService;
+        this.jokeVersionService = jokeVersionService;
     }
 
     @Transactional(readOnly = true)
@@ -167,6 +171,11 @@ class PunchlineService {
         int punchlineUtf16Start = newContent.length() - punchlineContent.length();
         int newPunchlineStart = newContent.codePointCount(0, punchlineUtf16Start);
         Instant now = Instant.now();
+        // Snapshot the old state before overwriting, but only when content actually changes.
+        // Re-selecting the same punchline when nothing differs must not leave a redundant row.
+        if (!newContent.equals(currentContent) || !Objects.equals(newPunchlineStart, ps)) {
+            jokeVersionService.snapshot(joke, "BEFORE_SELECT");
+        }
         joke.setEditorContent(newContent, newPunchlineStart, now);
         // Flush all dirty entities (B.selected=true, joke UPDATE) so that
         // joke.getVersion() reflects the bumped value and the SELECT below sees the

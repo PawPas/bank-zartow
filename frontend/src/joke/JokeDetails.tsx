@@ -902,10 +902,23 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
       return;
     }
     setActionError(null);
+
+    if (editorSaveStatusRef.current === "conflict" || editorSaveStatusRef.current === "error") {
+      return;
+    }
+    if (checkIsDirty() || editorSaveStatusRef.current === "saving") {
+      await flushPendingSave();
+      if (!mounted.current) return;
+      const postFlushStatus = editorSaveStatusRef.current as SaveStatus;
+      if (postFlushStatus === "conflict" || postFlushStatus === "error") {
+        return;
+      }
+    }
+
     setBusyPunchline(punchlineId);
     readEpoch.current += 1;
     try {
-      const updated = await selectPunchline(jokeId, punchlineId, detail.version);
+      const updated = await selectPunchline(jokeId, punchlineId, editorVersionRef.current);
       if (!mounted.current) {
         return;
       }
@@ -959,11 +972,24 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
   async function handlePromoteCandidate(candidateId: number, candidateText: string) {
     if (detail === null) return;
     setActionError(null);
+
+    if (editorSaveStatusRef.current === "conflict" || editorSaveStatusRef.current === "error") {
+      return;
+    }
+    if (checkIsDirty() || editorSaveStatusRef.current === "saving") {
+      await flushPendingSave();
+      if (!mounted.current) return;
+      const postFlushStatus = editorSaveStatusRef.current as SaveStatus;
+      if (postFlushStatus === "conflict" || postFlushStatus === "error") {
+        return;
+      }
+    }
+
     setBusyCandidate(candidateId);
     readEpoch.current += 1;
     const existingIds = new Set(detail.punchlines.map((p) => p.id));
     try {
-      const addedDetail = await addPunchline(jokeId, candidateText, detail.version);
+      const addedDetail = await addPunchline(jokeId, candidateText, editorVersionRef.current);
       if (!mounted.current) return;
       const newPunchline = addedDetail.punchlines.find((p) => !existingIds.has(p.id));
       if (!newPunchline) {

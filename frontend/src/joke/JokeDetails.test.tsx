@@ -3554,6 +3554,62 @@ describe("JokeDetails", () => {
     // Proposal list must remain visible after the error
     expect(screen.getByText("kandydat AI")).toBeInTheDocument();
   });
+
+  // ─── T-123: flush before select/promote ───────────────────────────────────
+
+  it("flushes pending save before selecting punchline and uses version from flush", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        version: 2,
+        punchlines: [
+          punchline({ id: 101, content: "Puenta A", selected: true }),
+          punchline({ id: 102, content: "Puenta B", selected: false }),
+        ],
+      }),
+    );
+    updateEditorFieldsMock.mockResolvedValue(detail({ version: 3 }));
+    selectPunchlineMock.mockResolvedValue(
+      detail({ version: 4, punchlines: [punchline({ id: 102, content: "Puenta B", selected: true })] }),
+    );
+    renderDetails();
+    const introField = await screen.findByLabelText("Wstęp");
+
+    // Make editor dirty so flush is triggered
+    fireEvent.change(introField, { target: { value: "Edited intro" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Ustaw jako wybraną" }));
+
+    // Flush must have saved with the old version first
+    await waitFor(() => expect(updateEditorFieldsMock).toHaveBeenCalledWith(7, "Edited intro", "", 2));
+    // Then select must use the version returned by flush (3), not the stale detail version (2)
+    await waitFor(() => expect(selectPunchlineMock).toHaveBeenCalledWith(7, 102, 3));
+  });
+
+  it("save error during flush blocks selectPunchline call and shows conflict banner", async () => {
+    fetchJokeDetailMock.mockResolvedValue(
+      detail({
+        version: 2,
+        punchlines: [
+          punchline({ id: 101, content: "Puenta A", selected: true }),
+          punchline({ id: 102, content: "Puenta B", selected: false }),
+        ],
+      }),
+    );
+    updateEditorFieldsMock.mockRejectedValue(new VersionConflictError());
+    renderDetails();
+    const introField = await screen.findByLabelText("Wstęp");
+
+    // Make editor dirty so flush is triggered
+    fireEvent.change(introField, { target: { value: "Edited intro" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Ustaw jako wybraną" }));
+
+    // Conflict banner must appear (flush failed with 409)
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeNull());
+
+    // selectPunchline must not have been called
+    expect(selectPunchlineMock).not.toHaveBeenCalled();
+  });
 });
 
 import { mechanismLabel } from "./JokeDetails.tsx";
