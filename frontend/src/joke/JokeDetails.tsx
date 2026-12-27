@@ -9,11 +9,13 @@ import {
   duplicateJoke,
   fetchAllCandidates,
   fetchJokeDetail,
+  fetchJokeVersions,
   fetchLatestCandidates,
   NotFoundError,
   rateCandidate,
   rateGenerationCandidate,
   removeJokeTag,
+  restoreJokeVersion,
   selectPunchline,
   startAlternateEndings,
   streamAlternateEndings,
@@ -25,6 +27,7 @@ import {
   type ProposalEvent,
 } from "../api/client.ts";
 import { useJokeEditor, introFromDetail, endingFromDetail, type SaveStatus } from "./useJokeEditor.ts";
+import JokeVersionHistory from "./JokeVersionHistory.tsx";
 
 const MAX_RECONNECT_ATTEMPTS = 3;
 const RECONNECT_BACKOFF_MS: readonly number[] = [1000, 3000, 8000];
@@ -195,6 +198,7 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
   const [statusBusy, setStatusBusy] = useState(false);
   const [tagDraft, setTagDraft] = useState("");
   const [busyTag, setBusyTag] = useState<"adding" | string | null>(null);
+  const [undoVersionId, setUndoVersionId] = useState<number | null>(null);
 
   // Show the conflict banner whenever saveStatus flips to "conflict", regardless
   // of whether the save was a manual submit or an autosave — both routes must
@@ -902,6 +906,7 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
       return;
     }
     setActionError(null);
+    setUndoVersionId(null);
 
     if (editorSaveStatusRef.current === "conflict" || editorSaveStatusRef.current === "error") {
       return;
@@ -929,6 +934,15 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
       setEndingDraft(newEnding);
       syncVersion(updated.version);
       syncContent(newIntro, newEnding);
+      try {
+        const versionsPage = await fetchJokeVersions(jokeId, 0, 1);
+        if (!mounted.current) return;
+        if (versionsPage.items.length > 0) {
+          setUndoVersionId(versionsPage.items[0].id);
+        }
+      } catch {
+        // undo banner simply won't appear
+      }
     } catch (cause) {
       if (!mounted.current) {
         return;
@@ -972,6 +986,7 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
   async function handlePromoteCandidate(candidateId: number, candidateText: string) {
     if (detail === null) return;
     setActionError(null);
+    setUndoVersionId(null);
 
     if (editorSaveStatusRef.current === "conflict" || editorSaveStatusRef.current === "error") {
       return;
@@ -1005,11 +1020,53 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
       setEndingDraft(newEnding);
       syncVersion(selectedDetail.version);
       syncContent(newIntro, newEnding);
+      try {
+        const versionsPage = await fetchJokeVersions(jokeId, 0, 1);
+        if (!mounted.current) return;
+        if (versionsPage.items.length > 0) {
+          setUndoVersionId(versionsPage.items[0].id);
+        }
+      } catch {
+        // undo banner simply won't appear
+      }
     } catch (cause) {
       if (!mounted.current) return;
       handleModifyError(cause);
     } finally {
       if (mounted.current) setBusyCandidate(null);
+    }
+  }
+
+  async function handleRestoreVersion(versionId: number) {
+    setUndoVersionId(null);
+    setActionError(null);
+
+    if (editorSaveStatusRef.current === "conflict" || editorSaveStatusRef.current === "error") {
+      return;
+    }
+    if (checkIsDirty() || editorSaveStatusRef.current === "saving") {
+      await flushPendingSave();
+      if (!mounted.current) return;
+      const postFlushStatus = editorSaveStatusRef.current as SaveStatus;
+      if (postFlushStatus === "conflict" || postFlushStatus === "error") {
+        return;
+      }
+    }
+
+    readEpoch.current += 1;
+    try {
+      const updated = await restoreJokeVersion(jokeId, versionId, editorVersionRef.current);
+      if (!mounted.current) return;
+      setDetail(updated);
+      const newIntro = introFromDetail(updated);
+      const newEnding = endingFromDetail(updated);
+      setIntroDraft(newIntro);
+      setEndingDraft(newEnding);
+      syncVersion(updated.version);
+      syncContent(newIntro, newEnding);
+    } catch (cause) {
+      if (!mounted.current) return;
+      handleModifyError(cause);
     }
   }
 
@@ -1158,6 +1215,24 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
             onClick={() => void load()}
           >
             Odśwież
+          </button>
+        </div>
+      )}
+
+      {/* Undo banner after punchline change */}
+      {undoVersionId !== null && (
+        <div className="undo-banner" role="status">
+          <span className="undo-banner-text">Zmieniono puentę.</span>
+          <button
+            type="button"
+            className="undo-banner-btn"
+            onClick={() => {
+              const id = undoVersionId;
+              setUndoVersionId(null);
+              void handleRestoreVersion(id);
+            }}
+          >
+            Cofnij
           </button>
         </div>
       )}
@@ -1739,6 +1814,12 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
           </div>
         )}
       </section>
+
+      {/* Version history */}
+      <JokeVersionHistory
+        jokeId={jokeId}
+        onRestoreRequested={handleRestoreVersion}
+      />
 
       {/* Sticky save bar */}
       <div className="save-bar">
