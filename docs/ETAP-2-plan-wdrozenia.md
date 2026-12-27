@@ -30,153 +30,31 @@ T-123 → T-124 → T-125 muszą iść po kolei. T-126 można robić równolegle
 
 ## 3. Faza 1: taski gotowe do przeniesienia
 
-### T-123: Zapis wersji żartu przed wyborem puenty
+Pełne definicje (cel, zakres, kryteria akceptacji, testy) żyją WYŁĄCZNIE w plikach `tasks/`.
+Ta sekcja to tylko spis treści — nie duplikujemy tu treści tasków, żeby nie powstawały dwa
+rozjeżdżające się źródła. Przy zmianie kryteriów akceptacji edytuj plik taska, nie ten dokument.
 
-```yaml
-id: T-123
-epic: E1
-title: Zapis wersji żartu przed wyborem puenty
-status: todo
-depends_on: [T-122]
-manual_review: true
-```
+| Task | Epik | Cel (jedno zdanie) | Zależy od |
+|---|---|---|---|
+| [T-123](../tasks/T-123-zapis-wersji-przed-wyborem-puenty.md) — Zapis wersji żartu przed wyborem puenty | E1 | Od T-122 wybór puenty nadpisuje `Joke.content`; przed podmianą zapisać trwałą kopię poprzedniego stanu. | T-122 |
+| [T-124](../tasks/T-124-api-historii-i-przywracania-wersji.md) — API historii i przywracania wersji żartu | E1 | Udostępnić zapisane wersje (T-123) i umożliwić bezpieczny powrót do każdej z nich. | T-123 |
+| [T-125](../tasks/T-125-historia-wersji-ui.md) — Historia wersji w widoku żartu | E1 | Autor cofa zmianę puenty na telefonie bez szukania starego tekstu, przez UI nad API z T-124. | T-124 |
+| [T-126](../tasks/T-126-skrot-tekstu-w-zleceniu-generacji.md) — Skrót zamiast jawnego tekstu w zleceniu generacji | E-AR | `generation_job.input_version_hash` przechowuje jawny tekst żartu bez terminu usunięcia — ta sama klasa wycieku co T-052 naprawił gdzie indziej. | T-052, T-068 |
+| [T-127](../tasks/T-127-pelne-usuwanie-danych-zartu.md) — Usunięcie żartu obejmuje sesje AI i kandydatów Areny | E-AR | Usunięcie żartu dziś zostawia jego tekst w `generation_candidate`/`joke_candidate` — ma usuwać/anonimizować wszędzie. | T-049, T-052, T-121, T-123 |
 
-**Cel.** Od T-122 `PunchlineService.selectPunchline` zastępuje zakończenie w `Joke.content`. Zakończenie, którego nie ma na liście alternatyw, przepada. Przed podmianą ma powstać jego trwała kopia.
+**Kolejność wymuszona zależnościami:** T-123 → T-124 → T-125 (ta sama gałąź, każdy kolejny
+buduje na API poprzedniego). T-126 i T-127 są niezależne od tej trójki i między sobą (poza
+T-127 zależnym też od T-123, bo jego kryterium akceptacji sprawdza również tabelę
+`joke_version`).
 
-**Zakres**
-- Migracja `V23__create_joke_version.sql`: tabela `joke_version` z polami `id`, `joke_id` (FK do `joke`, `on delete cascade`), `content`, `punchline_start` (nullable), `reason`, `created_at`. Indeks `(joke_id, created_at desc, id desc)`.
-- Encja, repozytorium i `JokeVersionService.snapshot(joke, reason)` w pakiecie `joke`. Wiersz zawiera stan żartu sprzed zmiany, bieżący stan pozostaje w `joke`.
-- Wywołanie w `selectPunchline` po sprawdzeniu wersji, a przed zmianą treści, w tej samej transakcji, z powodem `BEFORE_SELECT`.
-- Bez kopii, gdy nowa treść i granica podziału są identyczne z obecnymi.
-- Frontend: przed „Ustaw jako wybraną” i „Ustaw jako główną puentę” zapisać oczekujący szkic (`flushPendingSave`) i użyć wersji po zapisie. Błąd lub konflikt zapisu blokuje wybór.
+**Ostrzeżenie o nieodwracalnych migracjach (T-126, T-127):** obie migracje NADPISUJĄ lub
+USUWAJĄ istniejące dane i uruchamiają się automatycznie na deployu (Flyway). Kopia bazy
+**przed merge** odpowiedniego PR — zgodnie z D-W-2/D-W-3 w plikach tasków.
 
-**Poza zakresem.** Odczyt i przywracanie (T-124), UI (T-125), wersje z autosave (T-128).
-
-**Kryteria akceptacji**
-- [ ] wybór puenty B w żarcie z zakończeniem A zapisuje dokładnie jedną wersję z pełną treścią A i jej `punchline_start`
-- [ ] promowanie propozycji AI (dodanie i wybór) również zapisuje jedną wersję
-- [ ] ponowny wybór tej samej puenty nie tworzy wersji, jeśli treść się nie zmienia
-- [ ] konflikt `409` nie zostawia ani wersji, ani zmiany treści
-- [ ] niezapisany szkic jest zapisywany przed wyborem i nie przepada
-- [ ] usunięcie żartu usuwa jego wersje
-- [ ] migracja przechodzi na bazie z istniejącymi żartami i nie zmienia ich treści
-
-**Testy.** IT: żart z podziałem i bez, emoji i polskie znaki, konflikt, wycofanie transakcji, kaskada, migracja z V22. Vitest: wybór przy niezapisanym szkicu oraz przy błędzie zapisu.
-
-### T-124: API historii i przywracania wersji
-
-```yaml
-id: T-124
-epic: E1
-title: API historii i przywracania wersji żartu
-status: todo
-depends_on: [T-123]
-manual_review: true
-```
-
-**Cel.** Udostępnić zapisane wersje i umożliwić bezpieczny powrót do każdej z nich.
-
-**Zakres**
-- `GET /api/jokes/{id}/versions`: lista od najnowszej, z paginacją: id, data, powód, treść, `punchlineStart`.
-- `POST /api/jokes/{id}/versions/{versionId}/restore` z polem `version` (blokada optymistyczna). Zwraca `JokeDetail`.
-- Przywrócenie w jednej transakcji: zapisuje obecny stan z powodem `BEFORE_RESTORE`, wstawia treść i granicę ze wskazanej wersji, podbija wersję żartu.
-- Uzgodnienie wyboru: wybrana zostaje puenta o treści równej przywróconemu zakończeniu. Jeśli takiej nie ma, żadna nie jest wybrana. Najpierw flush odznaczenia, potem zaznaczenie (unikalny indeks).
-
-**Poza zakresem.** Porównywanie wersji (diff), przywracanie tagów, statusu i listy alternatyw.
-
-**Kryteria akceptacji**
-- [ ] po przywróceniu treść i granica podziału są identyczne ze wskazaną wersją
-- [ ] stan sprzed przywrócenia jest w historii i też można go przywrócić
-- [ ] nieaktualna `version` daje `409` bez zmian w bazie
-- [ ] wersja innego żartu daje `404`
-- [ ] po przywróceniu wybrana puenta zgadza się z zakończeniem albo żadna nie jest wybrana
-- [ ] przywrócenie treści identycznej z obecną niczego nie zapisuje
-
-**Testy.** IT dla każdego kryterium oraz sekwencja A → B → przywróć A → przywróć B.
-
-### T-125: Historia wersji w widoku żartu
-
-```yaml
-id: T-125
-epic: E1
-title: Historia wersji w widoku żartu
-status: todo
-depends_on: [T-124]
-manual_review: true
-```
-
-**Cel.** Autor cofa zmianę puenty na telefonie bez szukania starego tekstu.
-
-**Zakres**
-- Po wyborze puenty komunikat „Zmieniono puentę” z akcją „Cofnij”, która przywraca wersję zapisaną przed wyborem.
-- Zwinięta sekcja „Historia wersji”, ładowana po otwarciu: data, powód po polsku, treść, przycisk „Przywróć”.
-- Osobny komponent `JokeVersionHistory`, nie kolejny blok w `JokeDetails.tsx` (plik ma 1753 linie).
-- Przed przywróceniem zapis szkicu, po nim odświeżenie edytora i wersji.
-
-**Kryteria akceptacji**
-- [ ] „Cofnij” przywraca poprzednie zakończenie jednym dotknięciem
-- [ ] historia pokazuje stany: ładowanie, pusta, błąd z ponowieniem
-- [ ] konflikt `409` pokazuje istniejący komunikat i nie gubi szkicu
-- [ ] brak poziomego przewijania na 360 px
-
-**Testy.** Vitest i RTL dla stanów i akcji. Playwright na 360 px: wybór puenty, cofnięcie, przywrócenie z listy.
-
-### T-126: Skrót zamiast jawnego tekstu w zleceniu generacji
-
-```yaml
-id: T-126
-epic: E-AR
-title: Skrót zamiast jawnego tekstu w zleceniu generacji
-status: todo
-depends_on: [T-052, T-068]
-manual_review: true
-```
-
-**Cel.** `generation_job.input_version_hash` przechowuje znormalizowany wstęp i puentę jako jawny tekst, bez terminu usunięcia. To ta sama klasa wycieku, którą T-052 naprawił w `joke_candidate`.
-
-**Zakres**
-- Przy tworzeniu zlecenia zapisywać SHA-256 (hex, UTF-8) dotychczasowej wartości.
-- Migracja przelicza istniejące wiersze tym samym wzorem. Zgoda: D-W-2.
-- `joke_candidate.content_hash` bez zmian: służy do deduplikacji i czyści go retencja.
-
-**Kryteria akceptacji**
-- [ ] żaden wiersz `generation_job` nie zawiera tekstu żartu, także po migracji starych danych
-- [ ] dwa równoległe starty dla tej samej treści nadal dają jedno zlecenie
-- [ ] skrót z Javy i z migracji jest identyczny dla tekstu z polskimi znakami i emoji
-
-**Testy.** Test jednostkowy skrótu, IT migracji, istniejące `GenerationJobIT` i `AlternateEndingVersionCheckIT`.
-
-### T-127: Pełne usuwanie danych żartu
-
-```yaml
-id: T-127
-epic: E-AR
-title: Usunięcie żartu obejmuje sesje AI i kandydatów Areny
-status: todo
-depends_on: [T-049, T-052, T-121, T-123]
-manual_review: true
-```
-
-**Cel.** Usunięcie żartu zostawia teksty w `generation_candidate` i `joke_candidate`. Kandydaci `PROMOTED` nie podlegają retencji, więc zostają na stałe.
-
-**Zakres**
-- `JokeService.delete` publikuje `JokeDeletedEvent`. Moduły `arena` i `post` obsługują go synchronicznie w tej samej transakcji. Dzięki temu `joke` nie zależy od `post`.
-- `post`: usunięcie `generation_candidate` i `generation_job` tego żartu. Telemetria bez treści zostaje.
-- `arena`: kandydaci z `source_joke_id` tego żartu, również `PROMOTED`. Bez historii porównań są usuwani, z historią anonimizowani istniejącą metodą `anonymize`, razem z redakcją `setup_group_id` w porównaniach.
-- Blokowanie kandydatów w kolejności ID, jak w retencji i głosowaniu.
-- Generacja w toku: po usunięciu żartu wynik nie może ponownie zapisać tekstu.
-- Jednorazowe sprzątanie danych po dawno usuniętych żartach. Zgoda: D-W-3.
-
-**Ograniczenie do opisania w PR.** Kandydaci są deduplikowani między żartami. Usunięcie żartu źródłowego może usunąć z Areny kandydata, którego treść ma też duplikat żartu. Treść duplikatu w Banku pozostaje nienaruszona.
-
-**Kryteria akceptacji**
-- [ ] po usunięciu żartu jego unikalnego tekstu nie ma w `joke`, `punchline`, `joke_version`, `generation_candidate`, `generation_job`, `joke_candidate` ani `joke_comparison`
-- [ ] rating i replay Areny dają taki sam wynik jak przed usunięciem
-- [ ] błąd sprzątania wycofuje całe usunięcie
-- [ ] generacja zakończona po usunięciu nie zostawia tekstu
-- [ ] usunięcie nie narusza innych żartów w Banku
-
-**Testy.** IT z unikalnym znacznikiem w treści i przeszukaniem wymienionych tabel, IT replayu, wycofania, generacji w toku i równoległego głosu.
+**Luka do czasu ukończenia T-123–T-125:** `PunchlineService.selectPunchline` (T-122, już na
+produkcji) nadpisuje `Joke.content` bez zapisu poprzedniej wersji. SCOPE 0.9 (D-W-1) opisuje
+stan DOCELOWY — do czasu wdrożenia T-123 każdy wybór/zmiana puenty nieodwracalnie kasuje
+poprzednie zakończenie. Priorytetyzować T-123 jako pierwszy task fazy 1.
 
 ## 4. Fazy 2–4: zakres tasków
 
