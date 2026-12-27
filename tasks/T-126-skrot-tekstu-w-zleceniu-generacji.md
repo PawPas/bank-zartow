@@ -2,7 +2,7 @@
 id: T-126
 epic: E-AR
 title: "Skrót zamiast jawnego tekstu w zleceniu generacji"
-status: todo
+status: done
 depends_on: [T-052, T-068]
 manual_review: true
 ---

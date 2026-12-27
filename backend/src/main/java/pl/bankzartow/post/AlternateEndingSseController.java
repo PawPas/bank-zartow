@@ -126,8 +126,9 @@ public class AlternateEndingSseController {
 
         AlternateEndingsRequest request = buildRequest(joke);
         String ownerUserId = principal.getName();
-        String inputVersionHash = CandidateWriteService.computeContentHash(
-                request.intro(), request.originalEnding());
+        String inputVersionHash = InputVersionHasher.sha256Hex(
+                CandidateWriteService.computeContentHash(
+                        request.intro(), request.originalEnding()));
 
         Instant startTime = Instant.now();
         String newGenerationId = UUID.randomUUID().toString();
