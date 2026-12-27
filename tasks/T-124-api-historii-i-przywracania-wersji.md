@@ -2,7 +2,7 @@
 id: T-124
 epic: E1
 title: "API historii i przywracania wersji żartu"
-status: todo
+status: done
 depends_on: [T-123]
 manual_review: true
 ---

@@ -35,13 +35,16 @@ public class JokeController {
     private final PunchlineService punchlineService;
     private final TagService tagService;
     private final TagRepository tagRepository;
+    private final JokeVersionService jokeVersionService;
 
     public JokeController(JokeService service, PunchlineService punchlineService,
-                          TagService tagService, TagRepository tagRepository) {
+                          TagService tagService, TagRepository tagRepository,
+                          JokeVersionService jokeVersionService) {
         this.service = service;
         this.punchlineService = punchlineService;
         this.tagService = tagService;
         this.tagRepository = tagRepository;
+        this.jokeVersionService = jokeVersionService;
     }
 
     @PostMapping
@@ -179,6 +182,30 @@ public class JokeController {
         Joke joke = service.clearSplit(id, request.version());
         return JokeDetail.from(joke, punchlineService.findByJokeId(id),
                 tagRepository.findNormalizedNamesByJokeId(id));
+    }
+
+    /**
+     * Returns a paginated list of version snapshots for a joke, newest first.
+     * Each entry includes id, timestamp, reason, full content and punchlineStart.
+     */
+    @GetMapping("/{id}/versions")
+    public JokeVersionPageResponse listVersions(
+            @PathVariable long id,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return jokeVersionService.listVersions(id, page, size);
+    }
+
+    /**
+     * Restores the joke to the state of the given version snapshot, guarded by the
+     * optimistic-lock version. Snapshots the current state with reason BEFORE_RESTORE,
+     * applies the target content and punchlineStart, and reconciles the selected punchline.
+     * Returns the updated {@link JokeDetail}.
+     */
+    @PostMapping("/{id}/versions/{versionId}/restore")
+    public JokeDetail restoreVersion(@PathVariable long id, @PathVariable long versionId,
+            @Valid @RequestBody RestoreVersionRequest request) {
+        return jokeVersionService.restoreVersion(id, versionId, request.version());
     }
 
     /**

@@ -8,11 +8,13 @@ import {
   fetchHealth,
   fetchJokeDetail,
   fetchJokes,
+  fetchJokeVersions,
   fetchSession,
   logout,
   MagicLinkConfirmError,
   NotFoundError,
   requestMagicLink,
+  restoreJokeVersion,
   selectPunchline,
   startAlternateEndings,
   streamAlternateEndings,
@@ -728,5 +730,103 @@ describe("fetchAllCandidates", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
 
     await expect(fetchAllCandidates(7, "gen-123")).rejects.toBeInstanceOf(TypeError);
+  });
+});
+
+// ─── fetchJokeVersions ───────────────────────────────────────────────────────
+
+describe("fetchJokeVersions", () => {
+  it("fetches the version page without query params when none provided", async () => {
+    const page = { items: [], page: 0, size: 20, totalElements: 0 };
+    mockFetchResponse({ ok: true, status: 200, json: async () => page });
+
+    const result = await fetchJokeVersions(7);
+
+    expect(result).toEqual(page);
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/jokes/7/versions",
+      expect.objectContaining({ credentials: "include" }),
+    );
+  });
+
+  it("includes page and size query params when provided", async () => {
+    const page = { items: [], page: 1, size: 10, totalElements: 25 };
+    mockFetchResponse({ ok: true, status: 200, json: async () => page });
+
+    await fetchJokeVersions(7, 1, 10);
+
+    const [url] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toBe("/api/jokes/7/versions?page=1&size=10");
+  });
+
+  it("parses and returns all fields of each version summary", async () => {
+    const items = [
+      { id: 42, createdAt: "2026-12-01T12:00:00Z", reason: "BEFORE_SELECT", content: "Żart", punchlineStart: null },
+    ];
+    const page = { items, page: 0, size: 20, totalElements: 1 };
+    mockFetchResponse({ ok: true, status: 200, json: async () => page });
+
+    const result = await fetchJokeVersions(7);
+
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0].id).toBe(42);
+    expect(result.items[0].reason).toBe("BEFORE_SELECT");
+    expect(result.items[0].punchlineStart).toBeNull();
+    expect(result.totalElements).toBe(1);
+  });
+
+  it("throws UnauthorizedError on 401", async () => {
+    mockFetchResponse({ ok: false, status: 401 });
+
+    await expect(fetchJokeVersions(7)).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+
+  it("throws NotFoundError on 404", async () => {
+    mockFetchResponse({ ok: false, status: 404 });
+
+    await expect(fetchJokeVersions(7)).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+// ─── restoreJokeVersion ──────────────────────────────────────────────────────
+
+describe("restoreJokeVersion", () => {
+  it("POSTs the joke version as JSON body with the CSRF header and returns JokeDetail", async () => {
+    document.cookie = "XSRF-TOKEN=tok-restore";
+    const updated = {
+      id: 7, content: "Oryginalny żart", createdAt: "2026-11-01T10:00:00Z",
+      updatedAt: "2026-12-15T12:00:00Z", version: 5, punchlineStart: null,
+      status: "pomysl", punchlines: [], tags: [],
+    };
+    mockFetchResponse({ ok: true, status: 200, json: async () => updated });
+
+    const result = await restoreJokeVersion(7, 42, 4);
+
+    expect(result).toEqual(updated);
+    const [url, init] = vi.mocked(fetch).mock.calls[0];
+    expect(url).toBe("/api/jokes/7/versions/42/restore");
+    expect(init?.method).toBe("POST");
+    expect((init?.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+    expect((init?.headers as Record<string, string>)["X-XSRF-TOKEN"]).toBe("tok-restore");
+    expect(init?.credentials).toBe("include");
+    expect(init?.body).toBe(JSON.stringify({ version: 4 }));
+  });
+
+  it("throws VersionConflictError on 409", async () => {
+    mockFetchResponse({ ok: false, status: 409 });
+
+    await expect(restoreJokeVersion(7, 42, 0)).rejects.toBeInstanceOf(VersionConflictError);
+  });
+
+  it("throws NotFoundError on 404", async () => {
+    mockFetchResponse({ ok: false, status: 404 });
+
+    await expect(restoreJokeVersion(7, 42, 0)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("throws UnauthorizedError on 401", async () => {
+    mockFetchResponse({ ok: false, status: 401 });
+
+    await expect(restoreJokeVersion(7, 42, 0)).rejects.toBeInstanceOf(UnauthorizedError);
   });
 });
