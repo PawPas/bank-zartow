@@ -2,12 +2,14 @@ package pl.bankzartow.joke;
 
 import java.time.Instant;
 import java.util.List;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.bankzartow.arena.CandidateWriteService;
+import pl.bankzartow.common.JokeDeletedEvent;
 import pl.bankzartow.common.TextNormalizer;
 
 /**
@@ -21,13 +23,16 @@ public class JokeService {
     private final CandidateWriteService candidateWriteService;
     private final JokeTagRepository jokeTagRepository;
     private final TagRepository tagRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     public JokeService(JokeRepository repository, CandidateWriteService candidateWriteService,
-                       JokeTagRepository jokeTagRepository, TagRepository tagRepository) {
+                       JokeTagRepository jokeTagRepository, TagRepository tagRepository,
+                       ApplicationEventPublisher eventPublisher) {
         this.repository = repository;
         this.candidateWriteService = candidateWriteService;
         this.jokeTagRepository = jokeTagRepository;
         this.tagRepository = tagRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     /**
@@ -121,6 +126,7 @@ public class JokeService {
             throw new JokeVersionConflictException(id, expectedVersion, joke.getVersion());
         }
         repository.delete(joke);
+        eventPublisher.publishEvent(new JokeDeletedEvent(id));
     }
 
     /**

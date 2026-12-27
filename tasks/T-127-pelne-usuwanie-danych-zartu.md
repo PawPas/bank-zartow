@@ -2,7 +2,7 @@
 id: T-127
 epic: E-AR
 title: "Usunięcie żartu obejmuje sesje AI i kandydatów Areny"
-status: todo
+status: done
 depends_on: [T-049, T-052, T-121, T-123]
 manual_review: true
 ---
@@ -32,12 +32,12 @@ Kandydaci są deduplikowani między żartami. Usunięcie żartu źródłowego mo
 - Kosz i cofanie usunięcia żartu.
 
 ## Kryteria akceptacji
-- [ ] po usunięciu żartu jego unikalnego tekstu nie ma w `joke`, `punchline`, `joke_version`, `generation_candidate`, `generation_job`, `joke_candidate` ani `joke_comparison`
-- [ ] rating i replay Areny dają taki sam wynik jak przed usunięciem
-- [ ] błąd sprzątania wycofuje całe usunięcie
-- [ ] generacja zakończona po usunięciu nie zostawia tekstu
-- [ ] migracja usuwa lub anonimizuje wyłącznie dane po nieistniejących żartach, a rating i replay pozostają bez zmian
-- [ ] usunięcie nie narusza innych żartów w Banku
+- [x] po usunięciu żartu jego unikalnego tekstu nie ma w `joke`, `punchline`, `joke_version`, `generation_candidate`, `generation_job`, `joke_candidate` ani `joke_comparison`
+- [x] rating i replay Areny dają taki sam wynik jak przed usunięciem
+- [x] błąd sprzątania wycofuje całe usunięcie
+- [x] generacja zakończona po usunięciu nie zostawia tekstu
+- [x] migracja usuwa lub anonimizuje wyłącznie dane po nieistniejących żartach, a rating i replay pozostają bez zmian
+- [x] usunięcie nie narusza innych żartów w Banku
 
 ## Testy
 IT z unikalnym znacznikiem w treści i przeszukaniem wymienionych tabel, IT replayu, wycofania, generacji w toku i równoległego głosu, IT migracji na danych osieroconych i aktywnych.
