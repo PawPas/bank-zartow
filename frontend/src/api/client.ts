@@ -795,6 +795,74 @@ export async function logout(): Promise<void> {
   }
 }
 
+/** One entry in the paginated version history list for a joke. */
+export interface JokeVersionSummary {
+  id: number;
+  createdAt: string;
+  reason: string;
+  content: string;
+  punchlineStart: number | null;
+}
+
+/** Paginated list response for {@code GET /api/jokes/{id}/versions}. */
+export interface JokeVersionPage {
+  items: JokeVersionSummary[];
+  page: number;
+  size: number;
+  totalElements: number;
+}
+
+/**
+ * Loads a page of version snapshots for a joke, newest first.
+ * Page defaults: page=0, size=20.
+ */
+export async function fetchJokeVersions(
+  jokeId: number,
+  page?: number,
+  size?: number,
+): Promise<JokeVersionPage> {
+  const urlParams = new URLSearchParams();
+  if (page !== undefined) urlParams.set("page", String(page));
+  if (size !== undefined) urlParams.set("size", String(size));
+  const qs = urlParams.toString();
+  const response = await fetch(
+    `${baseUrl}/api/jokes/${jokeId}/versions${qs ? `?${qs}` : ""}`,
+    { credentials: "include" },
+  );
+  if (response.status === 401) throw new UnauthorizedError();
+  if (response.status === 404) throw new NotFoundError();
+  if (!response.ok) throw new Error(`Fetching versions failed with status ${response.status}`);
+  return (await response.json()) as JokeVersionPage;
+}
+
+/**
+ * Restores a joke to the state of the given version snapshot.
+ * Returns the updated {@link JokeDetail} with the restored content and bumped version.
+ * `jokeVersion` is the optimistic-lock version the UI last saw.
+ */
+export async function restoreJokeVersion(
+  jokeId: number,
+  versionId: number,
+  jokeVersion: number,
+): Promise<JokeDetail> {
+  const response = await fetch(
+    `${baseUrl}/api/jokes/${jokeId}/versions/${versionId}/restore`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        ...csrfHeaders(),
+      },
+      body: JSON.stringify({ version: jokeVersion }),
+    },
+  );
+  if (!response.ok) {
+    throwForJokeStatus(response.status);
+  }
+  return (await response.json()) as JokeDetail;
+}
+
 /** A single entry from the full candidate pool for a generation. */
 export interface GenerationCandidateItem {
   id: number;

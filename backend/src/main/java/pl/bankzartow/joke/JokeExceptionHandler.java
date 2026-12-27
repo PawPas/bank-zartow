@@ -56,6 +56,14 @@ class JokeExceptionHandler {
         return problem;
     }
 
+    @ExceptionHandler(JokeVersionNotFoundException.class)
+    ProblemDetail handleJokeVersionNotFound(JokeVersionNotFoundException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.NOT_FOUND, "Wersja żartu nie istnieje.");
+        problem.setTitle("Nie znaleziono wersji żartu");
+        return problem;
+    }
+
     /**
      * A stale version caught by the service check and a genuine concurrent-write
      * race caught by the {@code @Version} check at flush are the same conflict to

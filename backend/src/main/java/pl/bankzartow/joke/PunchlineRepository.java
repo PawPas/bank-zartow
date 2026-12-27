@@ -10,5 +10,7 @@ public interface PunchlineRepository extends JpaRepository<Punchline, Long> {
 
     Optional<Punchline> findByJokeIdAndSelectedTrue(long jokeId);
 
+    Optional<Punchline> findByJokeIdAndContent(long jokeId, String content);
+
     long countByJokeId(long jokeId);
 }
