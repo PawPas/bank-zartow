@@ -929,6 +929,53 @@ export async function rateCandidate(
   return (await response.json()) as { candidateId: number; resultId: string; userScore: number; aiScore: number | null; rankerScore: number | null; rankerPosition: number | null };
 }
 
+/** Template type for publication drafts. */
+export type SlideTemplate = 'SINGLE_SLIDE' | 'CAROUSEL';
+
+/** A single publication draft as returned by the schedule module (T-141). */
+export interface PublicationDraftResponse {
+  id: number;
+  jokeId: number;
+  slideText: string;
+  caption: string;
+  template: SlideTemplate;
+}
+
+/** Returns all publication drafts for a joke. */
+export async function fetchPublicationDrafts(
+  jokeId: number,
+): Promise<PublicationDraftResponse[]> {
+  const response = await fetch(`${baseUrl}/api/jokes/${jokeId}/publications`, {
+    credentials: 'include',
+  });
+  if (response.status === 401) throw new UnauthorizedError();
+  if (response.status === 404) throw new NotFoundError();
+  if (!response.ok)
+    throw new Error(`Fetching publications failed with status ${response.status}`);
+  return (await response.json()) as PublicationDraftResponse[];
+}
+
+/** Creates a new publication draft for a joke with the given template. */
+export async function createPublicationDraft(
+  jokeId: number,
+  template: SlideTemplate,
+): Promise<PublicationDraftResponse> {
+  const response = await fetch(`${baseUrl}/api/jokes/${jokeId}/publications`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...csrfHeaders(),
+    },
+    body: JSON.stringify({ template }),
+  });
+  if (response.status === 401) throw new UnauthorizedError();
+  if (response.status === 404) throw new NotFoundError();
+  if (!response.ok)
+    throw new Error(`Creating publication draft failed with status ${response.status}`);
+  return (await response.json()) as PublicationDraftResponse;
+}
+
 /**
  * Records the owner's rating (1–5) for a generation_candidate, independent of Arena (T-114).
  * Each call overwrites the previous score (no "frozen first rating").
