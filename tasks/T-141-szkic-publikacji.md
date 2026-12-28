@@ -2,7 +2,7 @@
 id: T-141
 epic: "Epik 2: Przygotowanie posta"
 title: "Szkic publikacji (C1)"
-status: todo
+status: done
 depends_on: [T-015, T-016, T-017, T-123, T-124, T-125]
 manual_review: true
 ---
@@ -17,8 +17,12 @@ Zależy od A5 (statusy/tagi żartu, T-015/016/017) i B1 (historia wersji, T-123/
 `done`.
 
 ## Decyzja architektoniczna
-Nowy moduł backendowy `pl.bankzartow.publication` (NIE `post` — ten pakiet to już w całości
-moduł generacji AI/Writer/Critic/Doctor, użycie go dla "postów na Instagram" byłoby mylące).
+Nowy moduł backendowy `pl.bankzartow.schedule` — ta nazwa jest JUŻ wymieniona w CONVENTIONS.md
+("Pakiet główny pl.bankzartow, podział według funkcji: joke, post, schedule, auth, common") jako
+zarezerwowana, choć jeszcze nieistniejąca w kodzie; to właśnie jest jej przeznaczenie. NIE `post`
+— ten pakiet to już w całości moduł generacji AI/Writer/Critic/Doctor, użycie go dla "postów na
+Instagram" byłoby mylące. NIE `publication` (wcześniejsza robocza nazwa w tym tasku) — trzymamy
+się nazwy już przyjętej w konwencjach projektu.
 
 ## Zakres
 - Nowa tabela `publication_draft`: FK (bez wymuszania integralności, wzorem `source_joke_id` w
