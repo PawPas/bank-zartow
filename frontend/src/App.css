@@ -1932,6 +1932,41 @@
   word-break: break-word;
 }
 
+/* ─── Export panel (T-143) ──────────────────────────────────────── */
+.export-panel {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.export-panel-btn {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 16px;
+  font-size: 15px;
+  font-weight: 500;
+  border: 1px solid var(--color-border, #e5e7eb);
+  border-radius: 8px;
+  background: var(--color-surface, #ffffff);
+  color: var(--color-text, #1c1917);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.export-panel-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.export-panel-btn--share {
+  background: var(--color-text, #1c1917);
+  color: #ffffff;
+  border-color: transparent;
+}
+
 /* ─── Responsive ──────────────────────────────────────────────────── */
 @media (min-width: 480px) {
   .login-screen {
