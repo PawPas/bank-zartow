@@ -51,6 +51,10 @@ final class ScheduleTestClient {
         return sendJson("POST", path, json);
     }
 
+    HttpResponse<String> putJson(String path, String json) throws Exception {
+        return sendJson("PUT", path, json);
+    }
+
     HttpResponse<String> patchJson(String path, String json) throws Exception {
         return sendJson("PATCH", path, json);
     }

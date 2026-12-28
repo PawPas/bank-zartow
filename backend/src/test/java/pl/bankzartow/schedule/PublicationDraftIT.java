@@ -129,6 +129,33 @@ class PublicationDraftIT {
                 .isEqualTo("Oryginalny żart");
     }
 
+    // ─── later edits to the source joke never change an already-created draft ─
+
+    @Test
+    void laterJokeContentChangeDoesNotAffectExistingDraft() throws Exception {
+        ScheduleTestClient client = authenticatedClient();
+        long jokeId = createJoke(client, "Tekst w momencie utworzenia szkicu");
+        long draftId = createDraft(client, jokeId, "SINGLE_SLIDE");
+
+        // Fetch the joke's current optimistic-lock version before mutating it.
+        HttpResponse<String> beforeResp = client.get("/api/jokes/" + jokeId);
+        long version = ((Number) JsonPath.read(beforeResp.body(), "$.version")).longValue();
+
+        HttpResponse<String> updateResp = client.putJson("/api/jokes/" + jokeId,
+                "{\"content\":\"Tekst zmieniony PO utworzeniu szkicu\",\"version\":" + version + "}");
+        assertThat(updateResp.statusCode()).isEqualTo(200);
+
+        HttpResponse<String> draftResp = client.get("/api/jokes/" + jokeId + "/publications");
+        assertThat(draftResp.statusCode()).isEqualTo(200);
+        List<Object> drafts = JsonPath.read(draftResp.body(), "$[*]");
+        assertThat(drafts).hasSize(1);
+        assertThat((String) JsonPath.read(draftResp.body(), "$[0].slideText"))
+                .as("draft created before the joke edit must keep the original text")
+                .isEqualTo("Tekst w momencie utworzenia szkicu");
+        assertThat(((Number) JsonPath.read(draftResp.body(), "$[0].id")).longValue())
+                .isEqualTo(draftId);
+    }
+
     // ─── multiple drafts per joke ──────────────────────────────────────────────
 
     @Test
