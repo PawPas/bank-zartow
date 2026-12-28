@@ -2,7 +2,7 @@
 id: T-142
 epic: "Epik 2: Przygotowanie posta"
 title: "Generator plansz i karuzeli (C2)"
-status: todo
+status: done
 depends_on: [T-141]
 manual_review: true
 ---

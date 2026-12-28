@@ -1908,6 +1908,30 @@
   cursor: default;
 }
 
+/* ─── Slide preview (T-142) ──────────────────────────────────────── */
+.slide-preview {
+  width: 100%;
+  overflow: hidden;
+}
+
+.slide-preview-canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  max-width: 100%;
+}
+
+.slide-preview-overflow {
+  margin: 8px 0 0;
+  padding: 12px;
+  background: #fef2f2;
+  color: var(--color-destructive);
+  border-radius: 8px;
+  font-size: 14px;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
 /* ─── Responsive ──────────────────────────────────────────────────── */
 @media (min-width: 480px) {
   .login-screen {

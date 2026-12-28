@@ -129,3 +129,59 @@ for (const width of [320, 375, 430]) {
     expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
   });
 }
+
+/**
+ * T-142: Slide preview (canvas) must not cause horizontal overflow on mobile.
+ * Tests both SINGLE_SLIDE and CAROUSEL templates.
+ */
+function buildSlidePreviewHtml(template: "SINGLE_SLIDE" | "CAROUSEL"): string {
+  const isCarousel = template === "CAROUSEL";
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+  <div class="app" style="padding: 0 20px;">
+    <div class="slide-preview">
+      <canvas class="slide-preview-canvas" width="1080" height="1350"></canvas>
+      ${isCarousel ? '<p class="slide-preview-overflow">Skróć tekst o około 42 znaków — bardzo długa wiadomość bez możliwości zawijania BardzoLongWordThatCouldOverflow</p>' : ""}
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
+test("slide preview SINGLE_SLIDE scrollWidth <= clientWidth at 360px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 844 });
+  await page.setContent(buildSlidePreviewHtml("SINGLE_SLIDE"));
+  await page.addStyleTag({ content: tokensCss });
+  await page.addStyleTag({ content: indexCss });
+  await page.addStyleTag({ content: appCss });
+
+  const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+
+  expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+});
+
+test("slide preview CAROUSEL (with overflow message) scrollWidth <= clientWidth at 360px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 844 });
+  await page.setContent(buildSlidePreviewHtml("CAROUSEL"));
+  await page.addStyleTag({ content: tokensCss });
+  await page.addStyleTag({ content: indexCss });
+  await page.addStyleTag({ content: appCss });
+
+  const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+
+  expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+});
