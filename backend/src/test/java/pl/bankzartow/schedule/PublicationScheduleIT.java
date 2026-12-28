@@ -309,4 +309,83 @@ class PublicationScheduleIT {
 
         assertThat(secondResp.statusCode()).isEqualTo(409);
     }
+
+    // ─── publish: tags snapshot format (comma-separated, alphabetical) ────────
+
+    @Test
+    void publishSnapshotsTagsAlphabeticallySorted() throws Exception {
+        ScheduleTestClient client = authenticatedClient();
+        long jokeId = createJokeInGotowy(client, "Zart z tagami");
+
+        // Add tags out of alphabetical order to prove the snapshot sorts them,
+        // not just preserves insertion order.
+        HttpResponse<String> currentJokeResp = client.get("/api/jokes/" + jokeId);
+        long versionAfterGotowy = ((Number) JsonPath.read(currentJokeResp.body(), "$.version")).longValue();
+        HttpResponse<String> firstTagResp = client.postJson("/api/jokes/" + jokeId + "/tags",
+                "{\"name\":\"polityka\",\"version\":" + versionAfterGotowy + "}");
+        assertThat(firstTagResp.statusCode()).isEqualTo(200);
+        long versionAfterFirstTag = ((Number) JsonPath.read(firstTagResp.body(), "$.version")).longValue();
+        HttpResponse<String> secondTagResp = client.postJson("/api/jokes/" + jokeId + "/tags",
+                "{\"name\":\"humor\",\"version\":" + versionAfterFirstTag + "}");
+        assertThat(secondTagResp.statusCode()).isEqualTo(200);
+
+        long draftId = createDraft(client, jokeId);
+        HttpResponse<String> publishResp = client.postJson(
+                "/api/publications/" + draftId + "/publish",
+                "{\"link\":\"https://www.instagram.com/p/tags-example\"}");
+
+        assertThat(publishResp.statusCode()).isEqualTo(201);
+        assertThat((String) JsonPath.read(publishResp.body(), "$.tagsSnapshot"))
+                .as("tags must be comma-separated and alphabetically sorted regardless of insertion order")
+                .isEqualTo("humor,polityka");
+    }
+
+    // ─── patch: rejected once the draft is published ──────────────────────────
+
+    @Test
+    void patchIsRejectedAfterPublication() throws Exception {
+        ScheduleTestClient client = authenticatedClient();
+        long jokeId = createJokeInGotowy(client, "Zart niezmienny po publikacji");
+        long draftId = createDraft(client, jokeId);
+        HttpResponse<String> publishResp = client.postJson(
+                "/api/publications/" + draftId + "/publish",
+                "{\"link\":\"https://www.instagram.com/p/immutable\"}");
+        assertThat(publishResp.statusCode()).isEqualTo(201);
+
+        HttpResponse<String> patchResp = client.patchJson("/api/publications/" + draftId,
+                "{\"slideText\":\"Probuje zmienic po publikacji\"}");
+
+        assertThat(patchResp.statusCode())
+                .as("editing a PUBLISHED draft must be rejected")
+                .isEqualTo(409);
+        assertThat(patchResp.headers().firstValue("Content-Type").orElse(""))
+                .contains("application/problem+json");
+    }
+
+    // ─── schedule view: inclusive date-range boundaries ────────────────────────
+
+    @Test
+    void scheduleViewIncludesPublicationsExactlyOnRangeBoundaries() throws Exception {
+        ScheduleTestClient client = authenticatedClient();
+        long jokeOnFrom = createJokeInGotowy(client, "Zart na dolnej granicy");
+        long draftOnFrom = createDraft(client, jokeOnFrom);
+        client.putJson("/api/publications/" + draftOnFrom + "/schedule",
+                "{\"scheduledDate\":\"2027-05-01\"}");
+
+        long jokeOnTo = createJokeInGotowy(client, "Zart na gornej granicy");
+        long draftOnTo = createDraft(client, jokeOnTo);
+        client.putJson("/api/publications/" + draftOnTo + "/schedule",
+                "{\"scheduledDate\":\"2027-05-31\"}");
+
+        HttpResponse<String> rangeResp = client.get(
+                "/api/publications/schedule?from=2027-05-01&to=2027-05-31");
+        assertThat(rangeResp.statusCode()).isEqualTo(200);
+        List<Object> items = JsonPath.read(rangeResp.body(), "$[*]");
+        assertThat(items)
+                .as("both boundary dates (from and to) must be included, not just the interior")
+                .hasSize(2);
+        List<Long> ids = JsonPath.<List<Number>>read(rangeResp.body(), "$[*].id").stream()
+                .map(Number::longValue).toList();
+        assertThat(ids).containsExactlyInAnyOrder(draftOnFrom, draftOnTo);
+    }
 }
