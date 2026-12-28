@@ -185,3 +185,37 @@ test("slide preview CAROUSEL (with overflow message) scrollWidth <= clientWidth 
 
   expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
 });
+
+/**
+ * T-143: Export panel (download + share buttons) must not cause horizontal
+ * overflow on mobile. Tests with both buttons visible (worst-case layout).
+ */
+test("export panel scrollWidth <= clientWidth at 360px", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 844 });
+
+  await page.setContent(`<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+  <div class="app" style="padding: 0 20px;">
+    <div class="export-panel">
+      <button type="button" class="export-panel-btn">Pobierz</button>
+      <button type="button" class="export-panel-btn export-panel-btn--share">Udostępnij</button>
+    </div>
+  </div>
+</body>
+</html>`);
+
+  await page.addStyleTag({ content: tokensCss });
+  await page.addStyleTag({ content: indexCss });
+  await page.addStyleTag({ content: appCss });
+
+  const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+
+  expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+});

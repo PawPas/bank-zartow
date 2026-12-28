@@ -2,7 +2,7 @@
 id: T-143
 epic: "Epik 2: Przygotowanie posta"
 title: "Eksport i udostępnianie (C3)"
-status: todo
+status: done
 depends_on: [T-142]
 manual_review: true
 ---
