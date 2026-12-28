@@ -7,6 +7,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.time.LocalDate;
 
 /**
  * An independent, editable copy of a joke's slide text, caption and layout
@@ -30,6 +31,7 @@ import java.time.Instant;
 public class PublicationDraft {
 
     private static final String DRAFT = "DRAFT";
+    private static final String PUBLISHED = "PUBLISHED";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -55,6 +57,9 @@ public class PublicationDraft {
 
     @Column(nullable = false)
     private String status;
+
+    @Column(name = "scheduled_date")
+    private LocalDate scheduledDate;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -95,6 +100,14 @@ public class PublicationDraft {
         this.updatedAt = now;
     }
 
+    void setScheduledDate(LocalDate date) {
+        this.scheduledDate = date;
+    }
+
+    void publish() {
+        this.status = PUBLISHED;
+    }
+
     boolean isDraft() {
         return DRAFT.equals(this.status);
     }
@@ -129,6 +142,10 @@ public class PublicationDraft {
 
     public String getStatus() {
         return status;
+    }
+
+    public LocalDate getScheduledDate() {
+        return scheduledDate;
     }
 
     public Instant getCreatedAt() {

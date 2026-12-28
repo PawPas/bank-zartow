@@ -39,4 +39,21 @@ class PublicationDraftExceptionHandler {
         problem.setTitle("Szkic nie do usunięcia");
         return problem;
     }
+
+    @ExceptionHandler(JokeNotReadyForPublicationException.class)
+    ProblemDetail handleJokeNotReady(JokeNotReadyForPublicationException e) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT,
+                "Zart musi byc w statusie 'gotowy', aby zaplanowac publikacje.");
+        problem.setTitle("Żart nie jest gotowy do publikacji");
+        return problem;
+    }
+
+    @ExceptionHandler(PublicationDraftAlreadyPublishedException.class)
+    ProblemDetail handleAlreadyPublished(PublicationDraftAlreadyPublishedException e) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT, "Szkic został już opublikowany.");
+        problem.setTitle("Szkic już opublikowany");
+        return problem;
+    }
 }

@@ -2,7 +2,7 @@
 id: T-145
 epic: "Epik 3: Kolejka i wyniki"
 title: "Tygodniowy plan publikacji (C5)"
-status: todo
+status: done
 depends_on: [T-141, T-015, T-016, T-017]
 manual_review: true
 ---
