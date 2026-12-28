@@ -200,6 +200,36 @@ public class JokeService {
     }
 
     /**
+     * Returns the normalized tag names for a joke, alphabetically ordered.
+     * Returns an empty list when the joke has no tags. Used by the {@code schedule}
+     * module to snapshot tags at publish time without direct access to tag internals.
+     *
+     * @throws JokeNotFoundException if no joke with this id exists
+     */
+    @Transactional(readOnly = true)
+    public List<String> getTagNames(long jokeId) {
+        if (!repository.existsById(jokeId)) {
+            throw new JokeNotFoundException(jokeId);
+        }
+        return tagRepository.findNormalizedNamesByJokeId(jokeId);
+    }
+
+    /**
+     * Changes joke status without an optimistic-lock version guard.
+     * Intended for callers within the same application transaction (e.g. the
+     * {@code schedule} module's publish operation) where version consistency is
+     * guaranteed by the enclosing transaction boundary.
+     *
+     * @throws JokeNotFoundException if no joke with this id exists
+     * @throws InvalidJokeStatusException if {@code status} is not a known value
+     */
+    @Transactional
+    public void changeStatusInternal(long id, String status) {
+        Joke joke = repository.findById(id).orElseThrow(() -> new JokeNotFoundException(id));
+        joke.changeStatus(status);
+    }
+
+    /**
      * Creates a copy of the given joke with the same content and tags, status
      * {@code pomysl}, a fresh id and timestamps, and no punchlines or Arena history.
      * The copy is atomic: a single transaction writes the new Joke row and all

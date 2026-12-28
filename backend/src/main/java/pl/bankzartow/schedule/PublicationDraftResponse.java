@@ -1,6 +1,7 @@
 package pl.bankzartow.schedule;
 
 import java.time.Instant;
+import java.time.LocalDate;
 
 public record PublicationDraftResponse(
         Long id,
@@ -11,6 +12,7 @@ public record PublicationDraftResponse(
         String template,
         Long selectedPunchlineId,
         String status,
+        LocalDate scheduledDate,
         Instant createdAt,
         Instant updatedAt) {
 
@@ -24,6 +26,7 @@ public record PublicationDraftResponse(
                 draft.getTemplate(),
                 draft.getSelectedPunchlineId(),
                 draft.getStatus(),
+                draft.getScheduledDate(),
                 draft.getCreatedAt(),
                 draft.getUpdatedAt());
     }
