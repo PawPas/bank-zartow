@@ -12,9 +12,14 @@ public record PublishedSnapshotResponse(
         String templateSnapshot,
         String tagsSnapshot,
         String mechanism,
-        Instant createdAt) {
+        Instant createdAt,
+        Instant measuredAt,
+        Integer reach,
+        Integer shares,
+        Integer saves,
+        boolean awaitingMeasurement) {
 
-    static PublishedSnapshotResponse from(PublishedSnapshot snapshot) {
+    static PublishedSnapshotResponse from(PublishedSnapshot snapshot, boolean awaitingMeasurement) {
         return new PublishedSnapshotResponse(
                 snapshot.getId(),
                 snapshot.getPublicationDraftId(),
@@ -25,6 +30,11 @@ public record PublishedSnapshotResponse(
                 snapshot.getTemplateSnapshot(),
                 snapshot.getTagsSnapshot(),
                 snapshot.getMechanism(),
-                snapshot.getCreatedAt());
+                snapshot.getCreatedAt(),
+                snapshot.getMeasuredAt(),
+                snapshot.getReach(),
+                snapshot.getShares(),
+                snapshot.getSaves(),
+                awaitingMeasurement);
     }
 }

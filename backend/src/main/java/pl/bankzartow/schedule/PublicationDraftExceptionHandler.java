@@ -56,4 +56,12 @@ class PublicationDraftExceptionHandler {
         problem.setTitle("Szkic już opublikowany");
         return problem;
     }
+
+    @ExceptionHandler(PublishedSnapshotNotFoundException.class)
+    ProblemDetail handleSnapshotNotFound(PublishedSnapshotNotFoundException e) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.NOT_FOUND, "Post jeszcze nie został opublikowany.");
+        problem.setTitle("Brak opublikowanego posta");
+        return problem;
+    }
 }

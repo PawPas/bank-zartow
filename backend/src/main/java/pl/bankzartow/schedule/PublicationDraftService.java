@@ -1,8 +1,14 @@
 package pl.bankzartow.schedule;
 
-import java.time.Instant;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.bankzartow.joke.Joke;
@@ -14,11 +20,17 @@ import pl.bankzartow.joke.Punchline;
 import pl.bankzartow.joke.PunchlineRepository;
 
 /**
- * Application logic for publication drafts (T-141, Epik 2/C1) and scheduling
- * and publishing (T-145, Epik 3/C5). Knows nothing about HTTP (CONVENTIONS.md).
+ * Application logic for publication drafts (T-141, Epik 2/C1), scheduling and
+ * publishing (T-145, Epik 3/C5), and metrics + ranking (T-146, Epik 3/C6).
+ * Knows nothing about HTTP (CONVENTIONS.md).
+ *
+ * <p>All timestamps come from the injected {@link Clock} so tests can move time
+ * deterministically instead of sleeping.
  */
 @Service
 class PublicationDraftService {
+
+    private static final Duration AWAITING_MEASUREMENT_THRESHOLD = Duration.ofHours(48);
 
     private final PublicationDraftRepository draftRepository;
     private final PublishedSnapshotRepository snapshotRepository;
@@ -26,19 +38,22 @@ class PublicationDraftService {
     private final PunchlineRepository punchlineRepository;
     private final JokeVersionRepository jokeVersionRepository;
     private final JokeService jokeService;
+    private final Clock clock;
 
     PublicationDraftService(PublicationDraftRepository draftRepository,
                             PublishedSnapshotRepository snapshotRepository,
                             JokeRepository jokeRepository,
                             PunchlineRepository punchlineRepository,
                             JokeVersionRepository jokeVersionRepository,
-                            JokeService jokeService) {
+                            JokeService jokeService,
+                            Clock clock) {
         this.draftRepository = draftRepository;
         this.snapshotRepository = snapshotRepository;
         this.jokeRepository = jokeRepository;
         this.punchlineRepository = punchlineRepository;
         this.jokeVersionRepository = jokeVersionRepository;
         this.jokeService = jokeService;
+        this.clock = clock;
     }
 
     /**
@@ -66,7 +81,7 @@ class PublicationDraftService {
                 request.caption(),
                 request.template().name(),
                 selectedPunchlineId,
-                Instant.now());
+                clock.instant());
 
         return PublicationDraftResponse.from(draftRepository.save(draft));
     }
@@ -85,7 +100,6 @@ class PublicationDraftService {
     /**
      * Applies partial edits to a draft. Only non-null fields are updated.
      * Published drafts cannot be edited — their content is immutable.
-     * This operation never touches the source joke, punchline or version tables.
      *
      * @throws PublicationDraftNotFoundException if no draft with {@code draftId} exists
      * @throws PublicationDraftAlreadyPublishedException if the draft is already published
@@ -100,7 +114,7 @@ class PublicationDraftService {
         }
 
         String templateName = request.template() != null ? request.template().name() : null;
-        draft.patch(request.slideText(), request.caption(), templateName, Instant.now());
+        draft.patch(request.slideText(), request.caption(), templateName, clock.instant());
 
         return PublicationDraftResponse.from(draftRepository.save(draft));
     }
@@ -125,8 +139,7 @@ class PublicationDraftService {
 
     /**
      * Sets, changes, or removes (when {@code scheduledDate} is null) the publication
-     * date for a draft. The source joke must be in status {@code gotowy} — if not,
-     * a 409 is returned.
+     * date for a draft. The source joke must be in status {@code gotowy}.
      *
      * @throws PublicationDraftNotFoundException if no draft with {@code draftId} exists
      * @throws JokeNotFoundException if the referenced joke no longer exists
@@ -165,13 +178,10 @@ class PublicationDraftService {
      *   <li>Loads the draft and verifies it is still in DRAFT status.</li>
      *   <li>Loads the current joke to obtain the latest tag names.</li>
      *   <li>Creates an immutable {@link PublishedSnapshot} from the draft content
-     *       and the joke's current tags. {@code mechanism} is always {@code UNKNOWN}
-     *       in this release (see {@link PublishedSnapshot} javadoc).</li>
+     *       and the joke's current tags.</li>
      *   <li>Changes the joke status to {@code opublikowany} via JokeService.</li>
      *   <li>Marks the draft as {@code PUBLISHED}, blocking further content edits.</li>
      * </ol>
-     * Any failure in steps 1–5 rolls back the entire transaction: no snapshot is
-     * persisted, the joke status is unchanged, and the draft remains DRAFT.
      *
      * @throws PublicationDraftNotFoundException if no draft with {@code draftId} exists
      * @throws PublicationDraftAlreadyPublishedException if the draft is already published
@@ -179,18 +189,15 @@ class PublicationDraftService {
      */
     @Transactional
     PublishedSnapshotResponse publish(long draftId, String link) {
-        // (a) Load draft, verify DRAFT status
         PublicationDraft draft = draftRepository.findById(draftId)
                 .orElseThrow(() -> new PublicationDraftNotFoundException(draftId));
         if (!draft.isDraft()) {
             throw new PublicationDraftAlreadyPublishedException(draftId);
         }
 
-        // (b) Load current joke to get tags — content snapshot comes from the draft, not the joke
         List<String> tags = jokeService.getTagNames(draft.getJokeId());
 
-        // (c) Create immutable snapshot from draft content + current joke tags
-        Instant now = Instant.now();
+        var now = clock.instant();
         String tagsSnapshot = tags.isEmpty() ? null : String.join(",", tags);
         PublishedSnapshot snapshot = new PublishedSnapshot(
                 draftId,
@@ -203,13 +210,135 @@ class PublicationDraftService {
                 now);
         snapshotRepository.save(snapshot);
 
-        // (d) Change joke status to "opublikowany"
         jokeService.changeStatusInternal(draft.getJokeId(), "opublikowany");
 
-        // (e) Mark draft as PUBLISHED — blocks further content edits
         draft.publish();
         draftRepository.save(draft);
 
-        return PublishedSnapshotResponse.from(snapshot);
+        return PublishedSnapshotResponse.from(snapshot, isAwaitingMeasurement(snapshot));
+    }
+
+    /**
+     * Returns the published snapshot for a draft.
+     *
+     * @throws PublicationDraftNotFoundException if no draft with {@code draftId} exists
+     * @throws PublishedSnapshotNotFoundException if the draft has not been published yet
+     */
+    @Transactional(readOnly = true)
+    PublishedSnapshotResponse getSnapshot(long draftId) {
+        if (!draftRepository.existsById(draftId)) {
+            throw new PublicationDraftNotFoundException(draftId);
+        }
+        PublishedSnapshot snapshot = snapshotRepository.findByPublicationDraftId(draftId)
+                .orElseThrow(() -> new PublishedSnapshotNotFoundException(draftId));
+        return PublishedSnapshotResponse.from(snapshot, isAwaitingMeasurement(snapshot));
+    }
+
+    /**
+     * Records or overwrites Instagram metrics for a published post. The draft must
+     * have an associated {@link PublishedSnapshot} (i.e. it must have been published).
+     *
+     * @throws PublicationDraftNotFoundException if no draft with {@code draftId} exists
+     * @throws PublishedSnapshotNotFoundException if the draft has not been published yet
+     */
+    @Transactional
+    PublishedSnapshotResponse recordMetrics(long draftId, MetricsRequest request) {
+        if (!draftRepository.existsById(draftId)) {
+            throw new PublicationDraftNotFoundException(draftId);
+        }
+        PublishedSnapshot snapshot = snapshotRepository.findByPublicationDraftId(draftId)
+                .orElseThrow(() -> new PublishedSnapshotNotFoundException(draftId));
+        snapshot.updateMetrics(request.measuredAt(), request.reach(), request.shares(), request.saves());
+        snapshotRepository.save(snapshot);
+        return PublishedSnapshotResponse.from(snapshot, isAwaitingMeasurement(snapshot));
+    }
+
+    /**
+     * Returns publications ranked by {@code shares / reach * 1000}, sorted descending.
+     * Publications with {@code reach IS NULL} or {@code reach = 0} are excluded.
+     * null {@code shares} is treated as 0 for ranking purposes.
+     *
+     * <p>JOINs without FK: snapshots → drafts done in-memory (same pattern as T-127/T-121).
+     */
+    @Transactional(readOnly = true)
+    List<JokeRankingEntry> getRankingByJoke() {
+        List<PublishedSnapshot> snapshots = snapshotRepository.findAllByReachGreaterThan(0);
+        if (snapshots.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> draftIds = snapshots.stream()
+                .map(PublishedSnapshot::getPublicationDraftId)
+                .toList();
+        Map<Long, Long> jokeIdByDraftId = draftRepository.findAllById(draftIds).stream()
+                .collect(Collectors.toMap(PublicationDraft::getId, PublicationDraft::getJokeId));
+
+        return snapshots.stream()
+                .filter(s -> jokeIdByDraftId.containsKey(s.getPublicationDraftId()))
+                .map(s -> {
+                    int sharesValue = s.getShares() != null ? s.getShares() : 0;
+                    double virality = sharesValue * 1000.0 / s.getReach();
+                    return new JokeRankingEntry(
+                            jokeIdByDraftId.get(s.getPublicationDraftId()),
+                            s.getId(),
+                            s.getPublicationDraftId(),
+                            s.getReach(),
+                            sharesValue,
+                            virality);
+                })
+                .sorted(Comparator.comparingDouble(JokeRankingEntry::viralityScore).reversed())
+                .toList();
+    }
+
+    /**
+     * Returns tags ranked by {@code SUM(shares) / SUM(reach) * 1000}, sorted descending.
+     * Tags without any publication with reach > 0 are excluded.
+     *
+     * <p>Aggregation strategy: SUM(shares) / SUM(reach) rather than average of per-publication
+     * scores. The sum-over-sum approach is more robust against outliers — a single high-reach
+     * post does not drown out a tag's overall performance.
+     *
+     * <p>Tags are read from {@code tags_snapshot} (comma-separated in the snapshot row),
+     * which captures the joke's tags at publish time — no join to the joke table is needed.
+     */
+    @Transactional(readOnly = true)
+    List<TagRankingEntry> getRankingByTag() {
+        List<PublishedSnapshot> snapshots = snapshotRepository.findAllByReachGreaterThan(0);
+        if (snapshots.isEmpty()) {
+            return List.of();
+        }
+
+        // tag -> [totalShares, totalReach]
+        Map<String, long[]> aggregates = new HashMap<>();
+        for (PublishedSnapshot s : snapshots) {
+            if (s.getTagsSnapshot() == null || s.getTagsSnapshot().isBlank()) {
+                continue;
+            }
+            int sharesValue = s.getShares() != null ? s.getShares() : 0;
+            for (String tag : s.getTagsSnapshot().split(",")) {
+                String t = tag.strip();
+                if (!t.isEmpty()) {
+                    aggregates.computeIfAbsent(t, k -> new long[2]);
+                    aggregates.get(t)[0] += sharesValue;
+                    aggregates.get(t)[1] += s.getReach();
+                }
+            }
+        }
+
+        return aggregates.entrySet().stream()
+                .map(e -> {
+                    long totalShares = e.getValue()[0];
+                    long totalReach = e.getValue()[1];
+                    double virality = totalReach > 0 ? totalShares * 1000.0 / totalReach : 0.0;
+                    return new TagRankingEntry(e.getKey(), totalShares, totalReach, virality);
+                })
+                .sorted(Comparator.comparingDouble(TagRankingEntry::viralityScore).reversed())
+                .toList();
+    }
+
+    private boolean isAwaitingMeasurement(PublishedSnapshot snapshot) {
+        return snapshot.getMeasuredAt() == null
+                && snapshot.getPublishedAt().plus(AWAITING_MEASUREMENT_THRESHOLD)
+                        .isBefore(clock.instant());
     }
 }
