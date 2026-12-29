@@ -1,0 +1,2 @@
+ALTER TABLE punchline ADD COLUMN origin VARCHAR NOT NULL DEFAULT 'UNKNOWN' CHECK (origin IN ('UNKNOWN','USER','AI','AI_EDITED'));
+ALTER TABLE punchline ADD COLUMN source_candidate_id BIGINT;

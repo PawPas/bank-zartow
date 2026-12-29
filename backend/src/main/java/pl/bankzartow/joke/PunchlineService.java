@@ -3,9 +3,11 @@ package pl.bankzartow.joke;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pl.bankzartow.arena.CandidateWriteService;
+import pl.bankzartow.common.GenerationCandidateLookup;
 import pl.bankzartow.common.TextNormalizer;
 
 /**
@@ -21,15 +23,18 @@ class PunchlineService {
     private final TagRepository tagRepository;
     private final CandidateWriteService candidateWriteService;
     private final JokeVersionService jokeVersionService;
+    private final GenerationCandidateLookup generationCandidateLookup;
 
     PunchlineService(JokeRepository jokeRepository, PunchlineRepository punchlineRepository,
                      TagRepository tagRepository, CandidateWriteService candidateWriteService,
-                     JokeVersionService jokeVersionService) {
+                     JokeVersionService jokeVersionService,
+                     GenerationCandidateLookup generationCandidateLookup) {
         this.jokeRepository = jokeRepository;
         this.punchlineRepository = punchlineRepository;
         this.tagRepository = tagRepository;
         this.candidateWriteService = candidateWriteService;
         this.jokeVersionService = jokeVersionService;
+        this.generationCandidateLookup = generationCandidateLookup;
     }
 
     @Transactional(readOnly = true)
@@ -50,6 +55,12 @@ class PunchlineService {
      */
     @Transactional
     JokeDetail addPunchline(long jokeId, String rawContent, long jokeVersion, String ownerUserId) {
+        return addPunchline(jokeId, rawContent, jokeVersion, ownerUserId, null);
+    }
+
+    @Transactional
+    JokeDetail addPunchline(long jokeId, String rawContent, long jokeVersion, String ownerUserId,
+                            Long candidateId) {
         Joke joke = jokeRepository.findById(jokeId).orElseThrow(() -> new JokeNotFoundException(jokeId));
         if (joke.getVersion() != jokeVersion) {
             throw new JokeVersionConflictException(jokeId, jokeVersion, joke.getVersion());
@@ -58,9 +69,25 @@ class PunchlineService {
         if (content.isEmpty()) {
             throw new BlankPunchlineContentException();
         }
+        String origin;
+        Long sourceCandidateId = null;
+        if (candidateId != null) {
+            sourceCandidateId = candidateId;
+            Optional<String> sourceContent = generationCandidateLookup.findPunchlineContent(candidateId);
+            if (sourceContent.isPresent()) {
+                String normalizedSource = TextNormalizer.normalize(sourceContent.get());
+                origin = normalizedSource.equals(content) ? "AI" : "AI_EDITED";
+            } else {
+                // Source candidate no longer exists (retention cleaned it up);
+                // set origin=AI optimistically since the client supplied a candidateId.
+                origin = "AI";
+            }
+        } else {
+            origin = "USER";
+        }
         long count = punchlineRepository.countByJokeId(jokeId);
         boolean isFirst = count == 0;
-        punchlineRepository.save(new Punchline(jokeId, content, isFirst, Instant.now()));
+        punchlineRepository.save(new Punchline(jokeId, content, isFirst, Instant.now(), origin, sourceCandidateId));
         joke.touch(Instant.now());
         // Flush all dirty entities (new punchline INSERT, joke UPDATE) so that
         // joke.getVersion() reflects the bumped value and the SELECT below sees the

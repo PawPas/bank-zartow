@@ -1020,7 +1020,7 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
     readEpoch.current += 1;
     const existingIds = new Set(detail.punchlines.map((p) => p.id));
     try {
-      const addedDetail = await addPunchline(jokeId, candidateText, editorVersionRef.current);
+      const addedDetail = await addPunchline(jokeId, candidateText, editorVersionRef.current, candidateId);
       if (!mounted.current) return;
       const newPunchline = addedDetail.punchlines.find((p) => !existingIds.has(p.id));
       if (!newPunchline) {

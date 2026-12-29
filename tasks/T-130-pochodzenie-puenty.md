@@ -2,7 +2,7 @@
 id: T-130
 epic: "Etap 2: Warsztat autora (Faza 2)"
 title: "Pochodzenie puenty (dane i API)"
-status: todo
+status: done
 depends_on: [T-123]
 manual_review: true
 ---

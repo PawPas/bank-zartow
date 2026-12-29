@@ -92,6 +92,7 @@ function punchline(overrides: Partial<PunchlineInfo> = {}): PunchlineInfo {
     selected: false,
     createdAt: "2026-11-20T10:00:00Z",
     version: 0,
+    origin: "UNKNOWN",
     ...overrides,
   };
 }
@@ -3537,7 +3538,7 @@ describe("JokeDetails", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Ustaw jako główną puentę" }));
 
-    await waitFor(() => expect(addPunchlineMock).toHaveBeenCalledWith(7, "kandydat AI", 2));
+    await waitFor(() => expect(addPunchlineMock).toHaveBeenCalledWith(7, "kandydat AI", 2, 55));
     await waitFor(() => expect(selectPunchlineMock).toHaveBeenCalledWith(7, 201, 3));
     await waitFor(() => {
       // "Pierwotna treść kandydat AI"[0..16) = "Pierwotna treść " (ś and ć are BMP = 1 char each)

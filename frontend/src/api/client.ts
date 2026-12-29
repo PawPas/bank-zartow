@@ -26,6 +26,7 @@ export interface PunchlineInfo {
   selected: boolean;
   createdAt: string;
   version: number;
+  origin: string;
 }
 
 /** Details of a single joke. The punchlines list is always present (empty when none added). */
@@ -261,12 +262,19 @@ export async function updateEditorFields(
  * selected automatically. Returns the updated {@link JokeDetail} with the new
  * punchline list and the bumped joke version.
  * `jokeVersion` is the optimistic-lock version the UI last saw.
+ * `candidateId` is optional: when provided the backend compares the content
+ * with the original AI proposal to determine origin (AI vs AI_EDITED).
  */
 export async function addPunchline(
   jokeId: number,
   content: string,
   jokeVersion: number,
+  candidateId?: number,
 ): Promise<JokeDetail> {
+  const body: Record<string, unknown> = { content, version: jokeVersion };
+  if (candidateId !== undefined) {
+    body.candidateId = candidateId;
+  }
   const response = await fetch(`${baseUrl}/api/jokes/${jokeId}/punchlines`, {
     method: "POST",
     credentials: "include",
@@ -274,7 +282,7 @@ export async function addPunchline(
       "Content-Type": "application/json",
       ...csrfHeaders(),
     },
-    body: JSON.stringify({ content, version: jokeVersion }),
+    body: JSON.stringify(body),
   });
   if (!response.ok) {
     throwForJokeStatus(response.status);

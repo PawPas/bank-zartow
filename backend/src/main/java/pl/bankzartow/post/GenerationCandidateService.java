@@ -2,11 +2,13 @@ package pl.bankzartow.post;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import pl.bankzartow.common.GenerationCandidateLookup;
 
 @Service
-public class GenerationCandidateService {
+public class GenerationCandidateService implements GenerationCandidateLookup {
 
     private final GenerationCandidateRepository repository;
     private final Clock clock;
@@ -72,5 +74,11 @@ public class GenerationCandidateService {
     @Transactional
     public int deleteOlderThan(Instant threshold) {
         return repository.deleteByCreatedAtBefore(threshold);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<String> findPunchlineContent(Long candidateId) {
+        return repository.findById(candidateId).map(GenerationCandidate::getPunchline);
     }
 }
