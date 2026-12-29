@@ -73,4 +73,25 @@ class PublicationDraftController {
             @Valid @RequestBody PublishRequest request) {
         return service.publish(id, request.link());
     }
+
+    @GetMapping("/api/publications/{id}/snapshot")
+    PublishedSnapshotResponse getSnapshot(@PathVariable long id) {
+        return service.getSnapshot(id);
+    }
+
+    @PutMapping("/api/publications/{id}/metrics")
+    PublishedSnapshotResponse recordMetrics(@PathVariable long id,
+            @Valid @RequestBody MetricsRequest request) {
+        return service.recordMetrics(id, request);
+    }
+
+    @GetMapping("/api/publications/ranking/jokes")
+    List<JokeRankingEntry> rankingByJoke() {
+        return service.getRankingByJoke();
+    }
+
+    @GetMapping("/api/publications/ranking/tags")
+    List<TagRankingEntry> rankingByTag() {
+        return service.getRankingByTag();
+    }
 }

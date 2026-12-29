@@ -1967,6 +1967,73 @@
   border-color: transparent;
 }
 
+/* ─── Awaiting measurement badge (T-146) ─────────────────────────── */
+.awaiting-measurement-badge {
+  font-size: 12px;
+  font-weight: 600;
+  color: #92400e;
+  background: #fef3c7;
+  padding: 2px 8px;
+  border-radius: 20px;
+  display: inline-block;
+}
+
+/* ─── MetricsForm (T-146) ────────────────────────────────────────── */
+.metrics-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px var(--pad-x, 16px);
+}
+
+.metrics-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.metrics-form-field label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-meta, #6b7280);
+}
+
+.metrics-form-field input {
+  height: var(--height-btn-min, 44px);
+  padding: 0 12px;
+  font: inherit;
+  font-size: 15px;
+  border: 1px solid var(--color-border, #e5e7eb);
+  border-radius: 8px;
+  background: var(--color-surface, #ffffff);
+  color: var(--color-text, #1c1917);
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.metrics-form-error {
+  color: var(--color-destructive, #dc2626);
+  font-size: 14px;
+  margin: 0;
+}
+
+.metrics-form-submit {
+  height: var(--height-btn-min, 44px);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  background: var(--color-text, #1c1917);
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.metrics-form-submit:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* ─── Responsive ──────────────────────────────────────────────────── */
 @media (min-width: 480px) {
   .login-screen {

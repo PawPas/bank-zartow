@@ -9,9 +9,11 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 
 /**
- * Immutable record of exactly what was published to Instagram (T-145, Epik 3/C5).
- * Captures the draft content (slideText, caption, template), the joke's tags at
- * publish time, and the post link. Never mutated after creation.
+ * Record of exactly what was published to Instagram (T-145, Epik 3/C5) and,
+ * optionally, the manually-entered measurement results (T-146, Epik 3/C6).
+ * The publish-time fields (content snapshot, link, timestamps) are immutable after
+ * creation ({@code updatable = false}). The metric fields (reach, shares, saves,
+ * measuredAt) are mutable and updated via {@link #updateMetrics}.
  *
  * <p>{@code publicationDraftId} is a loose back-reference without an FK constraint,
  * following the same pattern as {@code joke_id} in {@code publication_draft}.
@@ -54,6 +56,18 @@ class PublishedSnapshot {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    @Column(name = "measured_at")
+    private Instant measuredAt;
+
+    @Column
+    private Integer reach;
+
+    @Column
+    private Integer shares;
+
+    @Column
+    private Integer saves;
 
     protected PublishedSnapshot() {
     }
@@ -110,5 +124,28 @@ class PublishedSnapshot {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public Instant getMeasuredAt() {
+        return measuredAt;
+    }
+
+    public Integer getReach() {
+        return reach;
+    }
+
+    public Integer getShares() {
+        return shares;
+    }
+
+    public Integer getSaves() {
+        return saves;
+    }
+
+    void updateMetrics(Instant measuredAt, Integer reach, Integer shares, Integer saves) {
+        this.measuredAt = measuredAt;
+        this.reach = reach;
+        this.shares = shares;
+        this.saves = saves;
     }
 }

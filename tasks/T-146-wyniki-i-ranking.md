@@ -2,7 +2,7 @@
 id: T-146
 epic: "Epik 3: Kolejka i wyniki"
 title: "Wyniki z Instagrama i ranking (C6)"
-status: todo
+status: done
 depends_on: [T-145]
 manual_review: true
 ---
@@ -39,14 +39,14 @@ planie C1–C6 i zostało dodane tutaj na podstawie SCOPE).
 - Historia zmian wpisanych wyników (korekta nadpisuje, nie wersjonuje — to nie jest `joke_version`).
 
 ## Kryteria akceptacji
-- [ ] brak pomiaru (`NULL`) jest odróżnialny od zera (`0`) w API i UI (sprawdzone testem: wpis
+- [x] brak pomiaru (`NULL`) jest odróżnialny od zera (`0`) w API i UI (sprawdzone testem: wpis
       bez wyniku zwraca `null`, nie `0`)
-- [ ] wartości ujemne odrzucane (400 lub naruszenie CHECK, w obu przypadkach czytelny błąd)
-- [ ] wpisany wynik można skorygować (PUT nadpisuje poprzednią wartość)
-- [ ] publikacje >48h bez pomiaru są wyróżnione/filtrowalne — obliczenie w locie, BEZ nowego
+- [x] wartości ujemne odrzucane (400 lub naruszenie CHECK, w obu przypadkach czytelny błąd)
+- [x] wpisany wynik można skorygować (PUT nadpisuje poprzednią wartość)
+- [x] publikacje >48h bez pomiaru są wyróżnione/filtrowalne — obliczenie w locie, BEZ nowego
       schedulera (sprawdzić w kodzie: brak `@Scheduled` dodanego w tym tasku)
-- [ ] ranking per żart: sortowanie wg `shares/reach*1000`, publikacje bez zasięgu POMIJANE
-- [ ] ranking per tag: agregacja poprawna, tagi bez żadnej zmierzonej publikacji nie psują
+- [x] ranking per żart: sortowanie wg `shares/reach*1000`, publikacje bez zasięgu POMIJANE
+- [x] ranking per tag: agregacja poprawna, tagi bez żadnej zmierzonej publikacji nie psują
       sortowania (pomijane lub na końcu, do decyzji implementatora, opisać w PR)
 
 ## Testy

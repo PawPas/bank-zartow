@@ -929,6 +929,77 @@ export async function rateCandidate(
   return (await response.json()) as { candidateId: number; resultId: string; userScore: number; aiScore: number | null; rankerScore: number | null; rankerPosition: number | null };
 }
 
+/** A published snapshot with optional Instagram metrics (T-146). */
+export interface PublishedSnapshotResponse {
+  id: number;
+  publicationDraftId: number;
+  publishedAt: string;
+  link: string | null;
+  slideTextSnapshot: string;
+  captionSnapshot: string;
+  templateSnapshot: string;
+  tagsSnapshot: string;
+  mechanism: string;
+  measuredAt: string | null;
+  reach: number | null;
+  shares: number | null;
+  saves: number | null;
+  awaitingMeasurement: boolean;
+  createdAt: string;
+}
+
+/** Payload for PUT /api/publications/{id}/metrics. measuredAt is required; numeric fields are nullable (null = no data). */
+export interface MetricsPayload {
+  measuredAt: string;
+  reach: number | null;
+  shares: number | null;
+  saves: number | null;
+}
+
+/** Saves or overwrites Instagram metrics for a published snapshot. */
+export async function updatePublicationMetrics(
+  draftId: number,
+  metrics: MetricsPayload,
+): Promise<PublishedSnapshotResponse> {
+  const response = await fetch(`${baseUrl}/api/publications/${draftId}/metrics`, {
+    method: 'PUT',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...csrfHeaders(),
+    },
+    body: JSON.stringify(metrics),
+  });
+  if (response.status === 401) throw new UnauthorizedError();
+  if (response.status === 404) throw new NotFoundError();
+  if (response.status === 400) {
+    const text = await response.text();
+    throw new Error(text || 'Nieprawidłowe dane. Sprawdź wartości.');
+  }
+  if (!response.ok) throw new Error(`Updating metrics failed with status ${response.status}`);
+  return (await response.json()) as PublishedSnapshotResponse;
+}
+
+/** Returns all published snapshots sorted by shares/reach*1000 (per joke). */
+export async function fetchJokeRanking(): Promise<PublishedSnapshotResponse[]> {
+  const response = await fetch(`${baseUrl}/api/publications/ranking/jokes`, {
+    credentials: 'include',
+  });
+  if (response.status === 401) throw new UnauthorizedError();
+  if (!response.ok) throw new Error(`Fetching joke ranking failed with status ${response.status}`);
+  return (await response.json()) as PublishedSnapshotResponse[];
+}
+
+/** Returns aggregated tag ranking sorted by shares/reach*1000. */
+export async function fetchTagRanking(): Promise<{ tag: string; score: number }[]> {
+  const response = await fetch(`${baseUrl}/api/publications/ranking/tags`, {
+    credentials: 'include',
+  });
+  if (response.status === 401) throw new UnauthorizedError();
+  if (!response.ok) throw new Error(`Fetching tag ranking failed with status ${response.status}`);
+  return (await response.json()) as { tag: string; score: number }[];
+}
+
 /** Template type for publication drafts. */
 export type SlideTemplate = 'SINGLE_SLIDE' | 'CAROUSEL';
 
