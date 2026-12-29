@@ -107,7 +107,7 @@ public class JokeController {
     @ResponseStatus(HttpStatus.CREATED)
     public JokeDetail addPunchline(@PathVariable long id,
             @Valid @RequestBody AddPunchlineRequest request, Principal principal) {
-        return punchlineService.addPunchline(id, request.content(), request.version(), principal.getName());
+        return punchlineService.addPunchline(id, request.content(), request.version(), principal.getName(), request.candidateId());
     }
 
     /**

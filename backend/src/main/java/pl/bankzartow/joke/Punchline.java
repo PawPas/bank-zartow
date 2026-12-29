@@ -38,14 +38,27 @@ public class Punchline {
     @Column(nullable = false)
     private Long version;
 
+    @Column(nullable = false)
+    private String origin;
+
+    @Column(name = "source_candidate_id")
+    private Long sourceCandidateId;
+
     protected Punchline() {
     }
 
     Punchline(Long jokeId, String content, boolean selected, Instant createdAt) {
+        this(jokeId, content, selected, createdAt, "USER", null);
+    }
+
+    Punchline(Long jokeId, String content, boolean selected, Instant createdAt,
+              String origin, Long sourceCandidateId) {
         this.jokeId = jokeId;
         this.content = content;
         this.selected = selected;
         this.createdAt = createdAt;
+        this.origin = origin;
+        this.sourceCandidateId = sourceCandidateId;
     }
 
     void setSelected(boolean selected) {
@@ -74,5 +87,13 @@ public class Punchline {
 
     public Long getVersion() {
         return version;
+    }
+
+    public String getOrigin() {
+        return origin;
+    }
+
+    public Long getSourceCandidateId() {
+        return sourceCandidateId;
     }
 }
