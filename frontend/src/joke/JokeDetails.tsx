@@ -1,41 +1,28 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
-import { ArrowLeft, Sparkles, MoreHorizontal, Trash2 } from "lucide-react";
+import { ArrowLeft, MoreHorizontal } from "lucide-react";
 import {
   addJokeTag,
   addPunchline,
   deleteJoke,
   deletePunchline,
-  dismissCandidate,
   duplicateJoke,
-  fetchAllCandidates,
   fetchJokeDetail,
   fetchJokeVersions,
-  fetchLatestCandidates,
   NotFoundError,
-  rateCandidate,
-  rateGenerationCandidate,
   removeJokeTag,
   restoreJokeVersion,
   saveJokeVersion,
   selectPunchline,
-  startAlternateEndings,
-  streamAlternateEndings,
   UnauthorizedError,
   updateJokeStatus,
   VersionConflictError,
-  type GenerationCandidateItem,
   type JokeDetail,
-  type ProposalEvent,
 } from "../api/client.ts";
 import { useJokeEditor, introFromDetail, endingFromDetail, type SaveStatus } from "./useJokeEditor.ts";
 import JokeVersionHistory from "./JokeVersionHistory.tsx";
-
-const MAX_RECONNECT_ATTEMPTS = 3;
-const RECONNECT_BACKOFF_MS: readonly number[] = [1000, 3000, 8000];
-
-function sessionStorageKey(jokeId: number): string {
-  return `bank-zartow:active-generation:${jokeId}`;
-}
+import AlternativesSection from "./AlternativesSection.tsx";
+import AiProposalsSection from "./AiProposalsSection.tsx";
+import useAiProposals from "./useAiProposals.ts";
 
 interface JokeDetailsProps {
   jokeId: number;
@@ -76,77 +63,7 @@ function joinIntroAndPunchline(intro: string, punchline: string): string {
 const CONFLICT_MESSAGE =
   "Żart został w międzyczasie zmieniony. Odśwież dane i spróbuj ponownie.";
 
-type StreamStatus = "idle" | "streaming" | "done" | "error" | "reconnecting";
-
-interface RatingState {
-  status: "saving" | "done" | "error" | "unavailable";
-  userScore?: number;
-  aiScore?: number | null;
-  rankerScore?: number | null;
-  rankerPosition?: number | null;
-  errorMessage?: string;
-}
-
-interface GenCandidateRatingState {
-  status: "saving" | "done" | "error";
-  userScore?: number;
-  errorMessage?: string;
-}
-
-type SortMode = "default" | "ranker" | "critic";
-
-function stageLabel(stageName: string): string {
-  switch (stageName) {
-    case "analyzer": return "Analiza wstępu…";
-    case "writer": return "Pisanie puent…";
-    case "critic": return "Ocena puent…";
-    case "doctor": return "Poprawianie puent…";
-    case "ranker": return "Ranking puent…";
-    default: return "Generowanie propozycji…";
-  }
-}
-
-function sseErrorToPolish(errorType: string): string {
-  switch (errorType) {
-    case "timeout":
-      return "Przekroczono czas oczekiwania na propozycje.";
-    case "limitExceeded":
-      return "Osiągnięto limit propozycji.";
-    case "proposalTooLong":
-      return "Propozycja przekracza dozwoloną długość.";
-    case "sourceFailed":
-    default:
-      return "Błąd generowania propozycji. Spróbuj ponownie.";
-  }
-}
-
-function rejectionReasonLabel(reason: string | null): string {
-  switch (reason) {
-    case "TOO_LONG": return "za długa";
-    case "DUPLICATE": return "duplikat";
-    case "PREDICTABLE_ENDING": return "przewidywalne zakończenie";
-    case "GRAMMAR_MISMATCH": return "niezgodność gramatyczna";
-    default:
-      if (reason !== null && reason.startsWith("THEME_DUPLICATE")) return "duplikat motywu";
-      return reason ?? "";
-  }
-}
-
-export function mechanismLabel(mechanism: string): string {
-  switch (mechanism) {
-    case "ABSURD": return "Absurd";
-    case "ODWROCENIE": return "Odwrócenie";
-    case "ANTYKLIMAKS": return "Antyklimaks";
-    case "GRA_SLOW": return "Gra słów";
-    case "HIPERKONKRET": return "Hiperkonkret";
-    case "CZARNY_HUMOR": return "Czarny humor";
-    default: {
-      // Format unknown enum values: NOWY_MECHANIZM -> "Nowy mechanizm"
-      const formatted = mechanism.replace(/_/g, " ").toLowerCase();
-      return formatted.charAt(0).toUpperCase() + formatted.slice(1);
-    }
-  }
-}
+export { mechanismLabel } from "./GenerationControlSection.tsx";
 
 function formatRelative(isoString: string): string {
   const diffMs = Date.now() - new Date(isoString).getTime();
@@ -211,32 +128,6 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
     }
   }, [saveStatus]);
 
-  // SSE stream state — independent of busyPunchline so proposal saves
-  // don't block the punchline-add form or the main editing area.
-  const [streamStatus, setStreamStatus] = useState<StreamStatus>("idle");
-  const [streamError, setStreamError] = useState<string | null>(null);
-  const [proposals, setProposals] = useState<ProposalEvent[]>([]);
-  const [ratings, setRatings] = useState<Map<string, RatingState>>(new Map());
-  const [currentGenerationId, setCurrentGenerationId] = useState<string | null>(null);
-  const [allCandidates, setAllCandidates] = useState<GenerationCandidateItem[] | null>(null);
-  const [fetchingAllCandidates, setFetchingAllCandidates] = useState(false);
-  const [showAllCandidates, setShowAllCandidates] = useState(false);
-  const [latestCandidates, setLatestCandidates] = useState<GenerationCandidateItem[] | null>(null);
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [reconnectAttempt, setReconnectAttempt] = useState(0);
-  const [currentStage, setCurrentStage] = useState<string | null>(null);
-  const [rankerOutcome, setRankerOutcome] = useState<string | null>(null);
-  const [sortMode, setSortMode] = useState<SortMode>("default");
-  const [genCandidateRatings, setGenCandidateRatings] = useState<Map<number, GenCandidateRatingState>>(new Map());
-  const streamAbort = useRef<AbortController | null>(null);
-  const streamEpoch = useRef(0);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  // Track whether latestCandidates have been fetched for the current jokeId.
-  const latestCandidatesFetchedRef = useRef(false);
-  // Refs for accessing current state inside callbacks that close over stale values.
-  const detailRef = useRef<JokeDetail | null>(null);
-  const proposalsRef = useRef<ProposalEvent[]>([]);
-
   // Guards every async callback below: once this view unmounts (back to the
   // list, logout, expired session), a late response must neither touch state
   // nor navigate — onBack/onSessionExpired from a dead view would yank the
@@ -246,11 +137,45 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
     mounted.current = true;
     return () => {
       mounted.current = false;
-      // Abort any in-flight stream so it doesn't call back into an unmounted view.
-      streamAbort.current?.abort();
-      clearTimer();
+      // Stream cleanup is handled by useAiProposals
     };
   }, []);
+
+  const {
+    streamStatus,
+    streamError,
+    proposals,
+    ratings,
+    currentGenerationId,
+    allCandidates,
+    fetchingAllCandidates,
+    showAllCandidates,
+    latestCandidates,
+    elapsedSeconds,
+    reconnectAttempt,
+    currentStage,
+    rankerOutcome,
+    sortMode,
+    setSortMode,
+    genCandidateRatings,
+    handleStartStream,
+    handleRetryConnect,
+    handleCancelStream,
+    handleRateProposal,
+    handleRateGenerationCandidate,
+    handleShowAllCandidates,
+    handleDismissCandidate,
+    invalidateStream,
+  } = useAiProposals(jokeId, {
+    mounted,
+    onSessionExpired,
+    editorSaveStatusRef,
+    editorVersionRef,
+    checkIsDirty,
+    flushPendingSave,
+    onConflict: () => setConflict(true),
+    detailExists: detail !== null,
+  });
 
   // Register flushPendingSave with the parent so it can call it before a tab
   // switch that would unmount this component (tab buttons live in App.tsx).
@@ -265,38 +190,6 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
     onBack();
   }
 
-  // When the viewed joke changes, stale stream events and proposals belong to
-  // the previous joke and must not appear on the new one.
-  useEffect(() => {
-    streamAbort.current?.abort();
-    streamEpoch.current++;
-    clearTimer();
-    setStreamStatus("idle");
-    setStreamError(null);
-    setProposals([]);
-    setRatings(new Map());
-    setGenCandidateRatings(new Map());
-    setCurrentGenerationId(null);
-    setAllCandidates(null);
-    setFetchingAllCandidates(false);
-    setShowAllCandidates(false);
-    setLatestCandidates(null);
-    latestCandidatesFetchedRef.current = false;
-    setCurrentStage(null);
-    setRankerOutcome(null);
-    setSortMode("default");
-
-    const savedGenId = sessionStorage.getItem(sessionStorageKey(jokeId));
-    if (savedGenId !== null) {
-      const epoch = ++streamEpoch.current;
-      setCurrentGenerationId(savedGenId);
-      setStreamStatus("reconnecting");
-      setReconnectAttempt(1);
-      void connectStream(savedGenId, epoch, 0);
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jokeId]);
-
   // Monotonic token for reads: a GET response (success or failure) is applied
   // only if no newer read and no save/delete started after it.
   const readEpoch = useRef(0);
@@ -307,109 +200,6 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
   const endingDraftRef = useRef("");
   useEffect(() => { introDraftRef.current = introDraft; }, [introDraft]);
   useEffect(() => { endingDraftRef.current = endingDraft; }, [endingDraft]);
-  useEffect(() => { detailRef.current = detail; }, [detail]);
-  useEffect(() => { proposalsRef.current = proposals; }, [proposals]);
-
-  function clearTimer() {
-    if (timerRef.current !== null) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-  }
-
-  const connectStream = useCallback(async (generationId: string, epoch: number, attempt: number): Promise<void> => {
-    const abort = new AbortController();
-    streamAbort.current = abort;
-    try {
-      await streamAlternateEndings(
-        jokeId,
-        generationId,
-        {
-          onProposal(proposal) {
-            if (!mounted.current || streamEpoch.current !== epoch) return;
-            if (proposal.resultId !== null) {
-              setProposals((prev) => {
-                if (prev.some((p) => p.resultId === proposal.resultId)) return prev;
-                return [...prev, proposal];
-              });
-            } else {
-              setProposals((prev) => [...prev, proposal]);
-            }
-          },
-          onStage(stageName) {
-            if (!mounted.current || streamEpoch.current !== epoch) return;
-            setCurrentStage(stageName);
-          },
-          onDone(outcome) {
-            if (!mounted.current || streamEpoch.current !== epoch) return;
-            setRankerOutcome(outcome);
-          },
-          onSseError(errorType) {
-            if (!mounted.current || streamEpoch.current !== epoch) return;
-            clearTimer();
-            setStreamStatus("error");
-            setStreamError(sseErrorToPolish(errorType));
-          },
-          onEnd() {
-            if (!mounted.current || streamEpoch.current !== epoch) return;
-            clearTimer();
-            sessionStorage.removeItem(sessionStorageKey(jokeId));
-            setStreamStatus("done");
-          },
-        },
-        abort.signal,
-      );
-    } catch (cause) {
-      if (!mounted.current || streamEpoch.current !== epoch) return;
-      if (cause instanceof Error && cause.name === "AbortError") {
-        clearTimer();
-        setStreamStatus("idle");
-        return;
-      }
-      if (cause instanceof UnauthorizedError) {
-        clearTimer();
-        onSessionExpired();
-        return;
-      }
-      if (cause instanceof NotFoundError) {
-        sessionStorage.removeItem(sessionStorageKey(jokeId));
-        clearTimer();
-        setStreamStatus("idle");
-        return;
-      }
-      if (attempt < MAX_RECONNECT_ATTEMPTS) {
-        setReconnectAttempt(attempt + 1);
-        setStreamStatus("reconnecting");
-        await new Promise<void>((resolve) => setTimeout(resolve, RECONNECT_BACKOFF_MS[attempt]));
-        if (!mounted.current || streamEpoch.current !== epoch) return;
-        await connectStream(generationId, epoch, attempt + 1);
-      } else {
-        sessionStorage.removeItem(sessionStorageKey(jokeId));
-        clearTimer();
-        setStreamStatus("error");
-        setStreamError("Błąd sieci. Spróbuj ponownie.");
-      }
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jokeId, onSessionExpired]);
-
-  function invalidateStream() {
-    streamEpoch.current++;
-    streamAbort.current?.abort();
-    clearTimer();
-    setStreamStatus("idle");
-    setStreamError(null);
-    setProposals([]);
-    setRatings(new Map());
-    setGenCandidateRatings(new Map());
-    setCurrentGenerationId(null);
-    setAllCandidates(null);
-    setFetchingAllCandidates(false);
-    setShowAllCandidates(false);
-    setCurrentStage(null);
-    setRankerOutcome(null);
-    setSortMode("default");
-  }
 
   const load = useCallback(async () => {
     const epoch = ++readEpoch.current;
@@ -451,265 +241,6 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
   useEffect(() => {
     void load();
   }, [load]);
-
-  useEffect(() => {
-    const handler = () => {
-      if (document.visibilityState !== "visible") return;
-      if ((streamStatus === "reconnecting" || streamStatus === "error") && currentGenerationId !== null) {
-        streamAbort.current?.abort();
-        const epoch = ++streamEpoch.current;
-        setStreamStatus("reconnecting");
-        setReconnectAttempt(1);
-        setStreamError(null);
-        void connectStream(currentGenerationId, epoch, 0);
-      }
-    };
-    document.addEventListener("visibilitychange", handler);
-    return () => document.removeEventListener("visibilitychange", handler);
-  }, [streamStatus, currentGenerationId, connectStream]);
-
-  async function handleStartStream() {
-    if (detail === null) return;
-    streamAbort.current?.abort();
-    const epoch = ++streamEpoch.current;
-
-    // Disable the button immediately — prevents double-click before any await.
-    // We use "streaming" so the button disappears; it reverts to "idle" on failure.
-    clearTimer();
-    setStreamStatus("streaming");
-    setStreamError(null);
-    setProposals([]);
-    setRatings(new Map());
-    setGenCandidateRatings(new Map());
-    setCurrentGenerationId(null);
-    setAllCandidates(null);
-    setFetchingAllCandidates(false);
-    setShowAllCandidates(false);
-    setCurrentStage(null);
-    setRankerOutcome(null);
-    setSortMode("default");
-    // Note: elapsed timer is started only after flush succeeds, not here.
-
-    // If the last save already ended in conflict or error, block AI start: the
-    // user must refresh first (the conflict banner is already visible).
-    if (editorSaveStatusRef.current === "conflict" || editorSaveStatusRef.current === "error") {
-      setStreamStatus("idle");
-      return;
-    }
-
-    // Flush any pending or in-flight save before calling the AI endpoint, so
-    // the generation always works on content that is actually on the server.
-    if (checkIsDirty() || editorSaveStatusRef.current === "saving") {
-      await flushPendingSave();
-      if (!mounted.current || streamEpoch.current !== epoch) return;
-      // TypeScript narrows the type before this await; re-read to defeat stale narrowing.
-      const postFlushStatus = editorSaveStatusRef.current as SaveStatus;
-      if (postFlushStatus === "conflict" || postFlushStatus === "error") {
-        setStreamStatus("idle");
-        return;
-      }
-    }
-
-    // Start the elapsed timer only now — after flush, before the network call.
-    setElapsedSeconds(0);
-    timerRef.current = setInterval(() => {
-      setElapsedSeconds((s) => s + 1);
-    }, 1000);
-
-    let generationId: string;
-    try {
-      generationId = await startAlternateEndings(jokeId, editorVersionRef.current);
-    } catch (cause) {
-      if (!mounted.current || streamEpoch.current !== epoch) return;
-      if (cause instanceof Error && cause.name === "AbortError") {
-        clearTimer();
-        setStreamStatus("idle");
-        return;
-      }
-      if (cause instanceof UnauthorizedError) {
-        clearTimer();
-        onSessionExpired();
-        return;
-      }
-      if (cause instanceof VersionConflictError) {
-        // Backend detected a concurrent edit between our flush and this call.
-        // Show the conflict banner so the user knows to refresh.
-        clearTimer();
-        setStreamStatus("idle");
-        setConflict(true);
-        return;
-      }
-      clearTimer();
-      setStreamStatus("error");
-      setStreamError("Błąd sieci. Spróbuj ponownie.");
-      return;
-    }
-
-    if (!mounted.current || streamEpoch.current !== epoch) return;
-    setCurrentGenerationId(generationId);
-    sessionStorage.setItem(sessionStorageKey(jokeId), generationId);
-    await connectStream(generationId, epoch, 0);
-  }
-
-  function handleRetryConnect() {
-    if (currentGenerationId === null) return;
-    streamAbort.current?.abort();
-    const epoch = ++streamEpoch.current;
-    setStreamStatus("reconnecting");
-    setReconnectAttempt(1);
-    setStreamError(null);
-    void connectStream(currentGenerationId, epoch, 0);
-  }
-
-  function handleCancelStream() {
-    // Increment epoch first so any in-flight callbacks from the cancelled
-    // generation are ignored even before the AbortError fires asynchronously.
-    streamEpoch.current++;
-    streamAbort.current?.abort();
-    clearTimer();
-    sessionStorage.removeItem(sessionStorageKey(jokeId));
-    setStreamStatus("idle");
-  }
-
-  async function handleRateProposal(proposal: ProposalEvent, score: number) {
-    if (proposal.candidateId === null || proposal.resultId === null) return;
-    const { candidateId, resultId } = proposal;
-
-    if (ratings.get(resultId)?.status === "saving") return;
-
-    const capturedEpoch = streamEpoch.current;
-
-    setRatings((prev) => new Map(prev).set(resultId, { status: "saving" }));
-
-    try {
-      const result = await rateCandidate(jokeId, candidateId, resultId, score);
-      if (!mounted.current || streamEpoch.current !== capturedEpoch) return;
-      setRatings((prev) =>
-        new Map(prev).set(resultId, {
-          status: "done",
-          userScore: result.userScore,
-          aiScore: result.aiScore,
-          rankerScore: result.rankerScore,
-          rankerPosition: result.rankerPosition,
-        }),
-      );
-    } catch (cause) {
-      if (!mounted.current || streamEpoch.current !== capturedEpoch) return;
-      if (cause instanceof UnauthorizedError) {
-        onSessionExpired();
-        return;
-      }
-      if (cause instanceof NotFoundError) {
-        setRatings((prev) => new Map(prev).set(resultId, { status: "unavailable" }));
-        return;
-      }
-      const message =
-        cause instanceof TypeError
-          ? "Błąd sieci. Spróbuj ponownie."
-          : cause instanceof Error
-            ? cause.message
-            : "Błąd sieci. Spróbuj ponownie.";
-      setRatings((prev) => new Map(prev).set(resultId, { status: "error", errorMessage: message }));
-    }
-  }
-
-  async function handleRateGenerationCandidate(candidateId: number, score: number) {
-    const capturedEpoch = streamEpoch.current;
-    setGenCandidateRatings((prev) => new Map(prev).set(candidateId, { status: "saving" }));
-    try {
-      const result = await rateGenerationCandidate(jokeId, candidateId, score);
-      if (!mounted.current || streamEpoch.current !== capturedEpoch) return;
-      setGenCandidateRatings((prev) =>
-        new Map(prev).set(candidateId, { status: "done", userScore: result.userScore }),
-      );
-    } catch (cause) {
-      if (!mounted.current || streamEpoch.current !== capturedEpoch) return;
-      if (cause instanceof UnauthorizedError) {
-        onSessionExpired();
-        return;
-      }
-      const message =
-        cause instanceof TypeError
-          ? "Błąd sieci. Spróbuj ponownie."
-          : cause instanceof Error
-            ? cause.message
-            : "Błąd sieci. Spróbuj ponownie.";
-      setGenCandidateRatings((prev) =>
-        new Map(prev).set(candidateId, { status: "error", errorMessage: message }),
-      );
-    }
-  }
-
-  async function handleShowAllCandidates() {
-    if (currentGenerationId === null) return;
-    if (allCandidates !== null) {
-      setShowAllCandidates((prev) => !prev);
-      return;
-    }
-    setFetchingAllCandidates(true);
-    try {
-      const candidates = await fetchAllCandidates(jokeId, currentGenerationId);
-      if (!mounted.current) return;
-      setAllCandidates(candidates);
-      // Initialize ratings from pre-existing userScore values loaded from DB
-      const initialRatings = new Map<number, GenCandidateRatingState>();
-      for (const c of candidates) {
-        if (c.userScore !== null) {
-          initialRatings.set(c.id, { status: "done", userScore: c.userScore });
-        }
-      }
-      setGenCandidateRatings(initialRatings);
-      setShowAllCandidates(true);
-    } catch (cause) {
-      if (!mounted.current) return;
-      if (cause instanceof UnauthorizedError) {
-        onSessionExpired();
-      }
-    } finally {
-      if (mounted.current) {
-        setFetchingAllCandidates(false);
-      }
-    }
-  }
-
-  // Fetch latest candidates once per mount/jokeId, if no active stream is running.
-  useEffect(() => {
-    if (detail === null || latestCandidatesFetchedRef.current) return;
-    if (streamStatus === "streaming" || streamStatus === "reconnecting") return;
-    latestCandidatesFetchedRef.current = true;
-    void (async () => {
-      try {
-        const candidates = await fetchLatestCandidates(jokeId);
-        if (!mounted.current) return;
-        setLatestCandidates(candidates);
-        if (candidates.length > 0) {
-          const initRatings = new Map<number, GenCandidateRatingState>();
-          for (const c of candidates) {
-            if (c.userScore !== null) {
-              initRatings.set(c.id, { status: "done", userScore: c.userScore });
-            }
-          }
-          setGenCandidateRatings(initRatings);
-        }
-      } catch (cause) {
-        if (!mounted.current) return;
-        if (cause instanceof UnauthorizedError) onSessionExpired();
-        setLatestCandidates([]);
-      }
-    })();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detail, streamStatus]);
-
-  async function handleDismissCandidate(candidateId: number) {
-    // Optimistic: remove from view immediately.
-    setLatestCandidates((prev) => prev === null ? null : prev.filter((c) => c.id !== candidateId));
-    try {
-      await dismissCandidate(jokeId, candidateId);
-    } catch (cause) {
-      if (!mounted.current) return;
-      if (cause instanceof UnauthorizedError) onSessionExpired();
-    }
-  }
 
   function handleModifyError(cause: unknown) {
     if (cause instanceof UnauthorizedError) {
@@ -1389,459 +920,46 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
       )}
 
       {/* Punchlines */}
-      <section className="punchline-list" aria-label="Puenty alternatywne">
-        <div className="section-header">
-          <h2 className="section-h2">Puenty alternatywne</h2>
-          {detail.punchlines.length > 0 && (
-            <span className="section-count">{detail.punchlines.length}</span>
-          )}
-        </div>
+      <AlternativesSection
+        punchlines={detail.punchlines}
+        anyBusy={anyBusy}
+        busyPunchline={busyPunchline}
+        deletingPunchlineId={deletingPunchlineId}
+        punchlineDraft={punchlineDraft}
+        setPunchlineDraft={setPunchlineDraft}
+        onSelectPunchline={handleSelectPunchline}
+        onDeletePunchline={handleDeletePunchline}
+        onAddPunchline={handleAddPunchline}
+      />
 
-        {detail.punchlines.length === 0 && (
-          <div className="punchline-empty">Brak alternatywnych puent.</div>
-        )}
-
-        {detail.punchlines.length > 0 && (
-          <ul className="punchline-items">
-            {detail.punchlines.map((p) => (
-              <li
-                key={p.id}
-                className={`punchline-item${p.selected ? " punchline-item--selected" : ""}`}
-              >
-                <span className="punchline-content">{p.content}</span>
-                {p.selected && <span className="punchline-badge">Wybrana</span>}
-                {!p.selected && (
-                  <button
-                    type="button"
-                    className="punchline-select-btn"
-                    onClick={() => void handleSelectPunchline(p.id)}
-                    disabled={anyBusy}
-                  >
-                    {busyPunchline === p.id ? "Wybieranie…" : "Ustaw jako wybraną"}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="punchline-delete-btn"
-                  aria-label="Usuń puentę"
-                  onClick={() => void handleDeletePunchline(p.id)}
-                  disabled={anyBusy}
-                >
-                  {deletingPunchlineId === p.id
-                    ? "…"
-                    : <Trash2 size={16} aria-hidden="true" />}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        <form onSubmit={handleAddPunchline} aria-label="Nowa puenta">
-          <div className="punchline-add-row">
-            <label htmlFor="punchline-new-content" className="sr-only">
-              Nowa puenta
-            </label>
-            <textarea
-              id="punchline-new-content"
-              className="punchline-add-input"
-              value={punchlineDraft}
-              rows={2}
-              onChange={(event) => setPunchlineDraft(event.target.value)}
-              disabled={anyBusy}
-              placeholder="Nowa puenta…"
-            />
-            <button
-              type="submit"
-              className="punchline-add-btn"
-              disabled={anyBusy}
-            >
-              {busyPunchline === "adding" ? "Dodawanie…" : "Dodaj puentę"}
-            </button>
-          </div>
-        </form>
-      </section>
-
-      {/* AI proposals */}
-      <section className="ai-proposals" aria-label="Propozycje puent AI">
-        <div className="ai-header">
-          <Sparkles size={20} aria-hidden="true" />
-          <h2 className="ai-title">Propozycje AI</h2>
-        </div>
-
-        {endingDraft === "" && (
-          <p className="ai-nudge">
-            Wskazówka: wpisz oryginalną puentę, aby AI lepiej dostosowało propozycje.
-          </p>
-        )}
-
-        {streamStatus !== "streaming" && streamStatus !== "reconnecting" && (
-          currentGenerationId !== null && streamStatus === "error" ? (
-            <button
-              type="button"
-              className="ai-start-btn"
-              onClick={handleRetryConnect}
-            >
-              Spróbuj ponownie
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="ai-start-btn"
-              onClick={() => void handleStartStream()}
-            >
-              <Sparkles size={16} aria-hidden="true" />
-              Zaproponuj puenty
-            </button>
-          )
-        )}
-        {(streamStatus === "streaming" || streamStatus === "reconnecting") && (
-          <button type="button" className="ai-cancel-btn" onClick={handleCancelStream}>
-            Anuluj
-          </button>
-        )}
-
-        {streamStatus === "streaming" && proposals.length === 0 && (
-          <div className="ai-loading-row">
-            <span className="ai-spinner" aria-hidden="true" />
-            <p className="ai-loading">
-              <span aria-live="polite">
-                {currentStage !== null ? stageLabel(currentStage) : "Generowanie propozycji…"}
-              </span>
-              <span aria-hidden="true"> ({elapsedSeconds}s)</span>
-            </p>
-          </div>
-        )}
-
-        {streamStatus === "reconnecting" && (
-          <div className="ai-loading-row">
-            <span className="ai-spinner" aria-hidden="true" />
-            <p className="ai-loading">
-              <span aria-live="polite">
-                Wznawianie połączenia… (próba {reconnectAttempt}/{MAX_RECONNECT_ATTEMPTS})
-              </span>
-            </p>
-          </div>
-        )}
-
-        {streamError !== null && (
-          <p className="ai-error" role="alert">
-            {streamError}
-          </p>
-        )}
-
-        {proposals.length > 0 && (rankerOutcome === "FALLBACK_ERROR" || rankerOutcome === "FALLBACK_EMPTY") && (
-          <p className="ranker-fallback-info" role="status">
-            Ranker nie zadziałał — kolejność pochodzi z ocen Critica.
-          </p>
-        )}
-
-        {proposals.length > 0 && (
-          <ol className="proposal-list">
-            {proposals.map((proposal, idx) => {
-              const key = proposal.resultId !== null ? proposal.resultId : `no-id-${idx}`;
-              const hasIds = proposal.candidateId !== null && proposal.resultId !== null;
-              const ratingState = proposal.resultId !== null ? ratings.get(proposal.resultId) : undefined;
-              return (
-                <li key={key} className="proposal-item">
-                  <p className="proposal-text">{proposal.text}</p>
-                  <div className="proposal-rating">
-                    {!hasIds || ratingState?.status === "unavailable" ? (
-                      <span className="proposal-rating-unavailable">Ocena niedostępna</span>
-                    ) : ratingState?.status === "done" ? (
-                      <>
-                        <span className="proposal-rating-score">
-                          Twoja ocena {ratingState.userScore}/5
-                        </span>
-                        {ratingState.aiScore != null ? (
-                          <span className="proposal-rating-ai">
-                            Critic {(ratingState.aiScore as number).toLocaleString("pl-PL")}/10
-                          </span>
-                        ) : (
-                          <span className="proposal-rating-ai">Brak oceny AI</span>
-                        )}
-                        {ratingState.rankerScore != null && (
-                          <span className="proposal-rating-ranker">
-                            Ranker {ratingState.rankerScore}/100{ratingState.rankerPosition != null ? ` · miejsce ${ratingState.rankerPosition}` : ""}
-                          </span>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        {ratingState?.status === "error" && ratingState.errorMessage && (
-                          <p className="proposal-rating-error" role="alert">
-                            {ratingState.errorMessage}
-                          </p>
-                        )}
-                        <div role="group" aria-label="Ocena puenty">
-                          {[1, 2, 3, 4, 5].map((n) => (
-                            <button
-                              key={n}
-                              type="button"
-                              className="proposal-rating-btn"
-                              aria-label={`Oceń na ${n} z 5`}
-                              onClick={() => void handleRateProposal(proposal, n)}
-                              disabled={ratingState?.status === "saving"}
-                            >
-                              {n}
-                            </button>
-                          ))}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
-        )}
-
-        {streamStatus === "idle" && proposals.length === 0 && latestCandidates !== null && latestCandidates.length > 0 && (
-          <ul className="all-candidates-list">
-            {latestCandidates.map((c) => {
-              const genRating = genCandidateRatings.get(c.id);
-              return (
-                <li key={c.id} className="all-candidates-item">
-                  <span className="all-candidates-text">{c.text}</span>
-                  <div className="all-candidates-badges">
-                    <span className="all-candidates-mechanism">{mechanismLabel(c.mechanism)}</span>
-                    {c.status === "ACCEPTED" ? (
-                      <>
-                        <span className="all-candidates-accepted">Zaakceptowana</span>
-                        {c.aiScore !== null ? (
-                          <span className="all-candidates-ai-score">Ocena AI: {c.aiScore.toLocaleString('pl-PL')}/10</span>
-                        ) : (
-                          <span className="all-candidates-ai-score-missing">Brak oceny AI</span>
-                        )}
-                        {c.rankerScore !== null ? (
-                          <span className="all-candidates-ranker-score">
-                            Ranker: {c.rankerScore}/100{c.rankerPosition !== null ? ` · miejsce ${c.rankerPosition}` : ""}
-                          </span>
-                        ) : (
-                          <span className="all-candidates-ranker-score-missing">Brak oceny rankera</span>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        <span className="all-candidates-status-rejected">Odrzucona</span>
-                        <span className="all-candidates-reason">{rejectionReasonLabel(c.rejectionReason)}</span>
-                        {c.aiScore !== null && (
-                          <span className="all-candidates-ai-score">Ocena AI: {c.aiScore.toLocaleString('pl-PL')}/10</span>
-                        )}
-                        {c.rankerScore !== null && (
-                          <span className="all-candidates-ranker-score">
-                            Ranker: {c.rankerScore}/100{c.rankerPosition !== null ? ` · miejsce ${c.rankerPosition}` : ""}
-                          </span>
-                        )}
-                      </>
-                    )}
-                  </div>
-                  <div className="all-candidates-rating">
-                    {genRating?.status === "done" ? (
-                      <span className="all-candidates-rating-score">
-                        Twoja ocena {genRating.userScore}/5
-                      </span>
-                    ) : (
-                      <>
-                        {genRating?.status === "error" && genRating.errorMessage && (
-                          <p className="all-candidates-rating-error" role="alert">
-                            {genRating.errorMessage}
-                          </p>
-                        )}
-                        <div role="group" aria-label="Ocena puenty">
-                          {[1, 2, 3, 4, 5].map((n) => (
-                            <button
-                              key={n}
-                              type="button"
-                              className="all-candidates-rating-btn"
-                              aria-label={`Oceń na ${n} z 5`}
-                              onClick={() => void handleRateGenerationCandidate(c.id, n)}
-                              disabled={genRating?.status === "saving"}
-                            >
-                              {n}
-                            </button>
-                          ))}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    className="all-candidates-dismiss-btn"
-                    aria-label="Usuń propozycję"
-                    onClick={() => void handleDismissCandidate(c.id)}
-                  >
-                    Usuń
-                  </button>
-                  <button
-                    type="button"
-                    className="all-candidates-promote-btn"
-                    onClick={() => void handlePromoteCandidate(c.id, c.text)}
-                    disabled={busyCandidate !== null}
-                  >
-                    {busyCandidate === c.id ? "Ustawianie…" : "Ustaw jako główną puentę"}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-
-        {streamStatus === "done" && currentGenerationId !== null && (
-          <div className="all-candidates">
-            <button
-              type="button"
-              className="all-candidates-btn"
-              onClick={() => void handleShowAllCandidates()}
-              disabled={fetchingAllCandidates}
-            >
-              {fetchingAllCandidates
-                ? "Pobieranie…"
-                : showAllCandidates && allCandidates !== null
-                  ? `Ukryj wszystkie puenty${allCandidates.length > 0 ? ` (${allCandidates.length})` : ""}`
-                  : allCandidates !== null && allCandidates.length > 0
-                    ? `Pokaż wszystkie puenty (${allCandidates.length})`
-                    : "Pokaż wszystkie puenty"}
-            </button>
-
-            {showAllCandidates && allCandidates !== null && (
-              allCandidates.length === 0 ? (
-                <p className="all-candidates-empty">Brak dodatkowych danych (tryb classic)</p>
-              ) : (
-                <>
-                  {rankerOutcome === "APPLIED" && (
-                    <div className="all-candidates-sort" role="group" aria-label="Sortowanie listy">
-                      <button
-                        type="button"
-                        className={`all-candidates-sort-btn${sortMode === "default" ? " all-candidates-sort-btn--active" : ""}`}
-                        onClick={() => setSortMode("default")}
-                      >
-                        Domyślne
-                      </button>
-                      <button
-                        type="button"
-                        className={`all-candidates-sort-btn${sortMode === "ranker" ? " all-candidates-sort-btn--active" : ""}`}
-                        onClick={() => setSortMode("ranker")}
-                      >
-                        Ranker
-                      </button>
-                      <button
-                        type="button"
-                        className={`all-candidates-sort-btn${sortMode === "critic" ? " all-candidates-sort-btn--active" : ""}`}
-                        onClick={() => setSortMode("critic")}
-                      >
-                        Critic
-                      </button>
-                    </div>
-                  )}
-                  <ul className="all-candidates-list">
-                    {[...allCandidates].sort((a, b) => {
-                      if (sortMode === "ranker") {
-                        const aPos = a.rankerPosition ?? null;
-                        const bPos = b.rankerPosition ?? null;
-                        const aScore = a.rankerScore ?? null;
-                        const bScore = b.rankerScore ?? null;
-                        if (aPos !== null && bPos !== null) return aPos - bPos;
-                        if (aPos !== null) return -1;
-                        if (bPos !== null) return 1;
-                        if (aScore !== null && bScore !== null) return bScore - aScore;
-                        if (aScore !== null) return -1;
-                        if (bScore !== null) return 1;
-                        return 0;
-                      }
-                      if (sortMode === "critic") {
-                        const aScore = a.aiScore ?? null;
-                        const bScore = b.aiScore ?? null;
-                        if (aScore !== null && bScore !== null) return bScore - aScore;
-                        if (aScore !== null) return -1;
-                        if (bScore !== null) return 1;
-                        return 0;
-                      }
-                      return 0;
-                    }).map((c) => {
-                      const genRating = genCandidateRatings.get(c.id);
-                      return (
-                        <li key={c.id} className="all-candidates-item">
-                          <span className="all-candidates-text">{c.text}</span>
-                          <div className="all-candidates-badges">
-                            <span className="all-candidates-mechanism">{mechanismLabel(c.mechanism)}</span>
-                            {c.status === "ACCEPTED" ? (
-                              <>
-                                <span className="all-candidates-accepted">Zaakceptowana</span>
-                                {c.aiScore !== null ? (
-                                  <span className="all-candidates-ai-score">Ocena AI: {c.aiScore.toLocaleString('pl-PL')}/10</span>
-                                ) : (
-                                  <span className="all-candidates-ai-score-missing">Brak oceny AI</span>
-                                )}
-                                {c.rankerScore !== null ? (
-                                  <span className="all-candidates-ranker-score">
-                                    Ranker: {c.rankerScore}/100{c.rankerPosition !== null ? ` · miejsce ${c.rankerPosition}` : ""}
-                                  </span>
-                                ) : (
-                                  <span className="all-candidates-ranker-score-missing">Brak oceny rankera</span>
-                                )}
-                              </>
-                            ) : (
-                              <>
-                                <span className="all-candidates-status-rejected">Odrzucona</span>
-                                <span className="all-candidates-reason">{rejectionReasonLabel(c.rejectionReason)}</span>
-                                {c.aiScore !== null && (
-                                  <span className="all-candidates-ai-score">Ocena AI: {c.aiScore.toLocaleString('pl-PL')}/10</span>
-                                )}
-                                {c.rankerScore !== null && (
-                                  <span className="all-candidates-ranker-score">
-                                    Ranker: {c.rankerScore}/100{c.rankerPosition !== null ? ` · miejsce ${c.rankerPosition}` : ""}
-                                  </span>
-                                )}
-                              </>
-                            )}
-                          </div>
-                          <div className="all-candidates-rating">
-                            {genRating?.status === "done" ? (
-                              <span className="all-candidates-rating-score">
-                                Twoja ocena {genRating.userScore}/5
-                              </span>
-                            ) : (
-                              <>
-                                {genRating?.status === "error" && genRating.errorMessage && (
-                                  <p className="all-candidates-rating-error" role="alert">
-                                    {genRating.errorMessage}
-                                  </p>
-                                )}
-                                <div role="group" aria-label="Ocena puenty">
-                                  {[1, 2, 3, 4, 5].map((n) => (
-                                    <button
-                                      key={n}
-                                      type="button"
-                                      className="all-candidates-rating-btn"
-                                      aria-label={`Oceń na ${n} z 5`}
-                                      onClick={() => void handleRateGenerationCandidate(c.id, n)}
-                                      disabled={genRating?.status === "saving"}
-                                    >
-                                      {n}
-                                    </button>
-                                  ))}
-                                </div>
-                              </>
-                            )}
-                          </div>
-                          <button
-                            type="button"
-                            className="all-candidates-promote-btn"
-                            onClick={() => void handlePromoteCandidate(c.id, c.text)}
-                            disabled={busyCandidate !== null}
-                          >
-                            {busyCandidate === c.id ? "Ustawianie…" : "Ustaw jako główną puentę"}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </>
-              )
-            )}
-          </div>
-        )}
-      </section>
+      <AiProposalsSection
+        endingDraft={endingDraft}
+        streamStatus={streamStatus}
+        streamError={streamError}
+        currentGenerationId={currentGenerationId}
+        proposals={proposals}
+        currentStage={currentStage}
+        elapsedSeconds={elapsedSeconds}
+        reconnectAttempt={reconnectAttempt}
+        rankerOutcome={rankerOutcome}
+        sortMode={sortMode}
+        setSortMode={setSortMode}
+        allCandidates={allCandidates}
+        fetchingAllCandidates={fetchingAllCandidates}
+        showAllCandidates={showAllCandidates}
+        latestCandidates={latestCandidates}
+        ratings={ratings}
+        genCandidateRatings={genCandidateRatings}
+        busyCandidate={busyCandidate}
+        onStartStream={handleStartStream}
+        onRetryConnect={handleRetryConnect}
+        onCancelStream={handleCancelStream}
+        onShowAllCandidates={handleShowAllCandidates}
+        onRateProposal={handleRateProposal}
+        onDismissCandidate={handleDismissCandidate}
+        onPromoteCandidate={handlePromoteCandidate}
+        onRateGenerationCandidate={handleRateGenerationCandidate}
+      />
 
       {/* Version history */}
       <JokeVersionHistory
