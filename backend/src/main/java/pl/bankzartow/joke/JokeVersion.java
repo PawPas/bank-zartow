@@ -15,7 +15,7 @@ import java.time.Instant;
  */
 @Entity
 @Table(name = "joke_version")
-class JokeVersion {
+public class JokeVersion {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

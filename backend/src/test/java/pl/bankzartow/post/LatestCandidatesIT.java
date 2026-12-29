@@ -80,7 +80,7 @@ class LatestCandidatesIT {
 
     private String createCompletedJob(long jokeId, String owner, Instant startedAt) {
         String genId = UUID.randomUUID().toString();
-        generationJobService.startOrFindRunning(genId, jokeId, owner, "hash-" + genId, startedAt);
+        generationJobService.startOrFindRunning(genId, jokeId, owner, "hash-" + genId, startedAt, null);
         generationJobService.markCompleted(genId, startedAt.plusSeconds(5));
         return genId;
     }

@@ -863,6 +863,30 @@ export async function restoreJokeVersion(
   return (await response.json()) as JokeDetail;
 }
 
+/**
+ * Saves a manual snapshot of the joke's current state, regardless of the
+ * edit-session window. Returns the saved version summary.
+ * `jokeVersion` is the optimistic-lock version the UI last saw.
+ */
+export async function saveJokeVersion(
+  jokeId: number,
+  jokeVersion: number,
+): Promise<JokeVersionSummary> {
+  const response = await fetch(`${baseUrl}/api/jokes/${jokeId}/versions/save`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...csrfHeaders(),
+    },
+    body: JSON.stringify({ version: jokeVersion }),
+  });
+  if (!response.ok) {
+    throwForJokeStatus(response.status);
+  }
+  return (await response.json()) as JokeVersionSummary;
+}
+
 /** A single entry from the full candidate pool for a generation. */
 export interface GenerationCandidateItem {
   id: number;

@@ -231,7 +231,7 @@ class GenerationJobIT {
         Joke joke = jokeRepository.save(new Joke("Żart restartu", Instant.now()));
         generationJobService.startOrFindRunning(
                 testGenerationId, joke.getId(), "test@example.com",
-                "hash-restart-test", Instant.now().minusSeconds(60));
+                "hash-restart-test", Instant.now().minusSeconds(60), null);
 
         GenerationJob before = generationJobRepository.findById(testGenerationId).orElseThrow();
         assertThat(before.getStatus()).isEqualTo(GenerationJobStatus.RUNNING);

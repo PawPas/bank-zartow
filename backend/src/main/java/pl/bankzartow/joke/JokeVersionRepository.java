@@ -19,4 +19,8 @@ public interface JokeVersionRepository extends JpaRepository<JokeVersion, Long> 
     /** Returns the id of the most recently created version snapshot for a joke, or empty if none. */
     @Query("SELECT MAX(v.id) FROM JokeVersion v WHERE v.jokeId = :jokeId")
     Optional<Long> findMaxIdByJokeId(@Param("jokeId") long jokeId);
+
+    /** Returns the createdAt of the most recent version snapshot for a joke, or empty if none. */
+    @Query("SELECT MAX(v.createdAt) FROM JokeVersion v WHERE v.jokeId = :jokeId")
+    Optional<java.time.Instant> findMostRecentCreatedAt(@Param("jokeId") long jokeId);
 }
