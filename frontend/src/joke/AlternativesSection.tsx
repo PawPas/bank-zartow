@@ -2,6 +2,13 @@ import { type FormEvent } from "react";
 import { Trash2 } from "lucide-react";
 import { type PunchlineInfo } from "../api/client.ts";
 
+function originLabel(origin: string): string | null {
+  if (origin === "USER") return "Ręcznie";
+  if (origin === "AI") return "AI";
+  if (origin === "AI_EDITED") return "AI (edytowane)";
+  return null;
+}
+
 interface AlternativesSectionProps {
   punchlines: PunchlineInfo[];
   anyBusy: boolean;
@@ -47,6 +54,9 @@ export default function AlternativesSection({
             >
               <span className="punchline-content">{p.content}</span>
               {p.selected && <span className="punchline-badge">Wybrana</span>}
+              {originLabel(p.origin) !== null && (
+                <span className="punchline-origin-badge">{originLabel(p.origin)}</span>
+              )}
               {!p.selected && (
                 <button
                   type="button"

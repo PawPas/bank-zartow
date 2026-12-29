@@ -142,4 +142,57 @@ describe("AlternativesSection", () => {
     expect(screen.getByText("Ustaw jako wybraną")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Usuń puentę" })).toBeDisabled();
   });
+
+  const baseAlternativesProps = {
+    anyBusy: false,
+    busyPunchline: null,
+    deletingPunchlineId: null,
+    punchlineDraft: "",
+    setPunchlineDraft: vi.fn(),
+    onSelectPunchline: vi.fn(),
+    onDeletePunchline: vi.fn(),
+    onAddPunchline: vi.fn(),
+  };
+
+  it("wyświetla etykietę 'Ręcznie' dla origin USER", () => {
+    render(
+      <AlternativesSection
+        {...baseAlternativesProps}
+        punchlines={[makePunchline({ origin: "USER" })]}
+      />,
+    );
+    expect(screen.getByText("Ręcznie")).toBeInTheDocument();
+  });
+
+  it("wyświetla etykietę 'AI' dla origin AI", () => {
+    render(
+      <AlternativesSection
+        {...baseAlternativesProps}
+        punchlines={[makePunchline({ origin: "AI" })]}
+      />,
+    );
+    expect(screen.getByText("AI")).toBeInTheDocument();
+  });
+
+  it("wyświetla etykietę 'AI (edytowane)' dla origin AI_EDITED", () => {
+    render(
+      <AlternativesSection
+        {...baseAlternativesProps}
+        punchlines={[makePunchline({ origin: "AI_EDITED" })]}
+      />,
+    );
+    expect(screen.getByText("AI (edytowane)")).toBeInTheDocument();
+  });
+
+  it("nie wyświetla etykiety pochodzenia dla origin UNKNOWN", () => {
+    render(
+      <AlternativesSection
+        {...baseAlternativesProps}
+        punchlines={[makePunchline({ origin: "UNKNOWN" })]}
+      />,
+    );
+    expect(screen.queryByText("Ręcznie")).toBeNull();
+    expect(screen.queryByText("AI (edytowane)")).toBeNull();
+    expect(screen.queryByText("AI")).toBeNull();
+  });
 });

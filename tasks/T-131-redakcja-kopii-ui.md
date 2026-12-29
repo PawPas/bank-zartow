@@ -2,7 +2,7 @@
 id: T-131
 epic: "Etap 2: Warsztat autora (Faza 2)"
 title: "Redakcja kopii propozycji (UI)"
-status: todo
+status: done
 depends_on: [T-129, T-130]
 manual_review: true
 ---

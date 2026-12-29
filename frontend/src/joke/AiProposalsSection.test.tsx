@@ -65,4 +65,53 @@ describe("AiProposalsSection", () => {
     fireEvent.click(screen.getByText("Zaproponuj puenty"));
     expect(onStart).toHaveBeenCalledOnce();
   });
+
+  it("otwiera pole edycji z wstępnie wypełnioną treścią propozycji", () => {
+    const proposals = [
+      { text: "Oryginalna puenta", candidateId: 5, resultId: "r1", mechanism: "ABSURD" },
+    ];
+    render(<AiProposalsSection {...baseProps} streamStatus="done" proposals={proposals as any} />);
+    fireEvent.click(screen.getByText("Edytuj i zapisz"));
+    expect(screen.getByRole("textbox")).toHaveValue("Oryginalna puenta");
+  });
+
+  it("zapis po edycji wywołuje onPromoteCandidate z poprawnym id i zmienioną treścią", () => {
+    const onPromote = vi.fn();
+    const proposals = [
+      { text: "Oryginalna puenta", candidateId: 5, resultId: "r1", mechanism: "ABSURD" },
+    ];
+    render(
+      <AiProposalsSection
+        {...baseProps}
+        streamStatus="done"
+        proposals={proposals as any}
+        onPromoteCandidate={onPromote}
+      />,
+    );
+    fireEvent.click(screen.getByText("Edytuj i zapisz"));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Zmieniona puenta" } });
+    fireEvent.click(screen.getByText("Zapisz"));
+    expect(onPromote).toHaveBeenCalledOnce();
+    expect(onPromote).toHaveBeenCalledWith(5, "Zmieniona puenta");
+  });
+
+  it("anulowanie nie wywołuje onPromoteCandidate i propozycja w liście pozostaje niezmieniona", () => {
+    const onPromote = vi.fn();
+    const proposals = [
+      { text: "Oryginalna puenta", candidateId: 5, resultId: "r1", mechanism: "ABSURD" },
+    ];
+    render(
+      <AiProposalsSection
+        {...baseProps}
+        streamStatus="done"
+        proposals={proposals as any}
+        onPromoteCandidate={onPromote}
+      />,
+    );
+    fireEvent.click(screen.getByText("Edytuj i zapisz"));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Zmieniona puenta" } });
+    fireEvent.click(screen.getByText("Anuluj"));
+    expect(onPromote).not.toHaveBeenCalled();
+    expect(screen.getByText("Oryginalna puenta")).toBeInTheDocument();
+  });
 });
