@@ -113,7 +113,7 @@ class CandidateRatingIT {
         Joke joke = jokeRepository.save(new Joke("Żart " + UUID.randomUUID(), Instant.now()));
         String genId = UUID.randomUUID().toString();
         generationJobService.startOrFindRunning(genId, joke.getId(), owner,
-                "hash" + UUID.randomUUID(), Instant.now());
+                "hash" + UUID.randomUUID(), Instant.now(), null);
         JokeCandidate candidate = candidateWriteService.saveOrFind(
                 owner, joke.getId(), intro, punchline, genId, "mock", "v1");
         GenerationResult result = generationResultService.save(

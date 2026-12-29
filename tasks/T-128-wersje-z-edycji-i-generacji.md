@@ -2,7 +2,7 @@
 id: T-128
 epic: "Etap 2: Warsztat autora (Faza 2)"
 title: "Wersje z edycji i generacji"
-status: todo
+status: done
 depends_on: [T-124]
 manual_review: true
 ---

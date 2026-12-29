@@ -163,6 +163,39 @@ describe("JokeVersionHistory", () => {
     expect(await screen.findByText("Przed przywróceniem")).toBeInTheDocument();
   });
 
+  it("maps BEFORE_EDIT_SESSION reason to Polish label", async () => {
+    fetchJokeVersionsMock.mockResolvedValue(
+      versionPage([version({ reason: "BEFORE_EDIT_SESSION" })]),
+    );
+
+    renderHistory();
+    fireEvent.click(screen.getByRole("button", { name: "Historia wersji" }));
+
+    expect(await screen.findByText("Przed sesją edycji")).toBeInTheDocument();
+  });
+
+  it("maps MANUAL_SAVE reason to Polish label", async () => {
+    fetchJokeVersionsMock.mockResolvedValue(
+      versionPage([version({ reason: "MANUAL_SAVE" })]),
+    );
+
+    renderHistory();
+    fireEvent.click(screen.getByRole("button", { name: "Historia wersji" }));
+
+    expect(await screen.findByText("Zapisano ręcznie")).toBeInTheDocument();
+  });
+
+  it("maps BEFORE_GENERATION reason to Polish label", async () => {
+    fetchJokeVersionsMock.mockResolvedValue(
+      versionPage([version({ reason: "BEFORE_GENERATION" })]),
+    );
+
+    renderHistory();
+    fireEvent.click(screen.getByRole("button", { name: "Historia wersji" }));
+
+    expect(await screen.findByText("Przed generacją")).toBeInTheDocument();
+  });
+
   it("clicking Przywróć calls onRestoreRequested with the correct versionId", async () => {
     fetchJokeVersionsMock.mockResolvedValue(
       versionPage([version({ id: 42, content: "Stara treść" })]),

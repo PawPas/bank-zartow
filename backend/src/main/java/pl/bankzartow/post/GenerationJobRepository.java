@@ -8,7 +8,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-interface GenerationJobRepository extends JpaRepository<GenerationJob, String> {
+public interface GenerationJobRepository extends JpaRepository<GenerationJob, String> {
 
     List<GenerationJob> findByJokeId(Long jokeId);
 

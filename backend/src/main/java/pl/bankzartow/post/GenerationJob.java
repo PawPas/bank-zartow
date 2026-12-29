@@ -41,17 +41,21 @@ public class GenerationJob {
     @Column(name = "finished_at")
     private Instant finishedAt;
 
+    @Column(name = "input_joke_version_id", updatable = false)
+    private Long inputJokeVersionId;
+
     protected GenerationJob() {
     }
 
     GenerationJob(String generationId, Long jokeId, String ownerUserId,
-                  String inputVersionHash, Instant startedAt) {
+                  String inputVersionHash, Instant startedAt, Long inputJokeVersionId) {
         this.generationId = generationId;
         this.jokeId = jokeId;
         this.ownerUserId = ownerUserId;
         this.inputVersionHash = inputVersionHash;
         this.status = GenerationJobStatus.RUNNING;
         this.startedAt = startedAt;
+        this.inputJokeVersionId = inputJokeVersionId;
     }
 
     void complete(Instant now) {
@@ -103,5 +107,9 @@ public class GenerationJob {
 
     public Instant getFinishedAt() {
         return finishedAt;
+    }
+
+    public Long getInputJokeVersionId() {
+        return inputJokeVersionId;
     }
 }

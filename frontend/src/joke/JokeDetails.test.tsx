@@ -19,6 +19,7 @@ import {
   rateGenerationCandidate,
   removeJokeTag,
   restoreJokeVersion,
+  saveJokeVersion,
   selectPunchline,
   startAlternateEndings,
   streamAlternateEndings,
@@ -28,6 +29,7 @@ import {
   VersionConflictError,
   type GenerationCandidateItem,
   type JokeDetail,
+  type JokeVersionSummary,
   type PunchlineInfo,
   type SseCallbacks,
 } from "../api/client.ts";
@@ -50,6 +52,7 @@ vi.mock("../api/client.ts", () => ({
   fetchLatestCandidates: vi.fn(),
   fetchJokeVersions: vi.fn(),
   restoreJokeVersion: vi.fn(),
+  saveJokeVersion: vi.fn(),
   startAlternateEndings: vi.fn().mockResolvedValue("test-gen-id"),
   streamAlternateEndings: vi.fn(),
   UnauthorizedError: class UnauthorizedError extends Error {},
@@ -77,6 +80,7 @@ const removeJokeTagMock = vi.mocked(removeJokeTag);
 const rateCandidateMock = vi.mocked(rateCandidate);
 const rateGenerationCandidateMock = vi.mocked(rateGenerationCandidate);
 const streamAlternateEndingsMock = vi.mocked(streamAlternateEndings);
+const saveJokeVersionMock = vi.mocked(saveJokeVersion);
 
 const CONFLICT_MESSAGE =
   "Żart został w międzyczasie zmieniony. Odśwież dane i spróbuj ponownie.";
@@ -3903,5 +3907,24 @@ describe("Tags", () => {
       expect(removeJokeTagMock).toHaveBeenCalledWith(7, "absurd", 2),
     );
     expect(screen.queryByText("absurd")).not.toBeInTheDocument();
+  });
+
+  it("clicking Zapisz wersję calls saveJokeVersion with the current jokeId and version", async () => {
+    const versionSummary: JokeVersionSummary = {
+      id: 99,
+      createdAt: "2026-12-29T10:00:00Z",
+      reason: "MANUAL_SAVE",
+      content: "Pierwotna treść",
+      punchlineStart: null,
+    };
+    saveJokeVersionMock.mockResolvedValue(versionSummary);
+    renderDetails();
+    await screen.findByLabelText("Wstęp");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zapisz wersję" }));
+
+    await waitFor(() =>
+      expect(saveJokeVersionMock).toHaveBeenCalledWith(7, 2),
+    );
   });
 });

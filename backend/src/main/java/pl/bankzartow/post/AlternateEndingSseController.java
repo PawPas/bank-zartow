@@ -27,6 +27,8 @@ import pl.bankzartow.arena.JokeCandidate;
 import pl.bankzartow.arena.JokeCandidateRepository;
 import pl.bankzartow.joke.Joke;
 import pl.bankzartow.joke.JokeService;
+import pl.bankzartow.joke.JokeVersion;
+import pl.bankzartow.joke.JokeVersionService;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -67,6 +69,7 @@ public class AlternateEndingSseController {
     private final GenerationCandidateRatingRepository generationCandidateRatingRepository;
     private final PipelineProperties pipelineProperties;
     private final LlmBudgetGuardService budgetGuardService;
+    private final JokeVersionService jokeVersionService;
     private final Duration heartbeatInterval;
     private final Duration jobTimeout;
 
@@ -83,7 +86,8 @@ public class AlternateEndingSseController {
                                         LlmBudgetGuardService budgetGuardService,
                                         GenerationResultService generationResultService,
                                         GenerationCandidateRepository generationCandidateRepository,
-                                        GenerationCandidateRatingRepository generationCandidateRatingRepository) {
+                                        GenerationCandidateRatingRepository generationCandidateRatingRepository,
+                                        JokeVersionService jokeVersionService) {
         this.jokeService = jokeService;
         this.alternateEndingsService = alternateEndingsService;
         this.candidateWriteService = candidateWriteService;
@@ -97,6 +101,7 @@ public class AlternateEndingSseController {
         this.generationCandidateRatingRepository = generationCandidateRatingRepository;
         this.pipelineProperties = pipelineProperties;
         this.budgetGuardService = budgetGuardService;
+        this.jokeVersionService = jokeVersionService;
         this.heartbeatInterval = properties.heartbeatInterval();
         this.jobTimeout = properties.jobTimeout();
     }
@@ -130,11 +135,14 @@ public class AlternateEndingSseController {
                 CandidateWriteService.computeContentHash(
                         request.intro(), request.originalEnding()));
 
+        JokeVersion inputVersion = jokeVersionService.snapshot(joke, "BEFORE_GENERATION");
+
         Instant startTime = Instant.now();
         String newGenerationId = UUID.randomUUID().toString();
 
         GenerationJob job = generationJobService.startOrFindRunning(
-                newGenerationId, joke.getId(), ownerUserId, inputVersionHash, startTime);
+                newGenerationId, joke.getId(), ownerUserId, inputVersionHash, startTime,
+                inputVersion.getId());
 
         boolean isNew = job.getGenerationId().equals(newGenerationId);
         if (isNew) {

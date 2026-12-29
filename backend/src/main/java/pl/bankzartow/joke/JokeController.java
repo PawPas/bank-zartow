@@ -185,6 +185,17 @@ public class JokeController {
     }
 
     /**
+     * Saves a manual snapshot of the joke's current state, regardless of the
+     * edit-session window. Requires the optimistic-lock version. Returns the
+     * saved {@link JokeVersionSummary}.
+     */
+    @PostMapping("/{id}/versions/save")
+    public JokeVersionSummary saveVersion(@PathVariable long id,
+            @Valid @RequestBody SaveVersionRequest request) {
+        return jokeVersionService.manualSave(id, request.version());
+    }
+
+    /**
      * Returns a paginated list of version snapshots for a joke, newest first.
      * Each entry includes id, timestamp, reason, full content and punchlineStart.
      */

@@ -1,5 +1,6 @@
 package pl.bankzartow.joke;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.context.ApplicationEventPublisher;
@@ -24,15 +25,20 @@ public class JokeService {
     private final JokeTagRepository jokeTagRepository;
     private final TagRepository tagRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final JokeVersionService jokeVersionService;
+    private final Clock clock;
 
     public JokeService(JokeRepository repository, CandidateWriteService candidateWriteService,
                        JokeTagRepository jokeTagRepository, TagRepository tagRepository,
-                       ApplicationEventPublisher eventPublisher) {
+                       ApplicationEventPublisher eventPublisher,
+                       JokeVersionService jokeVersionService, Clock clock) {
         this.repository = repository;
         this.candidateWriteService = candidateWriteService;
         this.jokeTagRepository = jokeTagRepository;
         this.tagRepository = tagRepository;
         this.eventPublisher = eventPublisher;
+        this.jokeVersionService = jokeVersionService;
+        this.clock = clock;
     }
 
     /**
@@ -148,11 +154,12 @@ public class JokeService {
         if (intro.isBlank()) {
             throw new BlankJokeContentException();
         }
+        jokeVersionService.snapshotIfEditSessionStart(joke);
         String content = intro + ending;
         Integer newPunchlineStart = ending.isEmpty()
                 ? null
                 : intro.codePointCount(0, intro.length());
-        joke.setEditorContent(content, newPunchlineStart, Instant.now());
+        joke.setEditorContent(content, newPunchlineStart, clock.instant());
         return joke;
     }
 

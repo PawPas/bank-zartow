@@ -16,6 +16,7 @@ import {
   rateGenerationCandidate,
   removeJokeTag,
   restoreJokeVersion,
+  saveJokeVersion,
   selectPunchline,
   startAlternateEndings,
   streamAlternateEndings,
@@ -199,6 +200,7 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
   const [tagDraft, setTagDraft] = useState("");
   const [busyTag, setBusyTag] = useState<"adding" | string | null>(null);
   const [undoVersionId, setUndoVersionId] = useState<number | null>(null);
+  const [busySaveVersion, setBusySaveVersion] = useState(false);
 
   // Show the conflict banner whenever saveStatus flips to "conflict", regardless
   // of whether the save was a manual submit or an autosave — both routes must
@@ -751,6 +753,20 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
     }
   }
 
+  async function handleSaveVersion() {
+    if (detail === null || busySaveVersion) return;
+    setActionError(null);
+    setBusySaveVersion(true);
+    try {
+      await saveJokeVersion(jokeId, editorVersionRef.current);
+    } catch (cause) {
+      if (!mounted.current) return;
+      handleModifyError(cause);
+    } finally {
+      if (mounted.current) setBusySaveVersion(false);
+    }
+  }
+
   function handleCopyText() {
     if (detail === null) return;
     const selectedAlt = detail.punchlines.find((p) => p.selected) ?? null;
@@ -1284,6 +1300,18 @@ export default function JokeDetails({ jokeId, onBack, onDeletedBack, onOpenJoke,
           Utworzono {formatRelative(detail.createdAt)} · edytowano {formatRelative(detail.updatedAt)}
         </p>
       </form>
+
+      {/* Manual version save */}
+      <div className="save-version-row">
+        <button
+          type="button"
+          className="save-version-btn"
+          onClick={() => void handleSaveVersion()}
+          disabled={anyBusy || busySaveVersion}
+        >
+          {busySaveVersion ? "Zapisywanie wersji…" : "Zapisz wersję"}
+        </button>
+      </div>
 
       {/* Status selector */}
       <div className="status-row">

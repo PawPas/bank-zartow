@@ -16,6 +16,9 @@ function reasonLabel(reason: string): string {
   switch (reason) {
     case "BEFORE_SELECT": return "Przed wyborem puenty";
     case "BEFORE_RESTORE": return "Przed przywróceniem";
+    case "BEFORE_EDIT_SESSION": return "Przed sesją edycji";
+    case "MANUAL_SAVE": return "Zapisano ręcznie";
+    case "BEFORE_GENERATION": return "Przed generacją";
     default: return reason;
   }
 }

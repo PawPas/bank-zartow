@@ -29,14 +29,15 @@ class GenerationJobService {
      * INSERT does not poison the retry SELECT.
      */
     GenerationJob startOrFindRunning(String newGenerationId, long jokeId, String ownerUserId,
-                                     String inputVersionHash, Instant startedAt) {
+                                     String inputVersionHash, Instant startedAt,
+                                     Long inputJokeVersionId) {
         Optional<GenerationJob> existing = repository.findFirstByJokeIdAndOwnerUserIdAndInputVersionHashAndStatus(
                 jokeId, ownerUserId, inputVersionHash, GenerationJobStatus.RUNNING);
         if (existing.isPresent()) {
             return existing.get();
         }
         GenerationJob job = new GenerationJob(newGenerationId, jokeId, ownerUserId,
-                inputVersionHash, startedAt);
+                inputVersionHash, startedAt, inputJokeVersionId);
         try {
             return repository.saveAndFlush(job);
         } catch (DataIntegrityViolationException e) {

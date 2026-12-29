@@ -1,5 +1,7 @@
 package pl.bankzartow.joke;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -12,26 +14,63 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Records immutable snapshots of joke content before mutating operations (T-123)
  * and provides history retrieval and version restore (T-124).
+ * Made public in T-128 so the {@code post} module can call snapshot before generation.
  */
 @Service
-class JokeVersionService {
+public class JokeVersionService {
+
+    static final Duration SESSION_WINDOW = Duration.ofMinutes(10);
 
     private final JokeVersionRepository repository;
     private final JokeRepository jokeRepository;
     private final PunchlineRepository punchlineRepository;
     private final TagRepository tagRepository;
+    private final Clock clock;
 
     JokeVersionService(JokeVersionRepository repository, JokeRepository jokeRepository,
-                       PunchlineRepository punchlineRepository, TagRepository tagRepository) {
+                       PunchlineRepository punchlineRepository, TagRepository tagRepository,
+                       Clock clock) {
         this.repository = repository;
         this.jokeRepository = jokeRepository;
         this.punchlineRepository = punchlineRepository;
         this.tagRepository = tagRepository;
+        this.clock = clock;
     }
 
     @Transactional
-    void snapshot(Joke joke, String reason) {
-        repository.save(new JokeVersion(joke.getId(), joke.getContent(), joke.getPunchlineStart(), reason, Instant.now()));
+    public JokeVersion snapshot(Joke joke, String reason) {
+        return repository.save(new JokeVersion(joke.getId(), joke.getContent(), joke.getPunchlineStart(), reason, clock.instant()));
+    }
+
+    /**
+     * Snapshots the joke's current state with reason {@code BEFORE_EDIT_SESSION} only when
+     * a new edit session starts: no prior snapshot exists for this joke, or the most recent
+     * snapshot was created more than {@link #SESSION_WINDOW} ago. Subsequent autosaves within
+     * the same window are no-ops (the session is already captured).
+     */
+    @Transactional
+    void snapshotIfEditSessionStart(Joke joke) {
+        Optional<Instant> lastVersionTime = repository.findMostRecentCreatedAt(joke.getId());
+        if (lastVersionTime.isEmpty() || clock.instant().isAfter(lastVersionTime.get().plus(SESSION_WINDOW))) {
+            snapshot(joke, "BEFORE_EDIT_SESSION");
+        }
+    }
+
+    /**
+     * Saves a manual snapshot for the given joke, guarded by optimistic lock.
+     * Always creates a new version regardless of the edit-session window.
+     *
+     * @throws JokeNotFoundException if no joke with this id exists
+     * @throws JokeVersionConflictException if {@code expectedJokeVersion} is stale
+     */
+    @Transactional
+    JokeVersionSummary manualSave(long jokeId, long expectedJokeVersion) {
+        Joke joke = jokeRepository.findById(jokeId).orElseThrow(() -> new JokeNotFoundException(jokeId));
+        if (joke.getVersion() != expectedJokeVersion) {
+            throw new JokeVersionConflictException(jokeId, expectedJokeVersion, joke.getVersion());
+        }
+        JokeVersion version = snapshot(joke, "MANUAL_SAVE");
+        return JokeVersionSummary.from(version);
     }
 
     /**
