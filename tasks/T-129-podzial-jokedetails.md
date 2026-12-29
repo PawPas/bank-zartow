@@ -2,7 +2,7 @@
 id: T-129
 epic: "Etap 2: Warsztat autora (Faza 2)"
 title: "Podział JokeDetails.tsx"
-status: todo
+status: done
 depends_on: [T-125]
 manual_review: true
 ---
