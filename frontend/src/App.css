@@ -904,6 +904,16 @@
   flex-shrink: 0;
 }
 
+.punchline-origin-badge {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-text-meta);
+  background: var(--color-card);
+  padding: 2px 8px;
+  border-radius: 20px;
+  flex-shrink: 0;
+}
+
 .punchline-select-btn {
   font-size: 13px;
   color: var(--color-text-meta);
@@ -1089,10 +1099,95 @@
 .proposal-item {
   display: flex;
   align-items: flex-start;
+  flex-wrap: wrap;
   gap: 10px;
   padding: 12px;
   background: var(--color-bg);
   border-radius: var(--radius-card);
+}
+
+.proposal-edit-btn {
+  height: 36px;
+  padding: 0 12px;
+  background: none;
+  color: var(--color-text-meta);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.proposal-edit-btn:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.proposal-edit-area {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.proposal-edit-textarea {
+  width: 100%;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 15px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-field);
+  color: var(--color-text);
+  resize: vertical;
+  outline: none;
+  min-height: 72px;
+  box-sizing: border-box;
+}
+
+.proposal-edit-textarea:focus {
+  border-color: var(--color-text);
+}
+
+.proposal-edit-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.proposal-save-edit-btn {
+  height: 36px;
+  padding: 0 14px;
+  background: var(--color-text);
+  color: var(--color-bg);
+  border: none;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.proposal-save-edit-btn:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.proposal-cancel-edit-btn {
+  height: 36px;
+  padding: 0 14px;
+  background: none;
+  color: var(--color-text-meta);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.proposal-cancel-edit-btn:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
 }
 
 .proposal-text {

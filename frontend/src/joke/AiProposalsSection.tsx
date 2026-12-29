@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Sparkles } from "lucide-react";
 import { type GenerationCandidateItem, type ProposalEvent } from "../api/client.ts";
 import GenerationControlSection, {
@@ -74,6 +75,9 @@ export default function AiProposalsSection({
   onPromoteCandidate,
   onRateGenerationCandidate,
 }: AiProposalsSectionProps) {
+  const [editingCandidateId, setEditingCandidateId] = useState<number | null>(null);
+  const [draftText, setDraftText] = useState("");
+
   return (
     <section className="ai-proposals" aria-label="Propozycje puent AI">
       <div className="ai-header">
@@ -164,6 +168,46 @@ export default function AiProposalsSection({
                       </>
                     )}
                   </div>
+                  {hasIds && proposal.candidateId !== null && editingCandidateId !== proposal.candidateId && (
+                    <button
+                      type="button"
+                      className="proposal-edit-btn"
+                      onClick={() => {
+                        setEditingCandidateId(proposal.candidateId!);
+                        setDraftText(proposal.text);
+                      }}
+                    >
+                      Edytuj i zapisz
+                    </button>
+                  )}
+                  {hasIds && proposal.candidateId !== null && editingCandidateId === proposal.candidateId && (
+                    <div className="proposal-edit-area">
+                      <textarea
+                        className="proposal-edit-textarea"
+                        value={draftText}
+                        onChange={(e) => setDraftText(e.target.value)}
+                      />
+                      <div className="proposal-edit-actions">
+                        <button
+                          type="button"
+                          className="proposal-save-edit-btn"
+                          onClick={() => {
+                            onPromoteCandidate(proposal.candidateId!, draftText);
+                            setEditingCandidateId(null);
+                          }}
+                        >
+                          Zapisz
+                        </button>
+                        <button
+                          type="button"
+                          className="proposal-cancel-edit-btn"
+                          onClick={() => setEditingCandidateId(null)}
+                        >
+                          Anuluj
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </li>
               );
             })}
@@ -239,6 +283,45 @@ export default function AiProposalsSection({
                       </>
                     )}
                   </div>
+                  {editingCandidateId === c.id ? (
+                    <div className="proposal-edit-area">
+                      <textarea
+                        className="proposal-edit-textarea"
+                        value={draftText}
+                        onChange={(e) => setDraftText(e.target.value)}
+                      />
+                      <div className="proposal-edit-actions">
+                        <button
+                          type="button"
+                          className="proposal-save-edit-btn"
+                          onClick={() => {
+                            onPromoteCandidate(c.id, draftText);
+                            setEditingCandidateId(null);
+                          }}
+                        >
+                          Zapisz
+                        </button>
+                        <button
+                          type="button"
+                          className="proposal-cancel-edit-btn"
+                          onClick={() => setEditingCandidateId(null)}
+                        >
+                          Anuluj
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="proposal-edit-btn"
+                      onClick={() => {
+                        setEditingCandidateId(c.id);
+                        setDraftText(c.text);
+                      }}
+                    >
+                      Edytuj i zapisz
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="all-candidates-dismiss-btn"
