@@ -53,31 +53,33 @@ export default function AlternativesSection({
               className={`punchline-item${p.selected ? " punchline-item--selected" : ""}`}
             >
               <span className="punchline-content">{p.content}</span>
-              {p.selected && <span className="punchline-badge">Wybrana</span>}
-              {originLabel(p.origin) !== null && (
-                <span className="punchline-origin-badge">{originLabel(p.origin)}</span>
-              )}
-              {!p.selected && (
+              <div className="punchline-item-actions">
+                {p.selected && <span className="punchline-badge">Wybrana</span>}
+                {originLabel(p.origin) !== null && (
+                  <span className="punchline-origin-badge">{originLabel(p.origin)}</span>
+                )}
+                {!p.selected && (
+                  <button
+                    type="button"
+                    className="punchline-select-btn"
+                    onClick={() => void onSelectPunchline(p.id)}
+                    disabled={anyBusy}
+                  >
+                    {busyPunchline === p.id ? "Wybieranie…" : "Ustaw jako wybraną"}
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="punchline-select-btn"
-                  onClick={() => void onSelectPunchline(p.id)}
+                  className="punchline-delete-btn"
+                  aria-label="Usuń puentę"
+                  onClick={() => void onDeletePunchline(p.id)}
                   disabled={anyBusy}
                 >
-                  {busyPunchline === p.id ? "Wybieranie…" : "Ustaw jako wybraną"}
+                  {deletingPunchlineId === p.id
+                    ? "…"
+                    : <Trash2 size={16} aria-hidden="true" />}
                 </button>
-              )}
-              <button
-                type="button"
-                className="punchline-delete-btn"
-                aria-label="Usuń puentę"
-                onClick={() => void onDeletePunchline(p.id)}
-                disabled={anyBusy}
-              >
-                {deletingPunchlineId === p.id
-                  ? "…"
-                  : <Trash2 size={16} aria-hidden="true" />}
-              </button>
+              </div>
             </li>
           ))}
         </ul>
