@@ -875,8 +875,8 @@
 
 .punchline-item {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
+  flex-direction: column;
+  gap: 8px;
   padding: 12px 14px;
   background: var(--color-field);
   border-radius: var(--radius-card);
@@ -889,9 +889,15 @@
 }
 
 .punchline-content {
-  flex: 1;
   font-size: 15px;
   line-height: 1.4;
+}
+
+.punchline-item-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .punchline-badge {
